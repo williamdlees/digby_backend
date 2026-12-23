@@ -25,6 +25,7 @@ from db.vdjbase_api_query_filters import sample_info_filters, sequence_filters
 from db.vdjbase_model import HaplotypesFile, SamplesHaplotype, Allele, AllelesSample, Gene, AlleleConfidenceReport, HaplotypeEvidence, AlleleAliasSets
 from db.vdjbase_airr_model import GenoDetection, SeqProtocol, Study, TissuePro, Patient, Sample, DataPro
 from db.genomic_db import Gene as GenomicGene
+from db.genomic_airr_model import Sample as GenomicSample
 
 from api.reports.genotypes import process_repseq_genotype
 
@@ -56,6 +57,28 @@ class SpeciesApi(Resource):
     def get(self):
         """ Returns the list of species for which information is held """
         return list(set(vdjbase_dbs.keys()) | set(get_genomic_species()))
+
+
+@ns.route('/vdjbases_stats')
+class VdjBasesStatsApi(Resource):
+    @digby_protected()
+    def get(self):
+        """Return total_species, annotated_repertoires and annotated_genomic_loci.
+
+        Species are unique across both collections. Sample records are counted once
+        per database, including records repeated across loci.
+        """
+        return {
+            'total_species': len(set(vdjbase_dbs) | set(genomic_dbs)),
+            'annotated_repertoires': sum(
+                db.get_session().query(Sample.id).count()
+                for datasets in vdjbase_dbs.values() for db in datasets.values()
+            ),
+            'annotated_genomic_loci': sum(
+                db.get_session().query(GenomicSample.id).count()
+                for datasets in genomic_dbs.values() for db in datasets.values()
+            ),
+        }
 
 
 def find_datasets(species):
