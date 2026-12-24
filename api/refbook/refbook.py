@@ -140,6 +140,8 @@ class SpeciesApi(Resource):
 @ns.route('/projects/<string:species>/<string:locus>')
 @api.response(404, 'Species or locus not found')
 class ProjectsApi(Resource):
+    @api.param('sources', 'Comma-separated data sources to include: genomic and/or airrseq. Defaults to both.',
+               _in='query', type='string', default='genomic,airrseq')
     @digby_protected()
     def get(self, species, locus):
         """ Returns the projects held for a species and locus, per database """
@@ -186,6 +188,10 @@ def _project_order(name):
 @ns.route('/samples/<string:species>/<string:locus>')
 @api.response(404, 'Species or locus not found')
 class SamplesApi(Resource):
+    @api.param('sources', 'Comma-separated data sources to include: genomic and/or airrseq. Defaults to both.',
+               _in='query', type='string', default='genomic,airrseq')
+    @api.param('projects', 'Optional comma-separated project names to include.',
+               _in='query', type='string')
     @digby_protected()
     def get(self, species, locus):
         """ Returns the samples held for a species and locus, per database """
@@ -255,6 +261,8 @@ class RefbookSummary(Resource):
 @ns.route('/ascs_in_locus/<string:species>/<string:locus>')
 @api.response(404, 'Species or locus not found')
 class AscsInLocusApi(Resource):
+    @api.param('sources', 'Comma-separated data sources to include: genomic and/or airrseq. Defaults to both.',
+               _in='query', type='string', default='genomic,airrseq')
     @digby_protected()
     def get(self, species, locus):
         """ Returns the list of ASCs in a given locus for a given species """
@@ -297,6 +305,14 @@ class AscsInLocusApi(Resource):
 @ns.route('/ascs_overview/<string:species>/<string:locus>/<path:asc>')
 @api.response(404, 'Species or locus not found')
 class AscsOverview(Resource):
+    @api.param('sources', 'Comma-separated data sources to include: genomic and/or airrseq. Defaults to both.',
+               _in='query', type='string', default='genomic,airrseq')
+    @api.param('projects', 'Optional comma-separated project names to include.',
+               _in='query', type='string')
+    @api.param('samples', 'Optional comma-separated sample names to include.',
+               _in='query', type='string')
+    @api.param('alleles', 'Optional comma-separated allele names to include.',
+               _in='query', type='string')
     @digby_protected()
     def get(self, species, locus, asc):
         """ Returns data for the overview refbook component """
@@ -605,6 +621,10 @@ wrap_arguments.add_argument('wrap', type=int, location='args',
 @ns.route('/asc_alignment/<string:species>/<string:locus>/<path:asc>')
 @api.response(404, 'Species or locus not found')
 class AscAlignment(Resource):
+    @api.param('sources', 'Comma-separated data sources to include: genomic and/or airrseq. Defaults to both.',
+               _in='query', type='string', default='genomic,airrseq')
+    @api.param('alleles', 'Optional comma-separated allele names to include.',
+               _in='query', type='string')
     @digby_protected()
     @api.expect(wrap_arguments, validate=True)
     def get(self, species, locus, asc):
@@ -639,6 +659,10 @@ class AscAlignment(Resource):
 @ns.route('/asc_seqs/<string:species>/<string:locus>/<path:asc>')
 @api.response(404, 'Species or locus not found')
 class AscSeqs(Resource):
+    @api.param('sources', 'Comma-separated data sources to include: genomic and/or airrseq. Defaults to both.',
+               _in='query', type='string', default='genomic,airrseq')
+    @api.param('alleles', 'Optional comma-separated allele names to include.',
+               _in='query', type='string')
     @digby_protected()
     def get(self, species, locus, asc):
         """ Returns sequences of all alleles in an ASC """
@@ -654,6 +678,14 @@ class AscSeqs(Resource):
 @ns.route('/asc_usage/<string:species>/<string:locus>/<path:asc>')
 @api.response(404, 'Species or locus not found')
 class AscUsage(Resource):
+    @api.param('sources', 'Comma-separated data sources to include: genomic and/or airrseq. Defaults to both.',
+               _in='query', type='string', default='genomic,airrseq')
+    @api.param('projects', 'Optional comma-separated project names to include.',
+               _in='query', type='string')
+    @api.param('samples', 'Optional comma-separated sample names to include.',
+               _in='query', type='string')
+    @api.param('alleles', 'Optional comma-separated allele names to include.',
+               _in='query', type='string')
     @digby_protected()
     def get(self, species, locus, asc):
         """ Returns usage statistics for all alleles in an ASC """
@@ -723,6 +755,14 @@ class AscUsage(Resource):
 @ns.route('/asc_zygousity/<string:species>/<string:locus>/<path:asc>')
 @api.response(404, 'Species or locus not found')
 class AscZygosity(Resource):
+    @api.param('sources', 'Comma-separated data sources to include: genomic and/or airrseq. Defaults to both.',
+               _in='query', type='string', default='genomic,airrseq')
+    @api.param('projects', 'Optional comma-separated project names to include.',
+               _in='query', type='string')
+    @api.param('samples', 'Optional comma-separated sample names to include.',
+               _in='query', type='string')
+    @api.param('alleles', 'Optional comma-separated allele names to include.',
+               _in='query', type='string')
     @digby_protected()
     def get(self, species, locus, asc):
         """ Returns zygosity statistics for all subjects in a given ASC """

@@ -134,6 +134,8 @@ def build(chain, alleles):
 @ns.route('/sunburst/<string:species>/<string:locus>')
 @api.response(404, 'Species or locus not found')
 class SunburstApi(Resource):
+    @api.param('sources', 'Comma-separated data sources to include: genomic and/or airrseq. Defaults to both.',
+               _in='query', type='string', default='genomic,airrseq')
     @digby_protected()
     def get(self, species, locus):
         """ The locus hierarchy for the sunburst panel, as depth-ordered parallel arrays """

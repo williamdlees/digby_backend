@@ -1184,7 +1184,7 @@ class GenotypeApi(Resource):
 
         }
 
-        return ret, 400
+        return ret, 200
 
 
 def single_genotype(species, dataset, subject_name):

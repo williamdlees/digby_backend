@@ -76,6 +76,12 @@ def _box(values):
 @ns.route('/pairing_variants/<string:species>/<string:locus>')
 @api.response(404, 'Species or locus not found')
 class QtlPairingVariantsApi(Resource):
+    @api.param('project', 'Project to use. Required when multiple projects have results for this locus.',
+               _in='query', type='string')
+    @api.param('conditional', 'Pairing scan to use.',
+               _in='query', type='string', enum=CONDITIONALS, required=True)
+    @api.param('limit', 'Maximum variants to return, capped at 1000.',
+               _in='query', type='integer', default=200)
     @digby_protected()
     def get(self, species, locus):
         """ Returns the variants that have a pairing scan, strongest first """
@@ -146,6 +152,10 @@ class QtlPairingVariantsApi(Resource):
 @ns.route('/pairing/<string:species>/<string:locus>/<path:variant>')
 @api.response(404, 'Species, locus or variant not found')
 class QtlPairingApi(Resource):
+    @api.param('project', 'Project to use. Required when multiple projects have results for this locus.',
+               _in='query', type='string')
+    @api.param('conditional', 'Pairing scan to use.',
+               _in='query', type='string', enum=CONDITIONALS, required=True)
     @digby_protected()
     def get(self, species, locus, variant):
         """ Returns the partner distribution of every gene, split by genotype

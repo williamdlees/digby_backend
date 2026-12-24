@@ -163,6 +163,10 @@ def _tree(species, locus, asc, stamp, sources, allele_names):
 @ns.route('/asc_tree/<string:species>/<string:locus>/<path:asc>')
 @api.response(404, 'Species or locus not found')
 class AscTree(Resource):
+    @api.param('sources', 'Comma-separated data sources to include: genomic and/or airrseq. Defaults to both.',
+               _in='query', type='string', default='genomic,airrseq')
+    @api.param('alleles', 'Optional comma-separated allele names to include.',
+               _in='query', type='string')
     @digby_protected()
     def get(self, species, locus, asc):
         """ Hierarchical clustering of every allele in an ASC """

@@ -138,6 +138,16 @@ def _overlapping(name, contig, start, end):
 @ns.route('/region/<string:species>/<string:locus>/<path:variant>')
 @api.response(404, 'Species, locus or variant not found')
 class QtlRegionApi(Resource):
+    @api.param('project', 'Project to use. Required when multiple projects have results for this locus.',
+               _in='query', type='string')
+    @api.param('window', 'Width in base pairs, centred on the variant; clamped to 200-2000000.',
+               _in='query', type='integer', default=DEFAULT_WINDOW)
+    @api.param('start', 'Start of an explicit 1-based inclusive range; requires end.',
+               _in='query', type='integer')
+    @api.param('end', 'End of an explicit 1-based inclusive range; requires start.',
+               _in='query', type='integer')
+    @api.param('asc', 'Optional ASC name to use for neighbouring variant signals.',
+               _in='query', type='string')
     @digby_protected()
     def get(self, species, locus, variant):
         """ Returns the genes, functional elements and tested variants around a variant

@@ -78,6 +78,8 @@ def _tested_per_asc(session):
 @ns.route('/usage_summary/<string:species>')
 @api.response(404, 'Species not found')
 class QtlUsageSummaryApi(Resource):
+    @api.param('project', 'Optional project to restrict the summary to.',
+               _in='query', type='string')
     @digby_protected()
     def get(self, species):
         """ Returns significant gene-usage variants by locus, segment and location """
@@ -134,6 +136,8 @@ class QtlUsageSummaryApi(Resource):
 @ns.route('/gene_summary/<string:species>/<string:locus>')
 @api.response(404, 'Species or locus not found')
 class QtlGeneSummaryApi(Resource):
+    @api.param('project', 'Project to use. Required when multiple projects have results for this locus.',
+               _in='query', type='string')
     @digby_protected()
     def get(self, species, locus):
         """ Returns per-gene significant variant counts, by where the variants sit

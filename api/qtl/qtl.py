@@ -256,6 +256,8 @@ class QtlSpeciesApi(Resource):
 @ns.route('/ascs/<string:species>/<string:locus>')
 @api.response(404, 'Species or locus not found')
 class QtlAscsApi(Resource):
+    @api.param('project', 'Project to use. Required when multiple projects have results for this locus.',
+               _in='query', type='string')
     @digby_protected()
     def get(self, species, locus):
         """ Returns the ASCs tested in a locus, with how strong their best hit was """
@@ -339,6 +341,10 @@ def _thresholds(session):
 @ns.route('/manhattan/<string:species>/<string:locus>')
 @api.response(404, 'Species or locus not found')
 class QtlManhattanApi(Resource):
+    @api.param('project', 'Project to use. Required when multiple projects have results for this locus.',
+               _in='query', type='string')
+    @api.param('asc', 'Optional ASC name to show only its association signal.',
+               _in='query', type='string')
     @digby_protected()
     def get(self, species, locus):
         """ Returns one point per variant: its position and how strong the signal is
@@ -519,6 +525,8 @@ def _variant_payload(session, record):
 @ns.route('/variant/<string:species>/<string:locus>/<path:variant>')
 @api.response(404, 'Species, locus or variant not found')
 class QtlVariantApi(Resource):
+    @api.param('project', 'Project to use. Required when multiple projects have results for this locus.',
+               _in='query', type='string')
     @digby_protected()
     def get(self, species, locus, variant):
         """ Returns what a variant is, and every ASC it was tested against """
@@ -540,6 +548,8 @@ class QtlVariantApi(Resource):
 @ns.route('/variant_lookup/<string:species>/<path:variant>')
 @api.response(404, 'Species or variant not found')
 class QtlVariantLookupApi(Resource):
+    @api.param('project', 'Optional project to restrict the search to.',
+               _in='query', type='string')
     @digby_protected()
     def get(self, species, variant):
         """ Resolves a bare variant id to its locus and every ASC it was tested against
@@ -576,6 +586,10 @@ class QtlVariantLookupApi(Resource):
 @ns.route('/variant_usage/<string:species>/<string:locus>/<path:variant>')
 @api.response(404, 'Species, locus or variant not found')
 class QtlVariantUsageApi(Resource):
+    @api.param('project', 'Project to use. Required when multiple projects have results for this locus.',
+               _in='query', type='string')
+    @api.param('asc', 'ASC name whose usage to return for each subject.',
+               _in='query', type='string', required=True)
     @digby_protected()
     def get(self, species, locus, variant):
         """ Returns each subject's genotype at a variant against their ASC usage
@@ -649,6 +663,12 @@ class QtlVariantUsageApi(Resource):
 @ns.route('/search/<string:species>')
 @api.response(404, 'Species not found')
 class QtlSearchApi(Resource):
+    @api.param('project', 'Optional project to restrict the search to.',
+               _in='query', type='string')
+    @api.param('q', 'Text to search for; fewer than two characters returns no matches.',
+               _in='query', type='string')
+    @api.param('kind', 'Which result types to search.',
+               _in='query', type='string', enum=['both', 'variant', 'gene'], default='both')
     @digby_protected()
     def get(self, species):
         """ Resolves a typed query to variants and genes across every locus
