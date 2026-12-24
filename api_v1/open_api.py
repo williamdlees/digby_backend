@@ -1,13 +1,14 @@
 import json
 from datetime import datetime
+from functools import wraps
 import dateutil
-from flask import Blueprint, request, Response
+from flask import Blueprint, current_app, request, Response
 from schema.models import Enum, date, Ontology, ErrorResponse, SpeciesResponse, Dataset, DatasetsResponse, SubjectDataset, SubjectDatasetResponse, Sample, \
     SampleMetadataResponse, Repertoire, DataProcessing, SampleProcessing, CellProcessing, NucleicAcidProcessing, SequencingRun, LibraryGenerationMethod, TemplateClass, \
     CompleteSequences, PhysicalLinkage, SequencingData, FileTypeEnum, ReadDirectionEnum, PairedReadDirectionEnum, Subject, SexEnum, SubjectGenotype, GenotypeSet, Diagnosis, \
     Study, KeywordsStudyEnum, GenotypeClassListItem, AllSubjectsGenotypeResponse, AllSamplesMetadataResponse, PCRTarget
 from pydantic.fields import FieldInfo
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from typing import Any, Union, get_args, get_origin
 from api.system.system import digby_protected
 from api.genomic import genomic
@@ -41,6 +42,22 @@ def custom_jsonify(obj):
     )
 
 
+def handle_model_validation_errors(func):
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        try:
+            return func(*args, **kwargs)
+        except ValidationError as error:
+            details = '; '.join(
+                f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
+                for item in error.errors(include_input=False, include_context=False, include_url=False)
+            )
+            message = f'Invalid response data: {details}'
+            current_app.logger.error('%s: %s', error.title, message)
+            return custom_jsonify(ErrorResponse(message=message)), 500
+    return wrapper
+
+
 def common_lookup(binomial):
     for lookup_db in [genomic_dbs, vdjbase_dbs]:
         for species, datasets in lookup_db.items():
@@ -52,6 +69,7 @@ def common_lookup(binomial):
 
 @api_bp.route('/<type>/species', methods=['GET'])
 @digby_protected()
+@handle_model_validation_errors
 def get_species(type):
     """Get species list based on type."""
     if type not in ['genomic', 'airrseq']:
@@ -73,6 +91,8 @@ def get_species(type):
 
     try:
         return species_response_obj.model_dump_json(), 200
+    except ValidationError:
+        raise
     except Exception as e:
         error_response = ErrorResponse(message=str(e))
         return error_response.model_dump_json(), 500
@@ -80,6 +100,7 @@ def get_species(type):
 
 @api_bp.route('/<type>/datasets/<species>', methods=['GET'])
 @digby_protected()
+@handle_model_validation_errors
 def get_species_datasets(type, species):
     """Get datasets for a species based on type."""
     if type not in ['genomic', 'airrseq']:
@@ -100,6 +121,8 @@ def get_species_datasets(type, species):
     try:
         return dataset_response.model_dump_json(), 200
 
+    except ValidationError:
+        raise
     except Exception as e:
         error_response = ErrorResponse(message=str(e))
         return error_response.model_dump_json(), 500
@@ -107,6 +130,7 @@ def get_species_datasets(type, species):
 
 @api_bp.route('/<type>/subjects/<species>/<dataset>', methods=['GET'])
 @digby_protected()
+@handle_model_validation_errors
 def get_subject_datasets(type, species, dataset):
     species = common_lookup(species)
 
@@ -135,10 +159,14 @@ def get_subject_datasets(type, species, dataset):
             try:
                 return subject_dataset_response_obj.model_dump_json(), 200
 
+            except ValidationError:
+                raise
             except Exception as e:
                 error_response = ErrorResponse(message=str(e))
                 return error_response.model_dump_json(), 500
 
+        except ValidationError:
+            raise
         except Exception as e:
             error_response = ErrorResponse(message=str(e))
             return error_response.model_dump_json(), 500
@@ -161,10 +189,14 @@ def get_subject_datasets(type, species, dataset):
             try:
                 return subject_dataset_response_obj.model_dump_json(), 200
 
+            except ValidationError:
+                raise
             except Exception as e:
                 error_response = ErrorResponse(message=str(e))
                 return error_response.model_dump_json(), 500
         
+        except ValidationError:
+            raise
         except Exception as e:
             error_response = ErrorResponse(message=str(e))
             return error_response.model_dump_json(), 500
@@ -172,6 +204,7 @@ def get_subject_datasets(type, species, dataset):
 
 @api_bp.route('/<type>/subject_genotype/<species>/<subject>', methods=['GET'])
 @digby_protected()
+@handle_model_validation_errors
 def get_sample_genotype(type, species, subject):
     species = common_lookup(species)
 
@@ -203,6 +236,7 @@ def get_sample_genotype(type, species, subject):
 
 @api_bp.route('/<type>/all_subjects_genotype/<species>', methods=['GET'])
 @digby_protected()
+@handle_model_validation_errors
 def get_all_subjects_genotype(type, species):
     species = common_lookup(species)
 
@@ -234,6 +268,7 @@ def get_all_subjects_genotype(type, species):
 
 @api_bp.route('/<type>/sample_metadata/<species>/<dataset>/<sample>', methods=['GET'])
 @digby_protected()
+@handle_model_validation_errors
 def get_sample_metadata(type, species, dataset, sample):
     """Get metadata for a specific sample."""
     species = common_lookup(species)
@@ -253,6 +288,8 @@ def get_sample_metadata(type, species, dataset, sample):
             rep_obj = SampleMetadataResponse(Repertoire=create_repertoire_obj(sample_info[0]))
             return custom_jsonify(rep_obj.model_dump(by_alias=True)), 200
 
+        except ValidationError:
+            raise
         except Exception as e:
             error_response = ErrorResponse(message=str(e))
             return error_response.model_dump_json(), 500
@@ -268,6 +305,8 @@ def get_sample_metadata(type, species, dataset, sample):
             rep_obj = SampleMetadataResponse(Repertoire=create_repertoire_obj(sample_info[0]))
             return custom_jsonify(rep_obj.model_dump(by_alias=True)), 200
 
+        except ValidationError:
+            raise
         except Exception as e:
             error_response = ErrorResponse(message=str(e))
             return error_response.model_dump_json(), 500
@@ -278,6 +317,7 @@ def get_sample_metadata(type, species, dataset, sample):
 
 @api_bp.route('/<type>/all_samples_metadata/<species>/<dataset>', methods=['GET'])
 @digby_protected()
+@handle_model_validation_errors
 def get_all_samples_metadata(type, species, dataset):
     """Get metadata all samples in a dataset."""
     species = common_lookup(species)
@@ -294,6 +334,8 @@ def get_all_samples_metadata(type, species, dataset):
                 error_response = ErrorResponse(message="Sample not found")
                 return error_response.model_dump_json(), 400
 
+        except ValidationError:
+            raise
         except Exception as e:
             error_response = ErrorResponse(message=str(e))
             return error_response.model_dump_json(), 500
@@ -306,6 +348,8 @@ def get_all_samples_metadata(type, species, dataset):
                 error_response = ErrorResponse(message="Sample not found")
                 return error_response.model_dump_json(), 400
 
+        except ValidationError:
+            raise
         except Exception as e:
             error_response = ErrorResponse(message=str(e))
             return error_response.model_dump_json(), 500

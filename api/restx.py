@@ -1,5 +1,6 @@
 import traceback
 
+from flask_jwt_extended.exceptions import NoAuthorizationError
 from flask_restx import Api
 from app import app
 from sqlalchemy.orm.exc import NoResultFound
@@ -85,6 +86,11 @@ def default_error_handler(e):
 
     if not app.config['DEBUG']:
         return {'message': message}, 500
+
+
+@api.errorhandler(NoAuthorizationError)
+def missing_token_error_handler(e):
+    return {'message': 'Authentication required'}, 401
 
 
 @api.errorhandler(NoResultFound)

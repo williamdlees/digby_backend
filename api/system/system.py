@@ -72,6 +72,7 @@ class LoginApi(Resource):
 
 
 @ns.route("/refresh")
+@ns.response(401, 'Authentication required')
 class RefreshApi(Resource):
     @jwt_required(refresh=True)
     def get(self):

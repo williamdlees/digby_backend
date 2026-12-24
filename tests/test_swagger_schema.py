@@ -60,6 +60,7 @@ class SwaggerQueryParametersTests(unittest.TestCase):
         self.assertEqual(schema('/repseq/sequences/{species}/{dataset}'), {})
         self.assertEqual(schema('/repseq/genotype/{species}/{subject_name}')['type'], 'object')
         self.assertIn('404', paths['/repseq/genotype/{species}/{subject_name}']['get']['responses'])
+        self.assertIn('401', paths['/system/refresh']['get']['responses'])
 
     def test_representative_response_types(self):
         from api.vdjbase import vdjbase
