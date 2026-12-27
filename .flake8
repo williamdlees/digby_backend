@@ -1,0 +1,13 @@
+[flake8]
+extend-exclude =
+    .sandcastle,
+    __pycache__,
+    tests/results,
+    *.egg-info
+# E501 + the black-compatible pair (E203/W503) are ignored at this scale of
+# pre-existing violations. Everything else — including F-codes (unused
+# imports, undefined names) — stays enabled so new findings surface.
+extend-ignore =
+    E501,
+    E203,
+    W503
