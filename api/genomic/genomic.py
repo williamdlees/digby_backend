@@ -193,7 +193,6 @@ class AllSamplesInfoApi(Resource):
                 os.remove(cache_filename)
 
         metadata_list = []
-
         session = genomic_dbs[species][dataset].get_session()
         samples = session.query(Sample.sample_name).all()
         for sample in samples:

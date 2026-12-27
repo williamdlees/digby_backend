@@ -10,7 +10,9 @@ info:
   contact:
     name: William Lees
     email: william@lees.org.uk
-  description: Public API for VDJbase holding AIRR-seq and Genomic data.
+  description: >-
+    Public API for VDJbase holding AIRR-seq and Genomic data. Response validation
+    failures return HTTP 500 with a JSON error message.
 servers:
   - url: http://127.0.0.1:5000/api/v1
     description: VDJbase local development
