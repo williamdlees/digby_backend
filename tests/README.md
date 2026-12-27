@@ -138,13 +138,17 @@ application modules.
 Reports are written to `tests\results\unit`, `tests\results\integration`, or
 `tests\results\all`, according to the selected mode:
 
-- `summary.json`: overall success, per-suite results, test and skip counts.
+- `summary.json`: overall success, per-suite results, test and skip counts, plus a
+  `report_coverage` block holding the registry-derived scope and both coverage views.
 - `coverage.json`: detailed machine-readable coverage.
 - `coverage.xml`: coverage for CI tooling.
 - `html\index.html`: browsable coverage with missed lines and branches.
 
-The terminal table combines lines and branches, followed by separate overall
-line and branch percentages and counts. JSON/HTML reports provide per-file details.
+The terminal output shows overall line and branch percentages first, then the same
+figures restricted to the registry-scoped report denominator (see Report scope above),
+with the number of unregistered implementations excluded named in the label. JSON/HTML
+reports keep per-file detail for every measured module; scoping changes only what is
+reported as "report code", never what is removed from measurement.
 
 [.coveragerc](../.coveragerc) includes unimported modules explicitly because many
 application folders are namespace packages. Coverage includes application and
@@ -153,11 +157,18 @@ tests, configuration, static/sample files, generated Pydantic models, and the
 generated MiAIRR mixins. Model declarations and import-time execution can still
 contribute coverage; executed lines are not proof of tested behavior.
 
-The current coverage configuration still counts all report implementations,
-including unregistered legacy modules. The registry-defined buildout scope above
-does not yet narrow that denominator. When scoped coverage is implemented, report
-the scope change explicitly rather than presenting its percentage increase as
-newly tested behavior.
+Scoping is a reporting rule over unchanged measurement. `.coveragerc` still measures
+every application module it names, including the unregistered legacy report
+implementations; `report_scope` then subtracts those that are not registered from the
+denominator it reports. Shared helpers exercised by registered reports (`report_utils.py`,
+`reports.py`, `genotypes.py`) and non-report modules such as `report_runner.py` stay in the
+scoped denominator, so shrinking scope cannot be mistaken for lost coverage.
+
+The first unit run after this landed gave a comparable before/after pair: overall 18.0%
+line coverage (1779/9902 statements, 2.0% branches at 83/4186); registry-scoped report code
+19.5% line coverage (1779/9132 statements, 2.2% branches). The 770-statement and 394-branch
+difference is nine unregistered implementations with zero measured coverage, not new tests
+passing. Always quote both numbers together when discussing a scope change.
 
 There is no minimum coverage gate initially. Baseline acceptance is based on an
 approved scenario checklist covering normal behavior, relevant empty/invalid
