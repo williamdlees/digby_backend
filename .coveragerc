@@ -1,0 +1,27 @@
+[run]
+branch = True
+source =
+    .
+    api
+    api/genomic
+    api/vdjbase
+    api/system
+    api/qtl
+    api/refbook
+    api/reports
+    api/reports/Python_scripts
+    api_v1
+    db
+    schema
+omit =
+    */tests/*
+    */static/*
+    */samples/*
+    */schema/models.py
+    */db/miairr_mixin.py
+    */test_import.py
+    *.cfg
+
+[report]
+precision = 1
+show_missing = True

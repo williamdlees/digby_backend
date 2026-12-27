@@ -2,9 +2,9 @@ import unittest
 from unittest.mock import Mock, patch
 
 
-with patch('db.vdjbase_db.study_data_db_init', return_value={}), \
-        patch('db.madc.madc_init', return_value={}):
-    import app as backend
+from tests.support import load_app
+
+backend = load_app()
 
 
 class SwaggerQueryParametersTests(unittest.TestCase):

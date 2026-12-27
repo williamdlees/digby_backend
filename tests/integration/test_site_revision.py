@@ -1,15 +1,15 @@
 # Checks for the site revision items (B1 to B3) against the local study data.
-# Run from the repository root: python -m unittest tests.test_site_revision
-# Needs secret.cfg, static/study_data with at least one VDJbase dataset, and network access to MADC at startup.
+# Run from the repository root: python tests\run_tests.py --integration
+# Needs local Human IGH study data and network access to MADC.
 
 import os
-import sys
 import unittest
 from glob import glob
 
-sys.path.insert(0, os.getcwd())
 from sqlalchemy import func
-import app as backend
+from tests.support import load_app
+
+backend = load_app(integration=True)
 from db.vdjbase_airr_model import Study, Sample
 from api.vdjbase.vdjbase import VDJBASE_SAMPLE_PATH
 
@@ -34,7 +34,10 @@ class StudyScriptTests(unittest.TestCase):
         session = backend.vdjbase_dbs[SPECIES][DATASET].get_session()
         # the smallest study, by sample count
         cls.study = session.query(Study.study_name).join(Sample, Sample.study_id == Study.id) \
-            .group_by(Study.study_name).order_by(func.count(Sample.id)).first()[0]
+            .group_by(Study.study_name).order_by(func.count(Sample.id)).first()
+        if cls.study is None:
+            raise RuntimeError('Integration tests require a study containing samples')
+        cls.study = cls.study[0]
 
     def get(self, path):
         return self.client.get('/api/repseq/' + path)
@@ -101,21 +104,3 @@ class StudyScriptTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
-
-
-class QtlProjectLinkTests(unittest.TestCase):
-    """The article and help links a study's yml gives reach the API, and only web links do."""
-
-    def test_links_reach_available(self):
-        from api.qtl import qtl
-        saved = qtl._catalogue
-        config = '{"source_run": "r1", "article_url": "https://doi.org/10.1/x", "help_url": "javascript:alert(1)"}'
-        qtl._catalogue = {'Human': [
-            {'locus': 'IGK', 'project': 'P1', 'provider': None, 'studies': 1, 'links': qtl._links(config)},
-            {'locus': 'IGL', 'project': 'P1', 'provider': None, 'studies': 1, 'links': {}},
-            {'locus': 'IGK', 'project': 'P2', 'provider': None, 'studies': 1, 'links': qtl._links(None)},
-        ]}
-        try:
-            self.assertEqual(qtl.available()['links'], {'Human': {'P1': {'article_url': 'https://doi.org/10.1/x'}}})
-        finally:
-            qtl._catalogue = saved

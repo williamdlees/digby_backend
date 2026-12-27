@@ -12,5 +12,9 @@ app.log
 /static/output/*
 report_request.log
 /tests/test_results
+/tests/results/
+.coverage
+.coverage.*
+/htmlcov/
 /exports
 /uploads

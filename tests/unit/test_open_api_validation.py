@@ -6,9 +6,9 @@ from unittest.mock import patch
 from pydantic import ValidationError
 
 
-with patch('db.vdjbase_db.study_data_db_init', return_value={}), \
-        patch('db.madc.madc_init', return_value={}):
-    import app as backend
+from tests.support import load_app
+
+backend = load_app()
 
 from api_v1 import open_api
 from schema.models import Dataset

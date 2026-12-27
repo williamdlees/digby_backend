@@ -6,9 +6,9 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
 
-with patch('db.vdjbase_db.study_data_db_init', return_value={}), \
-        patch('db.madc.madc_init', return_value={}):
-    import app as backend
+from tests.support import load_app
+
+backend = load_app()
 
 from api.vdjbase import vdjbase
 
