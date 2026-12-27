@@ -84,7 +84,7 @@ class TestFrameworkTests(unittest.TestCase):
                 patch.object(run_tests, 'run_suites', return_value=[
                     {'suite': 'tests.example', 'success': False, 'tests': 1, 'skipped': 0},
                 ]), \
-                patch.object(run_tests, 'generate_coverage'), \
+                patch.object(run_tests, 'generate_coverage', return_value=None), \
                 redirect_stdout(io.StringIO()):
             self.assertEqual(run_tests.main([]), 1)
             summary = json.loads((Path(directory) / 'unit' / 'summary.json').read_text())
