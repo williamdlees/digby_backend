@@ -1,7 +1,44 @@
 # Running tests
 
 The application uses `unittest` with an isolated suite runner and coverage.py.
+The default group is called **self-contained regression tests**: it may exercise
+Flask requests and real in-memory databases without relying on a deployed service
+or externally provisioned study data. The directory and command names remain `unit`.
 Legacy `test_runner.py` and its report definitions are not part of this framework.
+
+## Agreed buildout policy
+
+The [Python 3.14 migration plan](../docs/python-3.14-migration.md) records the
+approved sequence and acceptance gates. This policy describes planned work,
+not additional tests or compatibility already established.
+
+- Reconcile and freeze the known-working Python 3.9 source/dependency reference
+  before accepting a behavioral baseline.
+- Prioritize authentication, sample/sequence filtering, genotype computation,
+  API v1 metadata, QTL/refbook results, and database-building paths affected by
+  dependency upgrades.
+- Use small, synthetic fixtures that exercise actual computations and queries.
+  Mock external boundaries, not the behavior being verified.
+- Derive expected outcomes from understandable cases and accepted domain rules.
+  Do not automatically bless every current output as correct.
+- Compare discrete results and public contracts exactly. Approve tolerances only
+  for identified floating-point calculations before migration comparisons.
+- Validate database-builder artifacts, including schema and stored records,
+  rather than only process exit codes.
+- Require self-contained CI checks for pull requests and representative
+  private-data/service integration evidence for release approval.
+
+### Report scope
+
+Only report implementation modules named under `reports` in the active
+[report registry](../api/reports/reports.json) are in scope for new report coverage.
+Exercise shared helpers where needed to verify those registered reports.
+Unregistered legacy report implementations are outside this buildout, but are
+not authorized for removal or behavior changes.
+
+The registry is the source of truth, rather than a copied list of report names.
+Check its declared formats and parameters when defining report scenarios.
+This is separate from the excluded legacy `test_runner.py` and `test_def.yaml`.
 
 ## Setup
 
@@ -41,7 +78,7 @@ does not reuse the unit tests' mocked application.
 Without activating Conda, prefix a command with
 `conda run --no-capture-output -n digby39`. Run Conda commands sequentially.
 
-## Unit tests
+## Self-contained regression tests
 
 Unit suites live in [unit](unit). They cover Swagger declarations and endpoint
 responses, JWT refresh authentication, API v1 validation handling, VDJbase
@@ -116,7 +153,17 @@ tests, configuration, static/sample files, generated Pydantic models, and the
 generated MiAIRR mixins. Model declarations and import-time execution can still
 contribute coverage; executed lines are not proof of tested behavior.
 
-There is no minimum coverage gate initially. Keep unit-only and combined results
+The current coverage configuration still counts all report implementations,
+including unregistered legacy modules. The registry-defined buildout scope above
+does not yet narrow that denominator. When scoped coverage is implemented, report
+the scope change explicitly rather than presenting its percentage increase as
+newly tested behavior.
+
+There is no minimum coverage gate initially. Baseline acceptance is based on an
+approved scenario checklist covering normal behavior, relevant empty/invalid
+inputs, and decision boundaries for each prioritized area. Inspect missed core
+branches and approve any coverage floors after measuring that baseline, before
+migration begins. Keep unit-only and combined results
 distinct when comparing coverage; they measure different sets of exercised paths.
 Reports are ignored by Git and regenerated on each run.
 
@@ -131,7 +178,12 @@ To require passing tests before merging, configure a repository branch protectio
 rule or ruleset to require the `Unit tests (Python 3.9)` status check after its first
 run. Adding the workflow alone does not enable merge protection.
 
-Real-data integration tests remain opt-in locally. A separate integration CI job
+Real-data integration tests remain opt-in locally, but required integration
+evidence is not optional for release approval. Every deployed critical capability
+needs an executed passing scenario; a skip is acceptable only when that capability
+is genuinely absent from the deployment. Missing prerequisites are not passes.
+
+A separate integration CI job
 requires provisioned, non-sensitive fixtures and MADC access; no such job is
 enabled until those prerequisites are available. Add Python 3.14 to CI only after
 its dependency migration and local validation.

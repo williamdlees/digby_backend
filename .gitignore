@@ -18,3 +18,5 @@ report_request.log
 /htmlcov/
 /exports
 /uploads
+/.sandcastle
+.env
