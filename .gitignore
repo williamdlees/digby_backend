@@ -18,5 +18,8 @@ report_request.log
 /htmlcov/
 /exports
 /uploads
-/.sandcastle
+/.sandcastle/*
+!/.sandcastle/Dockerfile
+!/.sandcastle/prompts/
+!/.sandcastle/prompts/**
 .env
