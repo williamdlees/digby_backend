@@ -98,13 +98,13 @@ ENTRY_POINT = 'run'
 COUNT_KEYS = ('covered_lines', 'num_statements', 'covered_branches', 'num_branches')
 
 REPORT_SCOPE = namedtuple('ReportScope', (
-    'registry_path reports_dir registered_reports excluded_implementations retained_modules'))
+    'registry_path registered_reports excluded_implementations retained_modules'))
 
 
 def entry_points(directory):
     """Return the module stems under ``directory`` exposing a module-level ``run()``."""
 
-    return {path.stem for path in sorted(directory.glob('*.py')) if _is_entry_point(path)}
+    return {path.stem for path in directory.glob('*.py') if _is_entry_point(path)}
 
 
 def _is_entry_point(path):
@@ -141,14 +141,15 @@ def report_scope(registry_path=None):
     """Classify api/reports modules by their membership in the active registry."""
 
     implementations = entry_points(REPORTS_DIR)
-    registered_reports = sorted(implementations & set(load_registry(registry_path)))
-    other_modules = {path.stem for path in REPORTS_DIR.glob('*.py')} - implementations
+    registered_reports = implementations & set(load_registry(registry_path))
+    retained_modules = {path.stem for path in REPORTS_DIR.glob('*.py')} - implementations
     return REPORT_SCOPE(
         registry_path=Path(registry_path or REPORTS_DIR / 'reports.json'),
-        reports_dir=REPORTS_DIR,
-        registered_reports=tuple(registered_reports),
-        excluded_implementations=tuple(implementations - set(registered_reports)),
-        retained_modules=tuple(sorted(other_modules)),
+        registered_reports=tuple(sorted(registered_reports)),
+        # Set iteration order varies between processes (hash seed), so sort explicitly: summary
+        # consumers compare this list across runs.
+        excluded_implementations=tuple(sorted(implementations - registered_reports)),
+        retained_modules=tuple(sorted(retained_modules)),
     )
 
 
@@ -161,9 +162,10 @@ def scoped_totals(report, excluded_stems):
     for path, entry in report.get('files', {}).items():
         name = Path(path).name
         if name.endswith('.py') and name[:-3] in stems:
+            summary = entry.get('summary', {})
             for key in totals:
-                if key in entry.get('summary', {}):
-                    totals[key] -= entry['summary'][key]
+                if key in summary:
+                    totals[key] -= summary[key]
     return coverage_metrics(totals)
 
 
@@ -171,11 +173,15 @@ def coverage_metrics(counts):
     """Add rounded percentages to raw statement/branch counts."""
 
     metrics = dict(counts)
-    metrics['line_percent'] = round(100 * counts['covered_lines'] / counts['num_statements'], 1) \
-        if counts['num_statements'] else None
+    if counts['num_statements']:
+        metrics['line_percent'] = round(100 * counts['covered_lines'] / counts['num_statements'], 1)
+    else:
+        metrics['line_percent'] = None
     # No branch data collected reads as full coverage, matching the existing overall line.
-    metrics['branch_percent'] = 100.0 if not counts['num_branches'] else round(
-        100 * counts['covered_branches'] / counts['num_branches'], 1)
+    if not counts['num_branches']:
+        metrics['branch_percent'] = 100.0
+    else:
+        metrics['branch_percent'] = round(100 * counts['covered_branches'] / counts['num_branches'], 1)
     return metrics
 
 
@@ -235,7 +241,7 @@ def generate_coverage(data_dir, output):
 
     return {
         # Repository-relative, so the figure is comparable across checkouts.
-        'registry': (REPORTS_DIR / 'reports.json').relative_to(ROOT).as_posix(),
+        'registry': scope.registry_path.relative_to(ROOT).as_posix(),
         'registered_reports': list(scope.registered_reports),
         'excluded_implementations': list(scope.excluded_implementations),
         'retained_modules': list(scope.retained_modules),

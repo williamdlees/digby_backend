@@ -130,8 +130,10 @@ class ReportScopeTests(ReportDirectoryFixture):
         self.assertNotIn('does_not_exist', scope.excluded_implementations)
 
     def test_exclusions_are_deterministically_sorted(self):
-        self.assertEqual(self.scope().excluded_implementations,
-                         self.scope(registry_path=self.registry_path()).excluded_implementations)
+        # Sorting a set difference matters across runs: string hashes are seed-randomised, so
+        # unsorted tuple construction would emit the same names in different orders.
+        scope = self.scope()
+        self.assertEqual(scope.excluded_implementations, tuple(sorted(scope.excluded_implementations)))
 
     def test_default_scope_reads_the_repository_registry(self):
         with patch.object(run_tests, 'REPORTS_DIR', run_tests.ROOT / 'api' / 'reports'):
