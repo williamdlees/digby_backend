@@ -9,7 +9,6 @@ source =
     api/qtl
     api/refbook
     api/reports
-    api/reports/Python_scripts
     api_v1
     db
     schema
