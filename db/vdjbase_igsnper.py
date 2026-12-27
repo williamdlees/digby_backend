@@ -1,8 +1,7 @@
 # Create or update IgSNPer records for a VDJbase dataset
 import subprocess
 
-from api.vdjbase.vdjbase import VDJBASE_SAMPLE_PATH
-from app import vdjbase_dbs, app
+from app import app
 from db.vdjbase_model import Gene
 from db.vdjbase_airr_model import Study, Patient, Sample
 from api.reports.report_utils import make_output_file
@@ -28,7 +27,6 @@ def do_igsnper(species, dataset):
     db.session.query(Patient).update({Patient.igsnper_sample_id: 0}, synchronize_session=False)
     db.session.commit()
 
-
     # Create table of tigger files
 
     tigger_file_name = make_output_file('txt')
@@ -36,7 +34,8 @@ def do_igsnper(species, dataset):
         header = "TiggerFilePath     ProjectID     SubjectID\n"
         fo.write(header)
 
-        samples = db.session.query(Sample.genotype, Sample.sample_name, Study.study_name, Patient.patient_name).join(Study, Sample.study_id == Study.id).join(Patient, Sample.patient_id == Patient.id).all()
+        samples = db.session.query(Sample.genotype, Sample.sample_name, Study.study_name, Patient.patient_name).join(
+            Study, Sample.study_id == Study.id).join(Patient, Sample.patient_id == Patient.id).all()
 
         for sample in samples:
             if 'S1' in sample[1]:
@@ -54,17 +53,21 @@ def do_igsnper(species, dataset):
 
     cmd_line.extend(args)
     print("Running IgSNPer: '%s'\n" % ' '.join(cmd_line))
-    proc = subprocess.Popen(cmd_line, cwd=app.config['IGSNPER_PATH'], shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    proc = subprocess.Popen(cmd_line,
+                            cwd=app.config['IGSNPER_PATH'],
+                            shell=True,
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT)
     for stdout_line in iter(proc.stdout.readline, b''):
         print(stdout_line.decode("utf-8"))
     proc.stdout.close()
-    return_code = proc.wait()
-
+    proc.wait()
 
     for fn in glob(os.path.join(igsnper_dir, 'html_reports', '*.html')):
         gene = os.path.splitext(os.path.basename(fn))[0]
         if db.session.query(Gene).filter(Gene.name == gene).count() == 1:
-            db.session.query(Gene).filter(Gene.name == gene).update({Gene.igsnper_plot_path: 'igsnper/html_reports/%s.html' % gene})
+            db.session.query(Gene).filter(Gene.name == gene).update(
+                {Gene.igsnper_plot_path: 'igsnper/html_reports/%s.html' % gene})
         else:
             print('Igsnper identified gene %s, which is not listed in the Genes table.' % gene)
 
@@ -77,7 +80,8 @@ def do_igsnper(species, dataset):
         if sample_query.count() == 1:
             sample_query.update({Sample.igsnper_plot_path: 'igsnper/%s_processed/%s.txt' % (study, subject)})
             sample_id = sample_query.one_or_none().id
-            db.session.query(Patient).filter(Patient.patient_name == subject).update({Patient.igsnper_sample_id: sample_id})
+            db.session.query(Patient).filter(Patient.patient_name == subject).update(
+                {Patient.igsnper_sample_id: sample_id})
         else:
             print('Cant find the record for sample %s' % sample_name)
 
@@ -85,6 +89,4 @@ def do_igsnper(species, dataset):
 
     db.close()
 
-
-    return("IgSNP completed!")
-
+    return ("IgSNP completed!")

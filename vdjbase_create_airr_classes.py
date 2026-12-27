@@ -44,26 +44,25 @@ from db.miairr_mixin import MiAIRR_SampleMixin, MiAIRR_StudyMixin, MiAIRR_Patien
 
 '''
 
-specials = {
-    'igsnper_sample_id': "Column(ForeignKey('sample.id'), nullable=True, index=True)"
-}
+specials = {'igsnper_sample_id': "Column(ForeignKey('sample.id'), nullable=True, index=True)"}
 
 mixin_key_texts = {}
 
 vdjbase_key_texts = {
-    'Patient': """
+    'Patient':
+    """
     study_id = Column(ForeignKey('study.id'), nullable=False, index=True)
     study = relationship('Study')
     samples = relationship('Sample', back_populates="patient", primaryjoin="Sample.patient_id==Patient.id")
 """,
-
-    'Sample': """
+    'Sample':
+    """
     geno_detection_id = Column(ForeignKey('geno_detection.id'), nullable=True, index=True)
     patient_id = Column(ForeignKey('patient.id'), nullable=False, index=True)
     seq_protocol_id = Column(ForeignKey('seq_protocol.id'), nullable=False, index=True)
     study_id = Column(ForeignKey('study.id'), nullable=False, index=True)
-    tissue_pro_id = Column(ForeignKey('tissue_pro.id'), nullable=False, index=True)    
-    data_pro_id = Column(ForeignKey('data_pro.id'), nullable=False, index=True)    
+    tissue_pro_id = Column(ForeignKey('tissue_pro.id'), nullable=False, index=True)
+    data_pro_id = Column(ForeignKey('data_pro.id'), nullable=False, index=True)
     geno_detection = relationship('GenoDetection')
     seq_protocol = relationship('SeqProtocol')
     study = relationship('Study')
@@ -75,20 +74,21 @@ vdjbase_key_texts = {
 }
 
 genomic_key_texts = {
-    'Patient': """
+    'Patient':
+    """
     study_id = Column(ForeignKey('study.id'), nullable=False, index=True)
     study = relationship('Study')
     samples = relationship('Sample', back_populates="patient", primaryjoin="Sample.patient_id==Patient.id")
 """,
-
-    'Sample': """
+    'Sample':
+    """
     ref_seq_id = Column(Integer, ForeignKey('ref_seq.id'))
     sequences = relationship('Sequence', secondary='sample_sequence', back_populates='samples')
     patient_id = Column(ForeignKey('patient.id'), nullable=False, index=True)
     seq_protocol_id = Column(ForeignKey('seq_protocol.id'), nullable=False, index=True)
     study_id = Column(ForeignKey('study.id'), nullable=False, index=True)
-    tissue_pro_id = Column(ForeignKey('tissue_pro.id'), nullable=False, index=True)    
-    data_pro_id = Column(ForeignKey('data_pro.id'), nullable=False, index=True)    
+    tissue_pro_id = Column(ForeignKey('tissue_pro.id'), nullable=False, index=True)
+    data_pro_id = Column(ForeignKey('data_pro.id'), nullable=False, index=True)
     seq_protocol = relationship('SeqProtocol')
     study = relationship('Study')
     tissue_pro = relationship('TissuePro')
@@ -96,6 +96,7 @@ genomic_key_texts = {
     patient = relationship('Patient')
 """,
 }
+
 
 def write_prelude(fo, prelude):
     fo.write(prelude)
@@ -114,7 +115,6 @@ class {table_name}({mixin_table_name}, Base):
 class {mixin_table_name}(object):
     id = Column(Integer, primary_key=True)
 ''')
-
 
     for item in items:
         if item['category'] != category:
@@ -149,8 +149,6 @@ class {mixin_table_name}(object):
         fo.write(key_texts[table_name])
 
     fo.write('\n')
-
-
 
 
 def main():

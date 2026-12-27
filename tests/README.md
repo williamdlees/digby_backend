@@ -46,7 +46,7 @@ The commands below use Windows Command Prompt (CMD). From the repository root:
 
 ```cmd
 cd /d D:\Research\digby_backend
-conda activate digby39
+conda activate digby_backend39
 python -m pip install -r requirements-test.txt
 ```
 
@@ -76,7 +76,7 @@ The categories remain isolated, including in `--all` mode. Integration discovery
 does not reuse the unit tests' mocked application.
 
 Without activating Conda, prefix a command with
-`conda run --no-capture-output -n digby39`. Run Conda commands sequentially.
+`conda run --no-capture-output -n digby_backend39`. Run Conda commands sequentially.
 
 ## Self-contained regression tests
 

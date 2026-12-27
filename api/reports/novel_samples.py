@@ -3,15 +3,15 @@
 from werkzeug.exceptions import BadRequest
 from sqlalchemy import or_
 from api.reports.reports import send_report
-from api.reports.report_utils import make_output_file, chunk_list
+from api.reports.report_utils import make_output_file
 from app import vdjbase_dbs
-from db.vdjbase_model import AllelesSample, Allele, HaplotypeEvidence, Gene
+from db.vdjbase_model import AllelesSample, Allele, Gene
 from db.vdjbase_airr_model import Sample, SeqProtocol
 from receptor_utils.simple_bio_seq import write_csv
 from api.vdjbase.vdjbase import apply_rep_filter_params
 
-
 SAMPLE_CHUNKS = 400
+
 
 def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_samples, params):
     if format != 'xls':
@@ -34,13 +34,13 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
             .join(Sample, AllelesSample.sample_id == Sample.id)\
             .join(SeqProtocol, Sample.seq_protocol_id == SeqProtocol.id)\
             .join(Gene, Allele.gene_id == Gene.id)\
-            .filter(Allele.novel == True)\
+            .filter(Allele.novel.is_(True))\
             .filter(Gene.name.in_(wanted_genes))\
             .filter(Sample.sample_name.in_(sample_list))
 
-        
         if 'Only' in params['read_length']:
-            novels = novels.filter(or_(SeqProtocol.complete_sequences.ilike('full'), SeqProtocol.complete_sequences.ilike('complete')))
+            novels = novels.filter(
+                or_(SeqProtocol.complete_sequences.ilike('full'), SeqProtocol.complete_sequences.ilike('complete')))
 
         novels = novels.all()
 
@@ -55,5 +55,3 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
     output_path = make_output_file('csv')
     write_csv(output_path, results)
     return send_report(output_path, 'csv', f'{species}_novels_in_samples.csv')
-
-

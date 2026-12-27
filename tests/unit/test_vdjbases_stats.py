@@ -5,20 +5,20 @@ from sqlalchemy import create_engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
-
 from tests.support import load_app
 
 backend = load_app()
 
-from api.vdjbase import vdjbase
+from api.vdjbase import vdjbase  # noqa: E402
 
 
 class SampleDatabase:
+
     def __init__(self, count):
         self.engine = create_engine('sqlite:///:memory:')
         self.engine.execute('CREATE TABLE sample (id INTEGER PRIMARY KEY)')
         for sample_id in range(count):
-            self.engine.execute('INSERT INTO sample (id) VALUES (?)', (sample_id + 1,))
+            self.engine.execute('INSERT INTO sample (id) VALUES (?)', (sample_id + 1, ))
         self.session = sessionmaker(bind=self.engine)()
 
     def get_session(self):
@@ -30,6 +30,7 @@ class SampleDatabase:
 
 
 class VdjBasesStatsTests(unittest.TestCase):
+
     def setUp(self):
         self.databases = []
         self.client = backend.app.test_client()
@@ -54,12 +55,22 @@ class VdjBasesStatsTests(unittest.TestCase):
 
     def test_counts_all_databases_and_deduplicates_species(self):
         repertoires = {
-            'Human': {'IGH': self.database(3), 'IGK': self.database(2)},
-            'Mouse': {'IGH': self.database(1)},
+            'Human': {
+                'IGH': self.database(3),
+                'IGK': self.database(2)
+            },
+            'Mouse': {
+                'IGH': self.database(1)
+            },
         }
         genomic = {
-            'Human': {'IGH': self.database(4), 'IGK': self.database(0)},
-            'Macaque': {'IGH': self.database(2)},
+            'Human': {
+                'IGH': self.database(4),
+                'IGK': self.database(0)
+            },
+            'Macaque': {
+                'IGH': self.database(2)
+            },
         }
         response = self.get_stats(repertoires, genomic)
         self.assertEqual(response.status_code, 200)

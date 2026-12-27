@@ -15,6 +15,7 @@ import xlwt
 APPEARANCE_SCRIPT = 'allele_appeareance2.R'
 SAMPLE_CHUNKS = 400
 
+
 def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_samples, params):
     if format != 'pdf' and format != 'xls':
         raise BadRequest('Invalid format requested')
@@ -34,17 +35,18 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
         appearances = []
 
         for sample_chunk in chunk_list(rep_samples_by_dataset[dataset], SAMPLE_CHUNKS):
-            sample_list = session.query(Sample.sample_name, Sample.genotype, Sample.patient_id).filter(Sample.sample_name.in_(sample_chunk)).all()
+            sample_list = session.query(Sample.sample_name, Sample.genotype,
+                                        Sample.patient_id).filter(Sample.sample_name.in_(sample_chunk)).all()
             sample_list, wanted_genes = apply_rep_filter_params(params, sample_list, session)
             sample_list = [s[0] for s in sample_list]
 
-            app_query = session.query(AllelesSample.patient_id, Patient.patient_name, Gene.name, Allele.name, Sample.sample_name, Gene.locus_order, Gene.alpha_order)\
-                                .filter(Sample.id == AllelesSample.sample_id)\
-                                .filter(Allele.id == AllelesSample.allele_id)\
-                                .filter(Gene.id == Allele.gene_id)\
-                                .filter(Patient.id == AllelesSample.patient_id)\
-                                .filter(Sample.sample_name.in_(sample_list))\
-                                .filter(Gene.name.in_(wanted_genes))
+            app_query = (
+                session.query(AllelesSample.patient_id, Patient.patient_name, Gene.name, Allele.name, Sample.sample_name,
+                              Gene.locus_order, Gene.alpha_order).filter(Sample.id == AllelesSample.sample_id)
+                .filter(Allele.id == AllelesSample.allele_id).filter(Gene.id == Allele.gene_id)
+                .filter(Patient.id == AllelesSample.patient_id).filter(Sample.sample_name.in_(sample_list))
+                .filter(Gene.name.in_(wanted_genes))
+            )
 
             if params['novel_alleles'] == 'Exclude':
                 app_query = app_query.filter(Allele.novel == 0)
@@ -80,7 +82,8 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
         appearances = []
 
         for sample_chunk in chunk_list(gen_samples_by_dataset[dataset], SAMPLE_CHUNKS):
-            sample_list = session.query(GenomicSample.sample_name).filter(GenomicSample.sample_name.in_(sample_chunk)).all()
+            sample_list = session.query(GenomicSample.sample_name).filter(
+                GenomicSample.sample_name.in_(sample_chunk)).all()
             sample_list, wanted_genes = apply_rep_filter_params(params, sample_list, session)
             sample_list = [s[0] for s in sample_list]
 
@@ -158,8 +161,7 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
     if format == 'xls':
         return send_report(input_path, format, '%s_allele_appearance.xls' % species)
 
-    cmd_line = ["-i", input_path,
-                "-o", output_path]
+    cmd_line = ["-i", input_path, "-o", output_path]
 
     if run_rscript(APPEARANCE_SCRIPT, cmd_line) and os.path.isfile(output_path) and os.path.getsize(output_path) != 0:
         return send_report(output_path, format, '%s_allele_appearance.pdf' % species)
@@ -168,16 +170,15 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
 
 
 def write_gene(book, gene):
-    sheet = book.add_sheet(gene[0].replace("/","-"))
+    sheet = book.add_sheet(gene[0].replace("/", "-"))
 
-    sheet.write(0,0, "Allele")
-    sheet.write(0,1, "Appeared")
+    sheet.write(0, 0, "Allele")
+    sheet.write(0, 1, "Appeared")
 
-    for i in range (0, len(gene[1])):
+    for i in range(0, len(gene[1])):
         sheet.write(i + 1, 0, gene[1][i])
         sheet.write(i + 1, 1, gene[2][i])
 
     if len(gene) == 4:
-        sheet.write(0,2, "Total")
-        sheet.write(1,2, gene[3])
-
+        sheet.write(0, 2, "Total")
+        sheet.write(1, 2, gene[3])

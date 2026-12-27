@@ -5,7 +5,7 @@ import traceback
 
 import flask
 from flask_sqlalchemy import SQLAlchemy
-from celery import Celery, current_task
+from celery import Celery
 from werkzeug.exceptions import BadRequest
 
 
@@ -41,20 +41,19 @@ class FlaskCelery(Celery):
         return SQLAlchemy(app)
 
 
-celery = FlaskCelery(
-    'tasks',
-    broker='pyamqp://guest@localhost//',
-    backend='redis://localhost:6379/0',
-    broker_connection_retry_on_startup=True,
-    broker_transport_options={
-        'socket_timeout': 5,
-        'socket_connect_timeout': 5,
-    }
-)
+celery = FlaskCelery('tasks',
+                     broker='pyamqp://guest@localhost//',
+                     backend='redis://localhost:6379/0',
+                     broker_connection_retry_on_startup=True,
+                     broker_transport_options={
+                         'socket_timeout': 5,
+                         'socket_connect_timeout': 5,
+                     })
 
 
 @celery.task(bind=True, time_limit=600)
-def run_report(self, report_name, format, species, genomic_datasets, genomic_samples, rep_datasets, rep_samples, params):
+def run_report(self, report_name, format, species, genomic_datasets, genomic_samples, rep_datasets, rep_samples,
+               params):
     runner = importlib.import_module('api.reports.' + report_name)
 
     try:
@@ -63,8 +62,6 @@ def run_report(self, report_name, format, species, genomic_datasets, genomic_sam
     except BadRequest as bad:
         print('BadRequest raised during report processing: %s' % bad.description)
         return {'status': 'error', 'description': bad.description}
-    except Exception as e:
+    except Exception:
         print('Exception raised during report processing: %s' % traceback.format_exc())
         return {'status': 'error', 'description': 'Unexpected error when running report: %s' % traceback.format_exc()}
-
-

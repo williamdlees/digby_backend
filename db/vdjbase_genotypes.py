@@ -9,7 +9,6 @@ import re
 import pandas as pd
 from sqlalchemy import func
 import glob
-from collections import namedtuple
 from receptor_utils import simple_bio_seq as simple
 
 from db.vdjbase_airr_model import Sample
@@ -66,7 +65,7 @@ def process_genotypes(ds_dir, species, dataset, session):
         if sample.asc_genotype:
             sample.asc_genotype = sample.asc_genotype.replace('\\', '/').replace(ds_dir + '/', '')
             sample.asc_genotype = 'samples/' + sample.asc_genotype.split('/samples/')[1]
-            
+
     session.commit()
 
     # dump audit log
@@ -75,7 +74,9 @@ def process_genotypes(ds_dir, species, dataset, session):
         fo.write('allele_name,pipeline_names,similar_names\n')
         for new_allele_name in sorted(new_alleles.keys()):
             rec = new_alleles[new_allele_name]
-            fo.write(f"{rec['allele_name']}, {';'.join(sorted(rec['pipeline_names']))}, {';'.join(sorted(rec['similar']))}\n")
+            fo.write(
+                f"{rec['allele_name']}, {';'.join(sorted(rec['pipeline_names']))}, {';'.join(sorted(rec['similar']))}\n"
+            )
 
     return result
 
@@ -165,7 +166,8 @@ def read_ambiguous_alleles_file(ds_dir, result, session):
                     allele_list = row['ALLELES'].replace(' ', '').split(',')
                     for a in allele_list:
                         if '.' not in a:
-                            result.append('Error in ambiguous allele definition for %s: each item must have a dot.' % row['GENE'])
+                            result.append('Error in ambiguous allele definition for %s: each item must have a dot.' %
+                                          row['GENE'])
                             break
                     gene_num = allele_list[0].split('.')[0]
                     row['GENE'] = row['GENE'].split('-')[0] + '-' + gene_num
@@ -197,7 +199,7 @@ def read_ambiguous_alleles_file(ds_dir, result, session):
 allele_pattern = re.compile("^[0-9]{2}$")
 mut_pattern = re.compile("^[A,G,T,C,a,g,t,c][0-9]+[A,G,T,C,a,g,t,c]$")
 ext_mut_pattern = re.compile("^[0-9]+[A,G,T,C,a,g,t,c]+[0-9]+$")
-gene_pattern = re.compile(".+\.[0-9]{2}$")
+gene_pattern = re.compile(r".+\.[0-9]{2}$")
 nt_pattern = re.compile("[A,G,T,C,a,g,t,c]+")
 
 
@@ -382,19 +384,21 @@ def process_asc_genotype(sample, processed_gene_types, pipeline_names, session):
 
             allele_part = '*'.join(allele.split('*')[1:])
             gene_part = allele.split('*')[0]
-            allele_snps, base_allele_name, pipeline_name, this_allele_name = parse_ambiguous_allele(allele_part, gene_part, pipeline_names)
+            allele_snps, base_allele_name, pipeline_name, this_allele_name = parse_ambiguous_allele(
+                allele_part, gene_part, pipeline_names)
 
             try:
-                add2sample(this_allele_name, base_allele_name, sample.id, sample.patient.id, kdiff, pipeline_name, allele_snps, freq_by_clone, freq_by_seq, count,
-                    total_count, session)
+                add2sample(this_allele_name, base_allele_name, sample.id, sample.patient.id, kdiff, pipeline_name,
+                           allele_snps, freq_by_clone, freq_by_seq, count, total_count, session)
             except DbCreationError as e:
                 print(e)
-                
+
     processed_gene_types.extend(my_processed_types)
     return processed_gene_types
 
 
 # Convert an ASC genotype style name (e.g. IGHV3-23D*01/IGHV3-23*01) to a VDJbase-style name (IGHV3-23*01_3.23D_01)
+
 
 def asc_name_to_vdjbase(allele_calls, session):
     """
@@ -447,7 +451,7 @@ def asc_name_to_vdjbase(allele_calls, session):
         if '-' in name:
             num = ''.join(name.split('-')[1:])
         else:
-            num = name[4:]         # e.g. for J genes
+            num = name[4:]  # e.g. for J genes
 
         if '*' in num:
             num = num.split('*')[0]
@@ -482,7 +486,7 @@ def process_tigger_genotype(sample, processed_gene_types, pipeline_names, sessio
     :type session: obj
     """
     print(sample.genotype)
-    genotyped_count = 0    
+    genotyped_count = 0
     genotype = simple.read_csv(sample.genotype, delimiter='\t')
     for row in genotype:
 
@@ -550,14 +554,15 @@ def process_tigger_genotype(sample, processed_gene_types, pipeline_names, sessio
                 count = int(allele_counts[allele]) if allele in allele_counts else 0
                 score = float(allele_scores[allele]) if allele in allele_scores else 0
 
-            allele_snps, base_allele_name, pipeline_name, this_allele_name = parse_ambiguous_allele(allele, gene, pipeline_names)
+            allele_snps, base_allele_name, pipeline_name, this_allele_name = parse_ambiguous_allele(
+                allele, gene, pipeline_names)
 
             try:
-                add2sample(this_allele_name, base_allele_name, sample.id, sample.patient.id, score, pipeline_name, allele_snps, freq_by_clone, freq_by_seq, count,
-                           total_count, session)
+                add2sample(this_allele_name, base_allele_name, sample.id, sample.patient.id, score, pipeline_name,
+                           allele_snps, freq_by_clone, freq_by_seq, count, total_count, session)
             except DbCreationError as e:
                 print(e)
-    
+
     if genotyped_count == 0:
         print('Error: no genotyped alleles found in sample %s' % sample.sample_name)
 
@@ -577,7 +582,7 @@ def find_allele_or_similar(allele_name, session):
     """
     try:
         allele = session.query(Allele).filter(Allele.name == allele_name).one_or_none()
-    except Exception as e:
+    except Exception:
         print('Multiple rows found for allele %s: check fasta files in reference directory.' % allele_name)
 
     if allele is not None:
@@ -587,7 +592,8 @@ def find_allele_or_similar(allele_name, session):
     return allele
 
 
-def add2sample(allele_name, base_allele_name, sample_id, pid, kdiff, pipeline_name, allele_snps, freq_by_clone, freq_by_seq, count, total_count, session):
+def add2sample(allele_name, base_allele_name, sample_id, pid, kdiff, pipeline_name, allele_snps, freq_by_clone,
+               freq_by_seq, count, total_count, session):
     """
     Add a row to AllelesSample reflecting the presence of this allele in the sample.
     If the allele is not present in Allele already, add it there
@@ -627,12 +633,8 @@ def add2sample(allele_name, base_allele_name, sample_id, pid, kdiff, pipeline_na
     if allele is None:
         allele = new_allele(allele_name, base_allele_name, pipeline_name, allele_snps, session)
 
-    if allele_name not in new_alleles:      # i.e. it was in the reference set
-        new_alleles[allele_name] = {
-            'allele_name': allele_name,
-            'pipeline_names': [pipeline_name],
-            'similar': []
-        }
+    if allele_name not in new_alleles:  # i.e. it was in the reference set
+        new_alleles[allele_name] = {'allele_name': allele_name, 'pipeline_names': [pipeline_name], 'similar': []}
 
     if len(pipeline_name) > 0:
         if allele.pipeline_name == '':
@@ -646,17 +648,15 @@ def add2sample(allele_name, base_allele_name, sample_id, pid, kdiff, pipeline_na
         if pipeline_name not in new_alleles[allele_name]['pipeline_names']:
             new_alleles[allele_name]['pipeline_names'].append(pipeline_name)
 
-    alleles_sample = AllelesSample(
-        hap='geno',
-        kdiff=kdiff,
-        freq_by_clone=freq_by_clone,
-        freq_by_seq=freq_by_seq,
-        count=count,
-        total_count=total_count,
-        sample_id=sample_id,
-        patient_id=pid,
-        allele_id=allele.id
-    )
+    alleles_sample = AllelesSample(hap='geno',
+                                   kdiff=kdiff,
+                                   freq_by_clone=freq_by_clone,
+                                   freq_by_seq=freq_by_seq,
+                                   count=count,
+                                   total_count=total_count,
+                                   sample_id=sample_id,
+                                   patient_id=pid,
+                                   allele_id=allele.id)
 
     asc = session.query(AllelesSample)\
         .filter(AllelesSample.allele_id == alleles_sample.allele_id)\
@@ -665,7 +665,6 @@ def add2sample(allele_name, base_allele_name, sample_id, pid, kdiff, pipeline_na
 
     if asc == 0:
         session.add(alleles_sample)
-
 
 
 def new_allele(allele_name, base_allele_name, pipeline_name, allele_snps, session):
@@ -687,8 +686,6 @@ def new_allele(allele_name, base_allele_name, pipeline_name, allele_snps, sessio
     :rtype: Allele
     :raises DbCreationError: if the base allele is not found in the reference set
     """
-    xx = f"allele_name: {allele_name}, base_allele_name: {base_allele_name}"
-
     ambiguous_alleles = [allele_name.split("*")[1].split("_")[0]]
 
     # check that we can find the first allele mentioned in allele_name. This may have a format
@@ -700,7 +697,8 @@ def new_allele(allele_name, base_allele_name, pipeline_name, allele_snps, sessio
     reps = reps[1:]
 
     for r in reps:
-        if re.search(allele_pattern, r) or re.search(gene_pattern, r) or re.search(mut_pattern, r) or re.search(ext_mut_pattern, r):
+        if re.search(allele_pattern, r) or re.search(gene_pattern, r) or re.search(mut_pattern, r) or re.search(
+                ext_mut_pattern, r):
             break
 
         allele_parts.append(r)
@@ -714,7 +712,8 @@ def new_allele(allele_name, base_allele_name, pipeline_name, allele_snps, sessio
         first_allele = find_allele_or_similar(allele_D_name, session)
 
     if first_allele is None:
-        raise DbCreationError('Error processing allele %s: base allele %s not in reference set. Allele not added.' % (allele_name, first_allele_name))
+        raise DbCreationError('Error processing allele %s: base allele %s not in reference set. Allele not added.' %
+                              (allele_name, first_allele_name))
 
     # Check for a compound gene in the pipeline name, set gene id accordingly
     base_gene = pipeline_name.split('*')[0]
@@ -726,8 +725,10 @@ def new_allele(allele_name, base_allele_name, pipeline_name, allele_snps, sessio
     seq = first_allele.seq
     seq = "".join(seq.split())
 
-    final_allele_name, is_novel_allele, seq = create_merged_sequence(allele_name, ambiguous_alleles, base_allele_name, seq, session)
-    same_seq_allele = session.query(Allele).filter(Allele.seq == seq).one_or_none()    # we only expect one row in Allele for each sequence
+    final_allele_name, is_novel_allele, seq = create_merged_sequence(allele_name, ambiguous_alleles, base_allele_name,
+                                                                     seq, session)
+    same_seq_allele = session.query(Allele).filter(
+        Allele.seq == seq).one_or_none()  # we only expect one row in Allele for each sequence
 
     if same_seq_allele is not None:
         allele = None
@@ -755,7 +756,7 @@ def new_allele(allele_name, base_allele_name, pipeline_name, allele_snps, sessio
             allele_table = Allele.__table__
             print(f"adding similar allele {temp}")
 
-            if temp not in new_alleles:         # has changed its name through being gene_ambiguous
+            if temp not in new_alleles:  # has changed its name through being gene_ambiguous
                 new_alleles[temp] = {
                     'allele_name': temp,
                     'pipeline_names': [pipeline_name],
@@ -785,7 +786,7 @@ def new_allele(allele_name, base_allele_name, pipeline_name, allele_snps, sessio
             max_kdiff=0.0,
             similar='',
             pipeline_name=pipeline_name,
-            closest_ref = first_allele,
+            closest_ref=first_allele,
         )
 
         session.add(allele)
@@ -802,12 +803,7 @@ def new_allele(allele_name, base_allele_name, pipeline_name, allele_snps, sessio
         # add the snps
 
         for snp in allele_snps:
-            s = SNP(
-                from_base=snp[0],
-                pos=int(snp[1:-1]),
-                to_base=snp[-1],
-                allele=allele
-            )
+            s = SNP(from_base=snp[0], pos=int(snp[1:-1]), to_base=snp[-1], allele=allele)
             session.add(s)
 
     return allele
@@ -865,7 +861,8 @@ def create_merged_sequence(allele_name, ambiguous_alleles, base_allele_name, seq
                     allele2 = find_allele_or_similar(base_name + "D*" + a_name, session)
 
                 if allele2 is None:
-                    raise DbCreationError('Error processing allele %s: base allele %s not in reference set' % (allele_name, allele2_name))
+                    raise DbCreationError('Error processing allele %s: base allele %s not in reference set' %
+                                          (allele_name, allele2_name))
 
                 allele_seq_2 = allele2.seq
                 seq = ""
@@ -894,14 +891,15 @@ def create_merged_sequence(allele_name, ambiguous_alleles, base_allele_name, seq
                 final_allele_name += '_' + r
                 nts = re.search(nt_pattern, r)
                 first = int(r[:nts.span()[0]])
-                last = int(r[nts.span()[1]:])
+                int(r[nts.span()[1]:])
                 new_seq = seq[:first - 1] + r[nts.span()[0]:nts.span()[1]]
                 if len(seq) > len(new_seq):
                     new_seq += seq[len(new_seq) - len(seq):]
                 seq = new_seq
                 is_novel_allele = True
             else:
-                print(f'Error processing allele {allele_name}: unrecognised term in allele designation: {r} was ignored')
+                print(
+                    f'Error processing allele {allele_name}: unrecognised term in allele designation: {r} was ignored')
 
     return final_allele_name, is_novel_allele, seq
 
@@ -954,15 +952,13 @@ def add_compound_gene(session, vdjbase_allele_name, pipeline_gene_name):
 
     print('Adding %s' % vdjbase_gene_name)
 
-    g = Gene(
-        name=vdjbase_gene_name,
-        type=vdjbase_gene_name[:4],
-        family=vdjbase_gene_name.split('-')[0],
-        species=species,
-        locus_order=max_locus_order+1,
-        alpha_order=max_alpha_order+1,
-        pseudo_gene=False
-    )
+    g = Gene(name=vdjbase_gene_name,
+             type=vdjbase_gene_name[:4],
+             family=vdjbase_gene_name.split('-')[0],
+             species=species,
+             locus_order=max_locus_order + 1,
+             alpha_order=max_alpha_order + 1,
+             pseudo_gene=False)
     session.add(g)
     session.commit()
 
@@ -1017,10 +1013,10 @@ def process_haplotypes_and_stats(ds_dir, species, dataset, session):
     samples = session.query(Sample).all()
 
     for sample in samples:
-        sample_dir = os.path.join('samples', sample.study.study_name, sample.patient.patient_name) #old format
+        sample_dir = os.path.join('samples', sample.study.study_name, sample.patient.patient_name)  # old format
 
         if not os.path.isdir(os.path.join(ds_dir, sample_dir)):
-            sample_dir = os.path.join('samples', sample.study.study_name, sample.sample_name) #new format
+            sample_dir = os.path.join('samples', sample.study.study_name, sample.sample_name)  # new format
 
         if os.path.isdir(os.path.join(ds_dir, sample_dir)):
             for filename in os.listdir(os.path.join(ds_dir, sample_dir)):
@@ -1029,7 +1025,8 @@ def process_haplotypes_and_stats(ds_dir, species, dataset, session):
                         haplo_gene = filename.replace('_haplotype.tab', '')
                         haplo_gene = haplo_gene.replace('_haplotype.tsv', '')
                         haplo_gene = haplo_gene.split('_gene-')[1]
-                        process_haplotype(os.path.join(sample_dir, filename).replace('\\', '/'), sample, haplo_gene, session)
+                        process_haplotype(
+                            os.path.join(sample_dir, filename).replace('\\', '/'), sample, haplo_gene, session)
                     elif 'ogrdb_plots' in filename:
                         sample.genotype_report = os.path.join(sample_dir, filename).replace('\\', '/')
                     elif 'ogrdb_report' in filename:
@@ -1052,7 +1049,7 @@ def process_haplotype(filename, sample, haplo_gene, session):
     allele1 = gene + "_" + alleles.split("_")[0]
     allele2 = gene + "_" + alleles.split("_")[1]
 
-    hf =   HaplotypesFile(
+    hf = HaplotypesFile(
         by_gene=haplo_gene,
         allele_col1=allele1,
         allele_col2=allele2,
@@ -1066,4 +1063,3 @@ def process_haplotype(filename, sample, haplo_gene, session):
         haplotypes_file_id=hf.id,
     )
     session.add(sh)
-

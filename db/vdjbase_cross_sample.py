@@ -1,17 +1,11 @@
 #
 # Cross-sample processing - once sample updates are complete
 #
-import sqlite3
-
-import pandas as pd
-import os, math
+import re
 
 from sqlalchemy import func
 from db.vdjbase_model import Allele, AllelesSample, Gene, GenesDistribution, AllelesPattern
 from db.vdjbase_airr_model import Sample, Patient
-import re
-from db.vdjbase_formats import *
-from sqlalchemy.sql import func
 from db.vdjbase_projects import compound_genes
 
 
@@ -23,11 +17,12 @@ def update_alleles_appearance(session):
     alleles = session.query(Allele)
 
     for allele in alleles:
-        max_kdiff = session.query(func.max(AllelesSample.kdiff)).filter(AllelesSample.allele_id == allele.id).one_or_none()[0]
+        max_kdiff = session.query(func.max(
+            AllelesSample.kdiff)).filter(AllelesSample.allele_id == allele.id).one_or_none()[0]
         allele.max_kdiff = max_kdiff if max_kdiff is not None else 0
 
-
-        allele.appears = session.query(AllelesSample.patient_id).filter(AllelesSample.hap == 'geno').filter(AllelesSample.allele_id == allele.id).distinct().count()
+        allele.appears = session.query(AllelesSample.patient_id).filter(AllelesSample.hap == 'geno').filter(
+            AllelesSample.allele_id == allele.id).distinct().count()
         if allele.similar is not None and allele.similar != '':
             sims = allele.similar.split(', ')
             for sim in sims:
@@ -40,6 +35,7 @@ def update_alleles_appearance(session):
 
     session.commit()
     return result
+
 
 def calculate_gene_frequencies(ds_dir, session):
     # upload the gene frequencies of the samples by calculating them from the genotype file.
@@ -72,7 +68,6 @@ def calculate_gene_frequencies(ds_dir, session):
             frequencies_by_clone[gene_name] = count_clone
             family_total_seq[family] += count_seq
             family_total_clone[family] += count_clone
-
 
         # calculate the frequency of each gene acording to the family
         for gene in frequencies_by_seq.keys():
@@ -129,10 +124,11 @@ def calculate_patterns(session):
 
     for gene in genes:
         alleles = session.query(Allele).filter(Allele.gene_id == gene.id).filter(Allele.name.notlike('%Del')).all()
-        patterns = session.query(Allele).filter(Allele.gene_id == gene.id).filter(Allele.name.notlike('%Del')).filter(Allele.is_single_allele == 0).all()
+        patterns = session.query(Allele).filter(Allele.gene_id == gene.id).filter(
+            Allele.name.notlike('%Del')).filter(Allele.is_single_allele == 0).all()
 
         for pattern in patterns:
-            pattern_seq = pattern.seq.replace("n","[a,g,c,t,n]")
+            pattern_seq = pattern.seq.replace("n", "[a,g,c,t,n]")
 
             for allele in alleles:
 
@@ -143,10 +139,7 @@ def calculate_patterns(session):
                                 .filter(AllelesPattern.allele_in_p_id == allele.id)\
                                 .filter(AllelesPattern.pattern_id == pattern.id)\
                                 .count():
-                            ap = AllelesPattern(
-                                allele_in_p_id=allele.id,
-                                pattern_id=pattern.id
-                            )
+                            ap = AllelesPattern(allele_in_p_id=allele.id, pattern_id=pattern.id)
                             session.add(ap)
     session.commit()
     return result

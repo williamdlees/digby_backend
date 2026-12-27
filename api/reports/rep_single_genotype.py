@@ -8,7 +8,6 @@ from api.reports.report_utils import make_output_file
 from app import vdjbase_dbs, genomic_dbs
 from api.vdjbase.vdjbase import get_order_file
 
-
 MULTIPLE_GENOTYPE_SCRIPT = "html_multiple_genotype_hoverText.R"
 
 
@@ -45,7 +44,8 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
     locus_order = ('sort_order' in params and params['sort_order'] == 'Locus')
     gene_order_file = get_order_file(species, sample['dataset'], locus_order=locus_order, genomic=genomic)
 
-    report_path = personal_genotype(sample['sample_name'], sample_path, sample['pcr_target_locus'], gene_order_file, html)
+    report_path = personal_genotype(sample['sample_name'], sample_path, sample['pcr_target_locus'], gene_order_file,
+                                    html)
 
     if format == 'pdf':
         attachment_filename = '%s_%s_%s_genotype.pdf' % (species, sample['dataset'], sample['sample_name'])
@@ -58,16 +58,12 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
 def personal_genotype(sample_name, genotype_file, chain, gene_order_file, html=True):
     output_path = make_output_file('html' if html else 'pdf')
     file_type = 'T' if html else 'F'
-    cmd_line = ["-i", genotype_file,
-                "-o", output_path,
-                "-t", file_type,
-                "--samp", sample_name,
-                "-g", gene_order_file,
-                "-c", chain]
+    cmd_line = [
+        "-i", genotype_file, "-o", output_path, "-t", file_type, "--samp", sample_name, "-g", gene_order_file, "-c",
+        chain
+    ]
 
     if run_rscript(MULTIPLE_GENOTYPE_SCRIPT, cmd_line) and os.path.getsize(output_path) > 0:
         return output_path
     else:
         raise BadRequest('No output from report')
-
-

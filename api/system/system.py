@@ -5,19 +5,19 @@ import requests
 from flask import jsonify
 from flask_jwt_extended import create_access_token, set_access_cookies, jwt_required, get_jwt_identity, \
     verify_jwt_in_request, decode_token, create_refresh_token
-from flask_restx import Resource, reqparse, fields, marshal, inputs
+from flask_jwt_extended.exceptions import JWTExtendedException
+from flask_restx import Resource
 from api.restx import api
 import json
-from app import vdjbase_dbs, app
-from datetime import datetime
+from app import app
 import time
-
 
 ns = api.namespace('system', description='System-specific information')
 
 
 @ns.route('/config')
 class ConfigApi(Resource):
+
     def get(self):
         """ Return internal configuration details """
 
@@ -25,7 +25,8 @@ class ConfigApi(Resource):
             'app_protected': not (app.config['JWT_USER'] == '' and app.config['JWT_PASSWORD'] == ''),
             'wp_news_url': app.config['WORDPRESS_NEWS_URL'],
             'wp_help_url': app.config['WORDPRESS_HELP_URL'],
-            'wp_rest': app.config['WORDPRESS_REST']}
+            'wp_rest': app.config['WORDPRESS_REST']
+        }
 
         # get category details from Wordpress
         #    https://renemorozowich.com/using-wordpress-rest-api-get-blogs/
@@ -50,6 +51,7 @@ class ConfigApi(Resource):
 
 @ns.route("/login/<username>/<password>")
 class LoginApi(Resource):
+
     def get(self, username, password):
         if username == app.config['JWT_USER'] and password == app.config['JWT_PASSWORD']:
             access_token = create_access_token(identity=app.config['JWT_USER'])
@@ -70,10 +72,10 @@ class LoginApi(Resource):
         return "Unrecognised user name or password", 401
 
 
-
 @ns.route("/refresh")
 @ns.response(401, 'Authentication required')
 class RefreshApi(Resource):
+
     @jwt_required(refresh=True)
     def get(self):
         identity = get_jwt_identity()
@@ -91,19 +93,21 @@ class RefreshApi(Resource):
 
 
 def digby_protected():
+
     def wrapper(fn):
+
         @wraps(fn)
         def decorator(*args, **kwargs):
             try:
                 verify_jwt_in_request(optional=True)
-            except:
+            except JWTExtendedException:
                 return "Unauthorized", 403
             current_identity = get_jwt_identity()
             if current_identity or (app.config['JWT_USER'] == '' and app.config['JWT_PASSWORD'] == ''):
                 return fn(*args, **kwargs)
             else:
                 return "Unauthorized", 403
+
         return decorator
+
     return wrapper
-
-

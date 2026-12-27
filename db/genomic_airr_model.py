@@ -1,12 +1,12 @@
-
 # AIRR-schema related classes in the VDJbase genomic database
 # This file is created by vdjbase_create_classes.py. DO NOT UPDATE BY HAND
 
-from sqlalchemy import Boolean, Column, DECIMAL, DateTime, ForeignKey, Index, Integer, String, Table, Text, func, BigInteger, Float
+from sqlalchemy import Column, ForeignKey, Integer, String
 from sqlalchemy.orm import relationship
 
 from db.genomic_db import Base
 from db.miairr_mixin import MiAIRR_SampleMixin, MiAIRR_StudyMixin, MiAIRR_PatientMixin, MiAIRR_SeqProtocolMixin, MiAIRR_TissueProMixin, MiAIRR_DataProMixin, MiAIRR_GenoDetectionMixin
+
 
 class Sample(MiAIRR_SampleMixin, Base):
     __tablename__ = "sample"
@@ -21,8 +21,8 @@ class Sample(MiAIRR_SampleMixin, Base):
     patient_id = Column(ForeignKey('patient.id'), nullable=False, index=True)
     seq_protocol_id = Column(ForeignKey('seq_protocol.id'), nullable=False, index=True)
     study_id = Column(ForeignKey('study.id'), nullable=False, index=True)
-    tissue_pro_id = Column(ForeignKey('tissue_pro.id'), nullable=False, index=True)    
-    data_pro_id = Column(ForeignKey('data_pro.id'), nullable=False, index=True)    
+    tissue_pro_id = Column(ForeignKey('tissue_pro.id'), nullable=False, index=True)
+    data_pro_id = Column(ForeignKey('data_pro.id'), nullable=False, index=True)
     seq_protocol = relationship('SeqProtocol')
     study = relationship('Study')
     tissue_pro = relationship('TissuePro')
@@ -58,4 +58,3 @@ class DataPro(MiAIRR_DataProMixin, Base):
 
 class GenoDetection(MiAIRR_GenoDetectionMixin, Base):
     __tablename__ = "geno_detection"
-

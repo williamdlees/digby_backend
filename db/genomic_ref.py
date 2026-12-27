@@ -34,7 +34,7 @@ def update_genomic_ref(session, ref_file, dataset):
         # determine gene/allele
         if '*' in name:
             gene_name = name.split('*')[0]
-        elif 'LJI.Rh_' in name:               # cirelli format
+        elif 'LJI.Rh_' in name:  # cirelli format
             name = name.replace('LJI.Rh_', '')
             if name[-2] == '.':
                 name = name[:-2] + '*' + name[-1]
@@ -48,7 +48,7 @@ def update_genomic_ref(session, ref_file, dataset):
         if name[3] == 'V' and '.' not in seq:
             print(f'Error in reference set {ref_file}: V-sequence {name} is not gapped')
 
-        gene_id = session.query(Gene.id).filter(Gene.name==gene_name).one_or_none()
+        gene_id = session.query(Gene.id).filter(Gene.name == gene_name).one_or_none()
 
         if not gene_id:
             family = ''
@@ -76,7 +76,7 @@ def update_genomic_ref(session, ref_file, dataset):
                 functionality = 'Pseudogene'
             else:
                 functionality = 'ORF'
-        
+
         s = Sequence(
             name=name,
             imgt_name='',
@@ -142,7 +142,7 @@ def save_gene(session, name, type, family, locus_order, alpha_order, pseudo_gene
 def read_reference(filename):
     records = simple.read_fasta(filename)
     for name in list(records.keys()):
-        if '|' in name:             # assume IMGT convention
+        if '|' in name:  # assume IMGT convention
             rd = name.split('|')[1]
             records[rd] = records[name]
             del records[name]
@@ -165,10 +165,7 @@ def add_alias_sets(reference_dir, session):
         if os.path.isdir(subdir_path):
             fasta_files = [f for f in os.listdir(subdir_path) if f.endswith('.fasta')]
             if fasta_files:
-                alias_set = AlleleAliasSets(
-                    set_name=subdir,
-                    alias_number=alias_num
-                )
+                alias_set = AlleleAliasSets(set_name=subdir, alias_number=alias_num)
                 session.add(alias_set)
                 alias_name = f'alias_{alias_num}'
                 print(f'Processing alias set {subdir}')
@@ -191,5 +188,3 @@ def add_alias_sets(reference_dir, session):
                 session.commit()
 
     print('Alias sets processed')
-
- 

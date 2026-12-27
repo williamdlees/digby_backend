@@ -1,6 +1,5 @@
 # Copyright William Lees
 
-
 import logging.handlers
 from flask import request
 from flask import has_request_context
@@ -8,7 +7,9 @@ import sys
 from mail_log_handler import FlaskMailLogHandler
 from rabbit_log import FlaskRabbitLogHandler
 
+
 class RequestFormatter(logging.Formatter):
+
     def format(self, record):
         if has_request_context():
             record.url = request.url
@@ -20,11 +21,9 @@ class RequestFormatter(logging.Formatter):
             return super().format(record)
 
 
-formatter = RequestFormatter(
-    '--------------------------------\n'
-    '[%(asctime)s] %(levelname)s (%(module)s) :\n'
-    '%(remote_addr)s %(url)s\n%(message)s\n'
-)
+formatter = RequestFormatter('--------------------------------\n'
+                             '[%(asctime)s] %(levelname)s (%(module)s) :\n'
+                             '%(remote_addr)s %(url)s\n%(message)s\n')
 
 
 def init_logging(app, mail):
@@ -43,7 +42,8 @@ def init_logging(app, mail):
         root.addHandler(mq_handler)
 
     if app.config['MAIL_LOG']:
-        mail_handler = FlaskMailLogHandler(mail, app.config['MAIL_USERNAME'], ['william@lees.org.uk'], 'Error from %s' % app.config['INSTANCE'])
+        mail_handler = FlaskMailLogHandler(mail, app.config['MAIL_USERNAME'], ['william@lees.org.uk'],
+                                           'Error from %s' % app.config['INSTANCE'])
         mail_handler.setLevel(logging.ERROR)
         mail_handler.setFormatter(formatter)
         root.addHandler(mail_handler)
@@ -52,4 +52,3 @@ def init_logging(app, mail):
     handler.setLevel(int(app.config['LOGLEVEL']))
     handler.setFormatter(formatter)
     app.logger.addHandler(handler)
-

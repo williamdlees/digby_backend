@@ -3,7 +3,7 @@
 from receptor_utils import simple_bio_seq as simple
 from receptor_utils import novel_allele_name
 from db.genomic_db import RefSeq, Feature, SampleSequence, Sequence, Details, Assembly, Gene
-from db.genomic_airr_model import Sample, Study, Patient, SeqProtocol, TissuePro, DataPro
+from db.genomic_airr_model import Sample, Study, Patient
 from sqlalchemy import and_
 from db.genomic_ref import find_type
 import datetime
@@ -32,27 +32,42 @@ gff_feature_type = {
 def save_genomic_dataset_details(session, species, locus, commit_id, branch):
     details = session.query(Details).one_or_none()
     if not details:
-        details = Details(
-            dbtype='genomic',
-            species=species,
-            locus=locus,
-            created_on=datetime.datetime.now(),
-            created_by='digby_backend',
-            software_commit_id=commit_id,
-            software_branch=branch
-            )
+        details = Details(dbtype='genomic',
+                          species=species,
+                          locus=locus,
+                          created_on=datetime.datetime.now(),
+                          created_by='digby_backend',
+                          software_commit_id=commit_id,
+                          software_branch=branch)
         session.add(details)
 
 
 def save_genomic_ref_seq(session, name, ref_sequence, reference, chromosome, start, end, sense):
-    ref_seq = RefSeq(name=name, sequence='', length=len(ref_sequence), reference=reference, chromosome=chromosome, start=start, end=end, sense=sense)
+    ref_seq = RefSeq(name=name,
+                     sequence='',
+                     length=len(ref_sequence),
+                     reference=reference,
+                     chromosome=chromosome,
+                     start=start,
+                     end=end,
+                     sense=sense)
     session.add(ref_seq)
     return ref_seq
 
 
-def add_feature_to_ref(name, feature_level, feature_type, feature_seq, cigar, feature, start, end, strand, attribute, parent_id, ref):
-    gene = Feature(name=name, feature_level=feature_level, feature_type=feature_type, feature_seq=feature_seq, feature_cigar=cigar, feature=feature,
-                   start=start, end=end, strand=strand, attribute=attribute, parent_id=parent_id)
+def add_feature_to_ref(name, feature_level, feature_type, feature_seq, cigar, feature, start, end, strand, attribute,
+                       parent_id, ref):
+    gene = Feature(name=name,
+                   feature_level=feature_level,
+                   feature_type=feature_type,
+                   feature_seq=feature_seq,
+                   feature_cigar=cigar,
+                   feature=feature,
+                   start=start,
+                   end=end,
+                   strand=strand,
+                   attribute=attribute,
+                   parent_id=parent_id)
 
     if ref:
         ref.features.append(gene)
@@ -60,7 +75,16 @@ def add_feature_to_ref(name, feature_level, feature_type, feature_seq, cigar, fe
     return gene
 
 
-def save_genomic_sequence(session, name, gene, allele_type, novel, deleted, functional, sequence, gapped_sequence, imgt_name=''):
+def save_genomic_sequence(session,
+                          name,
+                          gene,
+                          allele_type,
+                          novel,
+                          deleted,
+                          functional,
+                          sequence,
+                          gapped_sequence,
+                          imgt_name=''):
     gene_id = session.query(Gene.id).filter_by(name=gene).one_or_none()
 
     if not gene_id:
@@ -69,8 +93,16 @@ def save_genomic_sequence(session, name, gene, allele_type, novel, deleted, func
 
     gene_id = gene_id[0]
 
-    sequence = Sequence(name=name, gene_id=gene_id, type=allele_type, novel=novel, functional=functional, deleted=deleted, sequence=sequence.upper(),
-                        gapped_sequence=gapped_sequence.upper(), imgt_name=imgt_name, appearances=0)
+    sequence = Sequence(name=name,
+                        gene_id=gene_id,
+                        type=allele_type,
+                        novel=novel,
+                        functional=functional,
+                        deleted=deleted,
+                        sequence=sequence.upper(),
+                        gapped_sequence=gapped_sequence.upper(),
+                        imgt_name=imgt_name,
+                        appearances=0)
     session.add(sequence)
     return sequence
 
@@ -88,7 +120,7 @@ def save_genomic_sample(session, identifier, patient, name_in_study, reference_a
         if not ref:
             print(f'Error: reference assembly {reference_assembly} not found')
             return None
-        #sample.reference_assembly = ref
+        # sample.reference_assembly = ref
         ref.samples.append(sample)
 
     patient.samples.append(sample)
@@ -97,13 +129,27 @@ def save_genomic_sample(session, identifier, patient, name_in_study, reference_a
 
 
 def save_genomic_assembly(identifier, reference, sequence_file, sequence, chromosome, start, end, patient):
-    assembly = Assembly(identifier=identifier, reference=reference, sequence_file=sequence_file, sequence=sequence, chromosome=chromosome, start=start, end=end)
+    assembly = Assembly(identifier=identifier,
+                        reference=reference,
+                        sequence_file=sequence_file,
+                        sequence=sequence,
+                        chromosome=chromosome,
+                        start=start,
+                        end=end)
     patient.assemblies.append(assembly)
     return assembly
 
 
 def save_genomic_study(session, name, title, study_id, date, institute, description, researcher, reference, contact):
-    study = Study(study_name=name, title=title, study_id=study_id, date=date, institute=institute, description=description, researcher=researcher, reference=reference, contact=contact)
+    study = Study(study_name=name,
+                  title=title,
+                  study_id=study_id,
+                  date=date,
+                  institute=institute,
+                  description=description,
+                  researcher=researcher,
+                  reference=reference,
+                  contact=contact)
     session.add(study)
     return study
 
@@ -111,11 +157,13 @@ def save_genomic_study(session, name, title, study_id, date, institute, descript
 # Find an allele of this gene that exactly matches the specified sequence
 def find_existing_allele(session, gene_name, gene_sequence):
     gene_sequence = gene_sequence.upper()
-    seq = session.query(Sequence).filter(and_(Sequence.gene == gene_name, Sequence.sequence == gene_sequence)).one_or_none()
+    seq = session.query(Sequence).filter(and_(Sequence.gene == gene_name,
+                                              Sequence.sequence == gene_sequence)).one_or_none()
 
     if seq is None:
         gene_sequence = simple.reverse_complement(gene_sequence)
-    seq = session.query(Sequence).filter(and_(Sequence.gene == gene_name, Sequence.sequence == gene_sequence)).one_or_none()
+    seq = session.query(Sequence).filter(and_(Sequence.gene == gene_name,
+                                              Sequence.sequence == gene_sequence)).one_or_none()
 
     return seq
 
@@ -170,7 +218,7 @@ def find_or_assign_allele(session, gene_sequence, v_gene, functional):
 
 def link_sequence_to_feature(sequence, feature):
     sequence.features.append(feature)
-    
+
 
 def save_novel_allele(session, gene_name, name, notes, sequence, gapped_sequence, seq_type=None):
     if not notes:
@@ -238,13 +286,15 @@ def find_all_alleles(session, gene_name):
 
 
 def update_sample_sequence_link(session, h, sample, sequence):
-    ss = session.query(SampleSequence).filter(SampleSequence.sample == sample, SampleSequence.sequence == sequence).one_or_none()
+    ss = session.query(SampleSequence).filter(SampleSequence.sample == sample,
+                                              SampleSequence.sequence == sequence).one_or_none()
 
     if not ss:
         sample.sequences.append(sequence)
         sequence.appearances += 1
         session.flush()
-        ss = session.query(SampleSequence).filter(SampleSequence.sample == sample, SampleSequence.sequence == sequence).one_or_none()
+        ss = session.query(SampleSequence).filter(SampleSequence.sample == sample,
+                                                  SampleSequence.sequence == sequence).one_or_none()
         ss.haplotype = h
         ss.haplo_count = 1
 
@@ -272,7 +322,7 @@ def find_allele_type(allele_name):
 
 def get_ref_set(session):
     ref_set = {}
-    refs = session.query(Sequence).filter(Sequence.novel == False).all()
+    refs = session.query(Sequence).filter(Sequence.novel.is_(False)).all()
 
     if refs is not None:
         ref_set = {ref.name: ref.sequence for ref in refs}
@@ -327,7 +377,8 @@ def calculate_appearances(session):
 def calculate_max_cov_sample(session):
     seqs = session.query(Sequence).all()
     for seq in seqs:
-        ss = session.query(SampleSequence).filter(SampleSequence.sequence_id == seq.id).order_by(SampleSequence.fully_spanning_matches.desc()).first()
+        ss = session.query(SampleSequence).filter(SampleSequence.sequence_id == seq.id).order_by(
+            SampleSequence.fully_spanning_matches.desc()).first()
 
         if ss is not None:
             seq.max_coverage = ss.fully_spanning_matches

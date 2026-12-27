@@ -1,12 +1,11 @@
 # Functions to extract genotypes by database query
 
-from db.genomic_db import Gene as GenomicGene, Sequence as GenomicSequence, SampleSequence as GenomicSampleSequence, SampleSequence as GenomicSampleSequence
+from db.genomic_db import Gene as GenomicGene, Sequence as GenomicSequence, SampleSequence as GenomicSampleSequence
 from db.genomic_airr_model import Sample as GenomicSample
 from db.vdjbase_model import Gene, Allele, AllelesSample
 from db.vdjbase_airr_model import Sample
-from receptor_utils.simple_bio_seq import read_csv
-
 import pandas as pd
+
 
 def fake_genotype(subject, genes):
     genotype = []
@@ -63,7 +62,7 @@ def process_genomic_genotype(sample_name, wanted_genes, session, functional, ful
 
         if '*' in allele:
             allele_name = allele.split('*')[1]
-        elif '.' in allele:         # cirelli format
+        elif '.' in allele:  # cirelli format
             if allele[-2:-1] == '.' and allele[-1].isalpha():
                 allele_name = '01_' + allele[-1]
             elif '_' in allele.replace('LJI.Rh_', ''):
@@ -71,7 +70,7 @@ def process_genomic_genotype(sample_name, wanted_genes, session, functional, ful
             else:
                 allele_name = '01'
         else:
-            allele_name = allele    # don't expect this to happen
+            allele_name = allele  # don't expect this to happen
 
         if allele_name not in genes[gene]['alleles']:
             genes[gene]['alleles'].append(allele_name)
@@ -106,7 +105,7 @@ def process_repseq_genotype(sample_name, wanted_genes, session, functional):
         alleles = alleles.filter(Gene.name.in_(wanted_genes))
 
     if functional:
-        alleles = alleles.filter(Gene.pseudo_gene == False)
+        alleles = alleles.filter(Gene.pseudo_gene.is_(False))
 
     alleles = alleles.all()
 
@@ -117,7 +116,7 @@ def process_repseq_genotype(sample_name, wanted_genes, session, functional):
 
         if '*' in allele:
             allele_name = allele.split('*')[1]
-        elif '.' in allele:         # cirelli format
+        elif '.' in allele:  # cirelli format
             if allele[-2:-1] == '.' and allele[-1].isalpha():
                 allele_name = '01_' + allele[-1]
             elif '_' in allele.replace('LJI.Rh_', ''):
@@ -125,7 +124,7 @@ def process_repseq_genotype(sample_name, wanted_genes, session, functional):
             else:
                 allele_name = '01'
         else:
-            allele_name = allele    # don't expect this to happen
+            allele_name = allele  # don't expect this to happen
 
         if allele_name not in genes[gene]['alleles']:
             genes[gene]['alleles'].append(allele_name)

@@ -2,7 +2,7 @@
 
 from werkzeug.exceptions import BadRequest
 
-from api.reports.reports import SYSDATA, run_rscript, send_report
+from api.reports.reports import run_rscript, send_report
 from api.reports.report_utils import make_output_file, check_tab_file, find_primer_translations, translate_primer_alleles, translate_primer_genes
 import pandas as pd
 from app import vdjbase_dbs
@@ -33,11 +33,12 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
         .filter(Sample.sample_name == rep_sample['sample_name'])\
         .filter(HaplotypesFile.by_gene_s == params['haplo_gene']).one_or_none()
 
-    p = p[0].replace('samples/','')
+    p = p[0].replace('samples/', '')
     sample_path = os.path.join(VDJBASE_SAMPLE_PATH, species, rep_sample['dataset'], p)
 
     if not os.path.isfile(sample_path):
-        raise BadRequest('Genotype file for sample %s/%s is missing' % (rep_sample['dataset'], rep_sample['sample_name']))
+        raise BadRequest('Genotype file for sample %s/%s is missing' %
+                         (rep_sample['dataset'], rep_sample['sample_name']))
 
     sample_path = check_tab_file(sample_path)
 
@@ -46,7 +47,9 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
 
     col_names = list(haplotype.columns.values)
     for i in (2, 3, 4):
-        haplotype[col_names[i]] = [translate_primer_alleles(x, y, primer_trans) for x, y in zip(haplotype['gene'], haplotype[col_names[i]])]
+        haplotype[col_names[i]] = [
+            translate_primer_alleles(x, y, primer_trans) for x, y in zip(haplotype['gene'], haplotype[col_names[i]])
+        ]
 
     haplotype['gene'] = [translate_primer_genes(x, gene_subs) for x in haplotype['gene']]
     sample_path = make_output_file('tsv')
@@ -55,10 +58,12 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
     locus_order = ('sort_order' in params and params['sort_order'] == 'Locus')
     gene_order_file = get_order_file(species, rep_sample['dataset'], locus_order=locus_order)
 
-    report_path = personal_haplotype(rep_sample['sample_name'], sample_path, gene_order_file, rep_sample['pcr_target_locus'], html)
+    report_path = personal_haplotype(rep_sample['sample_name'], sample_path, gene_order_file,
+                                     rep_sample['pcr_target_locus'], html)
 
     if format == 'pdf':
-        attachment_filename = '%s_%s_%s_%s_haplotype.pdf' % (species, rep_sample['dataset'], rep_sample['sample_name'], params['haplo_gene'])
+        attachment_filename = '%s_%s_%s_%s_haplotype.pdf' % (species, rep_sample['dataset'], rep_sample['sample_name'],
+                                                             params['haplo_gene'])
     else:
         attachment_filename = None
 
@@ -68,16 +73,12 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
 def personal_haplotype(sample_name, haplotype_file, gene_order_file, chain, html=True):
     output_path = make_output_file('html' if html else 'pdf')
     file_type = 'T' if html else 'F'
-    cmd_line = ["-i", haplotype_file,
-                "-o", output_path,
-                "-t", file_type,
-                "-g", gene_order_file,
-                "--samp", sample_name,
-                "-c", chain]
+    cmd_line = [
+        "-i", haplotype_file, "-o", output_path, "-t", file_type, "-g", gene_order_file, "--samp", sample_name, "-c",
+        chain
+    ]
 
     if run_rscript(PERSONAL_HAPLOTYPE_SCRIPT, cmd_line) and os.path.getsize(output_path) > 0:
         return output_path
     else:
         raise BadRequest('No output from report')
-
-

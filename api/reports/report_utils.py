@@ -11,8 +11,6 @@ from db.vdjbase_model import Allele
 import itertools
 
 from app import app
-
-
 """ for the future """
 trans_cols = {
     "GENE": 'gene',
@@ -37,7 +35,6 @@ trans_cols = {
     "K3": 'k3',
     "K4": 'k4',
 }
-
 """
 trans_cols = {
     "gene": 'GENE',
@@ -84,6 +81,7 @@ def check_tab_file(filename, dtype=None):
 
     return filename
 
+
 def trans_df(df):
     renames = list(set(df.columns.values) & set(trans_cols.keys()))
 
@@ -104,6 +102,7 @@ def make_output_file(format):
 
 # Collate samples from different datasets and determine chain
 
+
 def collate_samples(rep_samples):
     samples_by_dataset = {}
     chain = None
@@ -112,12 +111,12 @@ def collate_samples(rep_samples):
         locus = rep_sample['pcr_target_locus']
         if rep_sample['dataset'] not in samples_by_dataset:
             samples_by_dataset[rep_sample['dataset']] = []
-            if chain is None: 
+            if chain is None:
                 if locus and len(locus) > 0:
                     chain = locus
             elif chain != locus and locus and len(locus) > 0:
                 raise BadRequest('This report requires all samples to be selected from the same chain (IGH, IGK, ...')
-            
+
         samples_by_dataset[rep_sample['dataset']].append(rep_sample['sample_name'])
 
     # if we don't get a chain, fall back to using the dataset name
@@ -146,17 +145,18 @@ def collate_gen_samples(gen_samples):
 
 # split a list into chunks of length n
 
+
 def chunk_list(lst, n):
     for i in range(0, len(lst), n):
         yield lst[i:i + n]
 
+
 # functions to translate from pipeline allele names (in the tigger/rabhit files) and vdjbase names
+
 
 def find_primer_translations(session):
     trans = {}
     alleles = session.query(Allele.name, Allele.pipeline_name).all()
-
-    check23 = []
 
     for name, pipeline_name in alleles:
         if pipeline_name is not None and len(pipeline_name) > 0:
@@ -208,10 +208,10 @@ def translate_primer_genes(gene, gene_subs):
     return gene_subs[gene] if gene in gene_subs else gene
 
 
-def chunks(l, n):
-    " Yield successive n-sized chunks from l."
-    for i in range(0, len(l), n):
-        yield l[i:i + n]
+def chunks(items, chunk_size):
+    " Yield successive chunks from items."
+    for i in range(0, len(items), chunk_size):
+        yield items[i:i + chunk_size]
 
 
 def splitlines(report, maxlength, label_cols):
@@ -232,10 +232,9 @@ def splitlines(report, maxlength, label_cols):
     data = [line[label_cols:] for line in inlines]
     outlines = []
 
-    for chunk in grouper(maxlength-label_cols, zip(*data)):
+    for chunk in grouper(maxlength - label_cols, zip(*data)):
         a = ["".join(line) for line in zip(*chunk)]
         outlines.extend(["".join(line) for line in zip(labels, a)])
         outlines.extend(" ")
 
     return "\n".join(["".join(line) for line in outlines])
-

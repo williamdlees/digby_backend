@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, DECIMAL, DateTime, ForeignKey, Index, Integer, String, Table, Text, func, BigInteger, Float
+from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, BigInteger, Float, Text
 from sqlalchemy.orm import relationship
 from sqlalchemy.ext.declarative import declarative_base
 from db.db_propertymixin import Details_Mixin
@@ -27,6 +27,7 @@ class RefSeq(Base):
 
 # The association proxy extension is used for many-many relationships: see
 # https://docs.sqlalchemy.org/en/13/orm/basic_relationships.html
+
 
 class SampleSequence(Base):
     __tablename__ = 'sample_sequence'
@@ -94,7 +95,7 @@ class Sequence(Base):
     max_coverage_sample_id = Column(Integer)
     max_coverage_sample_name = Column(String)
     gene_id = Column(Integer, ForeignKey('gene.id'))
-    alias_1 = Column(String(50))      # alias columns used for names in other reference sets
+    alias_1 = Column(String(50))  # alias columns used for names in other reference sets
     alias_2 = Column(String(50))
     alias_3 = Column(String(50))
     alias_4 = Column(String(50))
@@ -106,7 +107,6 @@ class Sequence(Base):
 
     samples = relationship('Sample', secondary='sample_sequence', back_populates='sequences')
     features = relationship('Feature', secondary='sequence_feature', back_populates='sequences')
-
 
 
 class Assembly(Base):

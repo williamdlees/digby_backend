@@ -15,7 +15,9 @@ from flask_restx import Resource, reqparse
 from api.reports.report_utils import make_output_file
 from api.restx import api
 from sqlalchemy import inspect, func, or_
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy_filters import apply_filters
+from sqlalchemy_filters.exceptions import FieldNotFound
 from werkzeug.exceptions import BadRequest
 from db.filter_list import apply_filter_to_list
 from api.system.system import digby_protected
@@ -34,8 +36,7 @@ VDJBASE_SAMPLE_PATH = os.path.join(app.config['STATIC_PATH'], 'study_data/VDJbas
 
 # Return SqlAlchemy row as a dict, using correct column names
 def object_as_dict(obj):
-    return {c.key: getattr(obj, c.key)
-            for c in inspect(obj).mapper.column_attrs}
+    return {c.key: getattr(obj, c.key) for c in inspect(obj).mapper.column_attrs}
 
 
 ns = api.namespace('repseq', description='Genes and annotations inferred from RepSeq data')
@@ -53,6 +54,7 @@ def get_genomic_species():
 
 @ns.route('/species')
 class SpeciesApi(Resource):
+
     @digby_protected()
     def get(self):
         """ Returns the list of species for which information is held """
@@ -61,6 +63,7 @@ class SpeciesApi(Resource):
 
 @ns.route('/vdjbases_stats')
 class VdjBasesStatsApi(Resource):
+
     @digby_protected()
     def get(self):
         """Return total_species, annotated_repertoires and annotated_genomic_loci.
@@ -69,15 +72,14 @@ class VdjBasesStatsApi(Resource):
         per database, including records repeated across loci.
         """
         return {
-            'total_species': len(set(vdjbase_dbs) | set(genomic_dbs)),
-            'annotated_repertoires': sum(
-                db.get_session().query(Sample.id).count()
-                for datasets in vdjbase_dbs.values() for db in datasets.values()
-            ),
-            'annotated_genomic_loci': sum(
-                db.get_session().query(GenomicSample.id).count()
-                for datasets in genomic_dbs.values() for db in datasets.values()
-            ),
+            'total_species':
+            len(set(vdjbase_dbs) | set(genomic_dbs)),
+            'annotated_repertoires':
+            sum(db.get_session().query(Sample.id).count() for datasets in vdjbase_dbs.values()
+                for db in datasets.values()),
+            'annotated_genomic_loci':
+            sum(db.get_session().query(GenomicSample.id).count() for datasets in genomic_dbs.values()
+                for db in datasets.values()),
         }
 
 
@@ -86,7 +88,7 @@ def find_datasets(species):
     for name, v in vdjbase_dbs[species].items():
         try:
             created = v.created.strftime('%Y-%m-%d')
-        except:
+        except (AttributeError, TypeError, ValueError):
             created = ''
         datasets.append({'dataset': name, 'description': v.description, 'created': created})
     return datasets
@@ -94,6 +96,7 @@ def find_datasets(species):
 
 @ns.route('/all_novels')
 class NovelsApi(Resource):
+
     @digby_protected()
     def get(self):
         """ Returns the list all novel alleles across all datasets """
@@ -118,6 +121,7 @@ class NovelsApi(Resource):
 
 @ns.route('/novels/<string:species>/<string:dataset>')
 class NovelsSpApi(Resource):
+
     @digby_protected()
     def get(self, species, dataset):
         """ Returns details of full-length novel alleles in a single dataset"""
@@ -129,8 +133,8 @@ class NovelsSpApi(Resource):
             .join(AllelesSample)\
             .join(Sample)\
             .join(SeqProtocol, Sample.seq_protocol_id == SeqProtocol.id)\
-            .filter(Allele.novel == True)\
-            .filter(Allele.is_single_allele == True)\
+            .filter(Allele.novel.is_(True))\
+            .filter(Allele.is_single_allele.is_(True))\
             .filter(or_(SeqProtocol.complete_sequences.ilike('full'), SeqProtocol.complete_sequences.ilike('complete')))\
             .all()
 
@@ -178,16 +182,12 @@ class NovelsSpApi(Resource):
                             count = count.split('(')[1]
                             novel_counts = count.replace(')', '').replace(' ', '')
                             novel_count = max([int(c) for c in novel_counts.split(',')])
-                except:
+                except (AttributeError, IndexError, TypeError, ValueError):
                     print('Error in parsing haplotype counts: %s' % haplo.counts)
                     novel_count = 0
 
-                if (
-                    best_hap['gene_type'] == ''
-                    or (best_hap['gene_type'] == 'D' and gene_type == 'J')
-                    or (best_hap['hetero'] and not hetero)
-                    or best_hap['count'] < novel_count
-                ):
+                if (best_hap['gene_type'] == '' or (best_hap['gene_type'] == 'D' and gene_type == 'J')
+                        or (best_hap['hetero'] and not hetero) or best_hap['count'] < novel_count):
                     best_hap = {
                         'gene_type': gene_type,
                         'hetero': hetero,
@@ -208,6 +208,7 @@ class NovelsSpApi(Resource):
 
 @ns.route('/ref_seqs/<string:species>')
 class DataSetAPI(Resource):
+
     @digby_protected()
     def get(self, species):
         """ Returns the list of datasets available for the selected species """
@@ -219,6 +220,7 @@ class DataSetAPI(Resource):
 
 @ns.route('/dataset_info/<string:species>/<string:dataset>')
 class DataSetInfoAPI(Resource):
+
     @digby_protected()
     def get(self, species, dataset):
         """Returns information and statistics on the dataset"""
@@ -231,20 +233,21 @@ class DataSetInfoAPI(Resource):
         stats['description'] = vdjbase_dbs[species][dataset].description
         stats['total_subjects'] = session.query(Patient.id).count()
         stats['total_samples'] = session.query(Sample.id).count()
-        stats['sex_count'] = session.query(Patient.sex, func.count(Patient.sex)).group_by(Patient.sex).order_by(func.count(Patient.sex).desc()).all()
-        stats['study_count'] = session.query(Study.study_name, func.count(Sample.sample_name)).join(Sample, Sample.study_id == Study.id).group_by(Study.study_name).order_by(func.count(Sample.sample_name).desc()).all()
-        stats['condition_count'] = session.query(Patient.disease_diagnosis_label, func.count(Patient.disease_diagnosis_label)).group_by(Patient.disease_diagnosis_label).order_by(func.count(Patient.disease_diagnosis_label).desc()).all()
-        stats['celltype_count'] = session.query(TissuePro.sub_cell_type, func.count(TissuePro.sub_cell_type)).group_by(TissuePro.sub_cell_type).order_by(func.count(TissuePro.sub_cell_type).desc()).all()
-        stats['tissue_count'] = session.query(TissuePro.tissue_label, func.count(TissuePro.tissue_label)).group_by(TissuePro.tissue_label).order_by(func.count(TissuePro.tissue_label).desc()).all()
-        studies = session.query(
-            Study.study_name,
-            Study.study_id,
-            Study.lab_address,
-            Study.num_subjects,
-            Study.num_samples,
-            Study.pub_ids,
-            Study.accession_reference
-        ).all()
+        stats['sex_count'] = session.query(Patient.sex, func.count(Patient.sex)).group_by(Patient.sex).order_by(
+            func.count(Patient.sex).desc()).all()
+        stats['study_count'] = session.query(Study.study_name, func.count(Sample.sample_name)).join(
+            Sample, Sample.study_id == Study.id).group_by(Study.study_name).order_by(
+                func.count(Sample.sample_name).desc()).all()
+        stats['condition_count'] = session.query(Patient.disease_diagnosis_label,
+                                                 func.count(Patient.disease_diagnosis_label)).group_by(
+                                                     Patient.disease_diagnosis_label).order_by(
+                                                         func.count(Patient.disease_diagnosis_label).desc()).all()
+        stats['celltype_count'] = session.query(TissuePro.sub_cell_type, func.count(TissuePro.sub_cell_type)).group_by(
+            TissuePro.sub_cell_type).order_by(func.count(TissuePro.sub_cell_type).desc()).all()
+        stats['tissue_count'] = session.query(TissuePro.tissue_label, func.count(TissuePro.tissue_label)).group_by(
+            TissuePro.tissue_label).order_by(func.count(TissuePro.tissue_label).desc()).all()
+        studies = session.query(Study.study_name, Study.study_id, Study.lab_address, Study.num_subjects,
+                                Study.num_samples, Study.pub_ids, Study.accession_reference).all()
         stats['studies'] = []
 
         madc_studies = []
@@ -256,8 +259,10 @@ class DataSetInfoAPI(Resource):
 
         for row in studies:
             row = row._asdict()
-            row['subjects_in_vdjbase'] = session.query(Study.id).join(Patient, Patient.study_id == Study.id).filter(Study.study_name == row['study_name']).count()
-            row['samples_in_vdjbase'] = session.query(Study.id).join(Sample, Sample.study_id == Study.id).filter(Study.study_name == row['study_name']).count()
+            row['subjects_in_vdjbase'] = session.query(Study.id).join(
+                Patient, Patient.study_id == Study.id).filter(Study.study_name == row['study_name']).count()
+            row['samples_in_vdjbase'] = session.query(Study.id).join(
+                Sample, Sample.study_id == Study.id).filter(Study.study_name == row['study_name']).count()
             study_id = row['study_id']
 
             row['repertoires'] = ''
@@ -266,11 +271,17 @@ class DataSetInfoAPI(Resource):
                 row['repertoires'] = '/repseq/download_study_script/' + species + '/' + study_id + '/' + dataset
 
             row['genotypes'] = ''
-            if any(existing_sample_files(species, dataset, [f]) for f in study_genotype_files(session, row['study_name'])):
-                row['genotypes'] = '/repseq/download_study_genotypes/' + species + '/' + row['study_name'] + '/' + dataset
+            if any(
+                    existing_sample_files(species, dataset, [f])
+                    for f in study_genotype_files(session, row['study_name'])):
+                row['genotypes'] = '/repseq/download_study_genotypes/' + species + '/' + row[
+                    'study_name'] + '/' + dataset
             row['haplotypes'] = ''
-            if any(existing_sample_files(species, dataset, [f]) for f in study_haplotype_files(session, row['study_name'])):
-                row['haplotypes'] = '/repseq/download_study_haplotypes/' + species + '/' + row['study_name'] + '/' + dataset
+            if any(
+                    existing_sample_files(species, dataset, [f])
+                    for f in study_haplotype_files(session, row['study_name'])):
+                row['haplotypes'] = '/repseq/download_study_haplotypes/' + species + '/' + row[
+                    'study_name'] + '/' + dataset
 
             row['study_id'] = link_convert(row['study_id'])
             row['pub_ids'] = link_convert(row['pub_ids'])
@@ -283,6 +294,7 @@ class DataSetInfoAPI(Resource):
 
 @ns.route('/download_study_script/<string:species>/<string:study_id>/<string:dataset>')
 class DownloadStudyScript(Resource):
+
     @digby_protected()
     def get(self, species, study_id, dataset):
         """Returns information and statistics on the dataset"""
@@ -293,7 +305,8 @@ class DownloadStudyScript(Resource):
         if species_id not in madc_index or dataset not in madc_index[species_id]:
             return None, 404
 
-        files = [('https://madc.vdjbase.org/airr/v1/rearrangement/' + repertoire_id, f'{study_id}_{dataset}_{repertoire_id}.tsv.gz')
+        files = [('https://madc.vdjbase.org/airr/v1/rearrangement/' + repertoire_id,
+                  f'{study_id}_{dataset}_{repertoire_id}.tsv.gz')
                  for repertoire_id, row in madc_index[species_id][dataset].items() if row['study_id'] == study_id]
 
         return study_script(study_id, files, f'{study_id}_{dataset}_download.sh')
@@ -301,6 +314,7 @@ class DownloadStudyScript(Resource):
 
 @ns.route('/download_study_genotypes/<string:species>/<string:study_name>/<string:dataset>')
 class DownloadStudyGenotypes(Resource):
+
     @digby_protected()
     def get(self, species, study_name, dataset):
         """Returns a script that downloads the genotype file of each sample in the study"""
@@ -313,6 +327,7 @@ class DownloadStudyGenotypes(Resource):
 
 @ns.route('/download_study_haplotypes/<string:species>/<string:study_name>/<string:dataset>')
 class DownloadStudyHaplotypes(Resource):
+
     @digby_protected()
     def get(self, species, study_name, dataset):
         """Returns a script that downloads the haplotype files of each sample in the study"""
@@ -324,16 +339,19 @@ class DownloadStudyHaplotypes(Resource):
 
 
 def study_genotype_files(session, study_name):
-    return [p[0] for p in session.query(Sample.genotype).join(Study, Sample.study_id == Study.id)
-            .filter(Study.study_name == study_name).order_by(Sample.sample_name).all()]
+    return [
+        p[0] for p in session.query(Sample.genotype).join(Study, Sample.study_id == Study.id).filter(
+            Study.study_name == study_name).order_by(Sample.sample_name).all()
+    ]
 
 
 def study_haplotype_files(session, study_name):
-    return [p[0] for p in session.query(HaplotypesFile.file)
-            .join(SamplesHaplotype, SamplesHaplotype.haplotypes_file_id == HaplotypesFile.id)
-            .join(Sample, SamplesHaplotype.samples_id == Sample.id)
-            .join(Study, Sample.study_id == Study.id)
-            .filter(Study.study_name == study_name).order_by(Sample.sample_name, HaplotypesFile.by_gene).all()]
+    return [
+        p[0] for p in session.query(HaplotypesFile.file).join(
+            SamplesHaplotype, SamplesHaplotype.haplotypes_file_id == HaplotypesFile.id).join(
+                Sample, SamplesHaplotype.samples_id == Sample.id).join(Study, Sample.study_id == Study.id).filter(
+                    Study.study_name == study_name).order_by(Sample.sample_name, HaplotypesFile.by_gene).all()
+    ]
 
 
 def existing_sample_files(species, dataset, paths):
@@ -343,7 +361,9 @@ def existing_sample_files(species, dataset, paths):
         if path:
             path = path.replace('samples/', '', 1)
             if isfile(os.path.join(VDJBASE_SAMPLE_PATH, species, dataset, path)):
-                files.append((app.config['BACKEND_LINK'] + '/'.join(['static/study_data/VDJbase/samples', species, dataset, path]), os.path.basename(path)))
+                files.append(
+                    (app.config['BACKEND_LINK'] +
+                     '/'.join(['static/study_data/VDJbase/samples', species, dataset, path]), os.path.basename(path)))
     return files
 
 
@@ -359,7 +379,10 @@ def study_script(study_id, files, script_name):
     script = f'# Download script for study {study_id}\n# Please note that the server has a download limit, to prevent abuse. If the HTTP code 503 is returned, the server is rate-limited and it will provide an indication of when you can retry.\n'
     script += ''.join(f'curl -w "HTTP code: %{{response_code}}" {url} > {file_name}\n' for url, file_name in files)
 
-    return send_file(BytesIO(script.encode('utf-8')), as_attachment=True, attachment_filename=script_name, mimetype='text/plain')
+    return send_file(BytesIO(script.encode('utf-8')),
+                     as_attachment=True,
+                     attachment_filename=script_name,
+                     mimetype='text/plain')
 
 
 # Convert some frequently occurring accession ids to links
@@ -381,7 +404,7 @@ def link_convert(item):
             el = el.replace('PMID:', '')
             el = el.strip()
             el = f'https://pubmed.ncbi.nlm.nih.gov/{el}'
-        elif ' ' not in el:   # general safety measure for things that won't translate
+        elif ' ' not in el:  # general safety measure for things that won't translate
             if 'PRJNA' in el:
                 el = f'https://www.ncbi.nlm.nih.gov/bioproject/?term={el}'
             elif 'PRJEB' in el:
@@ -404,6 +427,7 @@ rep_sample_bool_values = {
 
 @ns.route('/sample_info/<string:species>/<string:dataset>/<string:sample>')
 class SampleInfoApi(Resource):
+
     @digby_protected()
     def get(self, species, dataset, sample):
         """ Returns information on the selected sample """
@@ -416,6 +440,7 @@ class SampleInfoApi(Resource):
 
 @ns.route('/all_samples_info/<string:species>/<string:dataset>')
 class AllSamplesInfoApi(Resource):
+
     @digby_protected()
     def get(self, species, dataset):
         """ Returns information on all samples """
@@ -427,16 +452,20 @@ class AllSamplesInfoApi(Resource):
             # check that the file is newer than the last revision dates of the databases
             # check that the file is newer than the last revision dates of the databases
             last_revision_time = None
-            revision_times = [genomic_dbs[species][dataset].created for dataset in genomic_dbs[species].keys() if genomic_dbs[species][dataset].created]
+            revision_times = [
+                genomic_dbs[species][dataset].created for dataset in genomic_dbs[species].keys()
+                if genomic_dbs[species][dataset].created
+            ]
             if revision_times:
                 last_revision_time = max(revision_times)
 
-            if last_revision_time is None or (datetime.datetime.fromtimestamp(os.path.getmtime(cache_filename)) > last_revision_time):
+            if last_revision_time is None or (datetime.datetime.fromtimestamp(os.path.getmtime(cache_filename)) >
+                                              last_revision_time):
                 try:
                     with open(cache_filename, 'rb') as f:
                         return pickle.load(f), 200
-                except Exception as e:
-                    app.logger.error(f"Error loading cache file {cache_filename}: {e}")
+                except Exception as error:
+                    app.logger.error(f"Error loading cache file {cache_filename}: {error}")
                     os.remove(cache_filename)
             else:
                 os.remove(cache_filename)
@@ -482,7 +511,8 @@ def get_sample_info(species, dataset, sample):
                 if isinstance(v, (datetime.datetime, datetime.date)):
                     info[k] = v.isoformat()
 
-        haplotypes = session.query(HaplotypesFile.by_gene_s).join(SamplesHaplotype).join(Sample).filter(Sample.sample_name == sample).order_by(HaplotypesFile.by_gene_s).all()
+        haplotypes = session.query(HaplotypesFile.by_gene_s).join(SamplesHaplotype).join(Sample).filter(
+            Sample.sample_name == sample).order_by(HaplotypesFile.by_gene_s).all()
         info['haplotypes'] = [(h[0]) for h in haplotypes]
 
     return info
@@ -498,6 +528,7 @@ filter_arguments.add_argument('cols', type=str, location='args')
 
 @ns.route('/samples/<string:species>/<string:dataset>')
 class SamplesApi(Resource):
+
     @digby_protected()
     @api.expect(filter_arguments, validate=True)
     def get(self, species, dataset):
@@ -522,7 +553,7 @@ class SamplesApi(Resource):
             if col not in sample_info_filters.keys():
                 raise BadRequest('Bad filter string %s' % args['filter'])
 
-        if 'genotype' in required_cols:                # needed to compose paths to files
+        if 'genotype' in required_cols:  # needed to compose paths to files
             for field in ('patient_name', 'study_name'):
                 if field not in required_cols:
                     required_cols.append(field)
@@ -530,7 +561,8 @@ class SamplesApi(Resource):
             required_cols.append('genotype_stats')
             required_cols.append('genotype_report')
 
-        attribute_query = [sample_info_filters['sample_id']['field']]        # the query requires the first field to be from Sample
+        attribute_query = [sample_info_filters['sample_id']['field']
+                           ]  # the query requires the first field to be from Sample
 
         for col in required_cols:
             if col != 'sample_id' and sample_info_filters[col]['field'] is not None:
@@ -569,7 +601,8 @@ class SamplesApi(Resource):
                             el = rep_sample_bool_values[f][0 if el else 1]
                     if (not isinstance(el, str) or len(el) > 0) and el not in uniques[f]:
                         uniques[f].append(el)
-                    if (sample_info_filters[f]['field'].type.python_type is str) and len(el) == 0 and '(blank)' not in uniques[f]:
+                    if (sample_info_filters[f]['field'].type.python_type is
+                            str) and len(el) == 0 and '(blank)' not in uniques[f]:
                         uniques[f].append('(blank)')
 
             if filter_applied:
@@ -587,7 +620,7 @@ class SamplesApi(Resource):
             else:
                 try:
                     return float(x)
-                except:
+                except (TypeError, ValueError, OverflowError):
                     return 0
 
         for f in required_cols:
@@ -598,7 +631,7 @@ class SamplesApi(Resource):
                     uniques[f].sort(key=num_sort_key)
                 elif f != 'names_by_dataset':
                     uniques[f].sort(key=lambda x: (x is None or x == '', x))
-            except:
+            except TypeError:
                 pass
 
         if 'haplotypes' in required_cols:
@@ -610,7 +643,7 @@ class SamplesApi(Resource):
                 uniques['haplotypes'].extend(x)
             uniques['haplotypes'] = list(set(uniques['haplotypes']))
 
-        sort_specs = json.loads(args['sort_by']) if ('sort_by' in args and args['sort_by'] != None) else []
+        sort_specs = json.loads(args['sort_by']) if ('sort_by' in args and args['sort_by'] is not None) else []
         if len(sort_specs) == 0:
             sort_specs = [{'field': 'name', 'order': 'asc'}]
 
@@ -622,7 +655,9 @@ class SamplesApi(Resource):
                 elif 'sort' in sample_info_filters[f] and sample_info_filters[f]['sort'] == 'numeric':
                     ret = sorted(ret, key=lambda x: num_sort_key(x[f]), reverse=(spec['order'] == 'desc'))
                 else:
-                    ret = sorted(ret, key=lambda x: ((x[f] is None or x[f] == ''), x[f]), reverse=(spec['order'] == 'desc'))
+                    ret = sorted(ret,
+                                 key=lambda x: ((x[f] is None or x[f] == ''), x[f]),
+                                 reverse=(spec['order'] == 'desc'))
 
         if args['page_size']:
             if 'page_number' not in args or args['page_number'] is None:
@@ -640,9 +675,16 @@ class SamplesApi(Resource):
         if 'genotypes' in required_cols:
             for r in ret:
                 r['genotypes'] = {}
-                r['genotypes']['analysis'] = json.dumps({'species': species, 'repSeqs': [r['dataset']], 'name': r['sample_name'], 'sort_order': 'Locus'})
+                r['genotypes']['analysis'] = json.dumps({
+                    'species': species,
+                    'repSeqs': [r['dataset']],
+                    'name': r['sample_name'],
+                    'sort_order': 'Locus'
+                })
 
-                if r['repertoire_id'] and r['species_id'] and r['species_id'] in madc_index and r['dataset'] in madc_index[r['species_id']] and r['repertoire_id'] in madc_index[r['species_id']][r['dataset']]:
+                if r['repertoire_id'] and r['species_id'] and r['species_id'] in madc_index and r[
+                        'dataset'] in madc_index[r['species_id']] and r['repertoire_id'] in madc_index[r['species_id']][
+                            r['dataset']]:
                     r['genotypes']['madc_url'] = f"https://madc.vdjbase.org/airr/v1/rearrangement/{r['repertoire_id']}"
                 else:
                     r['genotypes']['madc_url'] = ''
@@ -650,23 +692,29 @@ class SamplesApi(Resource):
                 r['genotypes']['path'] = app.config['BACKEND_LINK']
                 sp = '/'.join(['static/study_data/VDJbase/samples', species, r['dataset']]) + '/'
                 r['genotypes']['tigger'] = sp + r['genotype'].replace('samples', '') if r['genotype_stats'] else ''
-                r['genotypes']['ogrdbstats'] = sp + r['genotype_stats'].replace('samples', '') if r['genotype_stats'] else ''
-                r['genotypes']['ogrdbplot'] = sp + r['genotype_report'].replace('samples', '') if r['genotype_report'] else ''
+                r['genotypes']['ogrdbstats'] = sp + r['genotype_stats'].replace('samples',
+                                                                                '') if r['genotype_stats'] else ''
+                r['genotypes']['ogrdbplot'] = sp + r['genotype_report'].replace('samples',
+                                                                                '') if r['genotype_report'] else ''
                 del r['genotype_stats']
                 del r['genotype_report']
 
                 session = vdjbase_dbs[species][r['dataset']].get_session()
-                igsnper_path = session.query(Sample.igsnper_plot_path, Sample.genotype_report).filter(Sample.sample_name == r['sample_name']).one_or_none()
+                igsnper_path = session.query(
+                    Sample.igsnper_plot_path,
+                    Sample.genotype_report).filter(Sample.sample_name == r['sample_name']).one_or_none()
 
                 if igsnper_path is not None and igsnper_path[0] is not None:
-                    r['genotypes']['igsnper'] = '/'.join(['static/study_data/VDJbase/samples', species, r['dataset'], igsnper_path[0]])
+                    r['genotypes']['igsnper'] = '/'.join(
+                        ['static/study_data/VDJbase/samples', species, r['dataset'], igsnper_path[0]])
                 else:
                     r['genotypes']['igsnper'] = ''
 
         if 'haplotypes' in required_cols:
             for r in ret:
                 session = vdjbase_dbs[species][r['dataset']].get_session()
-                haplotypes = session.query(Sample.sample_name, func.group_concat(HaplotypesFile.by_gene_s), func.group_concat(HaplotypesFile.file))
+                haplotypes = session.query(Sample.sample_name, func.group_concat(HaplotypesFile.by_gene_s),
+                                           func.group_concat(HaplotypesFile.file))
                 h = haplotypes.filter(Sample.sample_name == r['sample_name'])\
                     .join(SamplesHaplotype, SamplesHaplotype.samples_id == Sample.id)\
                     .join(HaplotypesFile, HaplotypesFile.id == SamplesHaplotype.haplotypes_file_id)\
@@ -680,7 +728,13 @@ class SamplesApi(Resource):
                         sp = '/'.join(['static/study_data/VDJbase/samples', species, r['dataset'], filename])
                         if isfile(fp):
                             r['haplotypes'][hap] = {}
-                            r['haplotypes'][hap]['analysis'] = json.dumps({'species': species, 'repSeqs': [r['dataset']], 'name': r['sample_name'], 'hap_gene': hap, 'sort_order': 'Locus'})
+                            r['haplotypes'][hap]['analysis'] = json.dumps({
+                                'species': species,
+                                'repSeqs': [r['dataset']],
+                                'name': r['sample_name'],
+                                'hap_gene': hap,
+                                'sort_order': 'Locus'
+                            })
                             r['haplotypes'][hap]['rabhit'] = sp
                 else:
                     r['haplotypes'] = ''
@@ -690,7 +744,7 @@ class SamplesApi(Resource):
             'uniques': uniques,
             'total_items': total_size,
             'page_size': args['page_size'],
-            'pages': ceil((total_size*1.0)/args['page_size']) if args['page_size'] else 1
+            'pages': ceil((total_size * 1.0) / args['page_size']) if args['page_size'] else 1
         }, 200
 
 
@@ -719,20 +773,35 @@ def find_vdjbase_samples(attribute_query, species, datasets, filter):
                     f['value'] = value
                 elif '(blank)' in f['value']:
                     value_specs = [
-                        {'model': sample_info_filters[f['field']]['model'], 'field': f['field'], 'op': 'is_null', 'value': ''},
-                        {'model': sample_info_filters[f['field']]['model'], 'field': f['field'], 'op': '==', 'value': ''},
+                        {
+                            'model': sample_info_filters[f['field']]['model'],
+                            'field': f['field'],
+                            'op': 'is_null',
+                            'value': ''
+                        },
+                        {
+                            'model': sample_info_filters[f['field']]['model'],
+                            'field': f['field'],
+                            'op': '==',
+                            'value': ''
+                        },
                     ]
 
                     for v in f['value']:
                         if v != '(blank)':
-                            value_specs.append({'model': sample_info_filters[f['field']]['model'], 'field': f['field'], 'op': '==', 'value': v})
+                            value_specs.append({
+                                'model': sample_info_filters[f['field']]['model'],
+                                'field': f['field'],
+                                'op': '==',
+                                'value': v
+                            })
 
                     f = {'or': value_specs}
 
                 filter_spec.append(f)
 
-        except Exception as e:
-            raise BadRequest(f'Bad filter string: {f}: {e}')
+        except Exception as error:
+            raise BadRequest(f'Bad filter string: {f}: {error}')
     ret = []
 
     if len(dataset_filters) > 0:
@@ -747,23 +816,20 @@ def find_vdjbase_samples(attribute_query, species, datasets, filter):
             .join(SeqProtocol, Sample.seq_protocol_id == SeqProtocol.id)\
             .join(TissuePro, Sample.tissue_pro_id == TissuePro.id)\
             .join(Study, Sample.study_id == Study.id)
-        
+
         query = apply_filters(query, filter_spec)
 
         if hap_filters:
-            hap_samples = session.query(Sample.sample_name.distinct()).join(SamplesHaplotype).join(HaplotypesFile).filter(
-                HaplotypesFile.by_gene_s.in_(hap_filters['value']))
+            hap_samples = session.query(
+                Sample.sample_name.distinct()).join(SamplesHaplotype).join(HaplotypesFile).filter(
+                    HaplotypesFile.by_gene_s.in_(hap_filters['value']))
             query = query.filter(Sample.sample_name.in_(hap_samples))
 
         if allele_filters:
-            allele_samples = session.query(Sample.sample_name.distinct()).join(
-                AllelesSample,
-                Sample.id == AllelesSample.sample_id
-            ).join(
-                Allele, Allele.id == AllelesSample.allele_id
-            ).filter(
-                Allele.name.in_(allele_filters['value'])
-            ).all()
+            allele_samples = session.query(
+                Sample.sample_name.distinct()).join(AllelesSample, Sample.id == AllelesSample.sample_id).join(
+                    Allele,
+                    Allele.id == AllelesSample.allele_id).filter(Allele.name.in_(allele_filters['value'])).all()
 
             if allele_samples is None:
                 allele_samples = []
@@ -794,6 +860,7 @@ rep_sequence_bool_values = {
 
 @ns.route('/sequences/<string:species>/<string:dataset>')
 class SequencesApi(Resource):
+
     @digby_protected()
     @api.expect(filter_arguments, validate=True)
     def get(self, species, dataset):
@@ -816,14 +883,15 @@ class SequencesApi(Resource):
                 if col not in sequence_filters.keys():
                     print('bad column in request: %s' % col)
                     return list(), 404
-            except Exception as e:
+            except Exception:
                 raise BadRequest('Bad filter string %s' % args['filter'])
 
         if 'gene_name' in required_cols:
             required_cols.append('igsnper_plot_path')
 
         datasets = dataset.split(',')
-        ret, required_cols, _ = find_vdjbase_sequences(species, datasets, required_cols, json.loads(args['filter']) if args['filter'] else [])
+        ret, required_cols, _ = find_vdjbase_sequences(species, datasets, required_cols,
+                                                       json.loads(args['filter']) if args['filter'] else [])
         total_size = len(ret)
 
         uniques = {}
@@ -834,7 +902,9 @@ class SequencesApi(Resource):
             for f in required_cols:
                 if sequence_filters[f]['field'] is not None and 'no_uniques' not in sequence_filters[f] and f in s:
                     el = s[f]
-                    if isinstance(el, (datetime.datetime, datetime.date)):        # convert and add to uniques. Can't convert the returned records until we sort
+                    if isinstance(el,
+                                  (datetime.datetime, datetime.date
+                                   )):  # convert and add to uniques. Can't convert the returned records until we sort
                         el = el.date().isoformat()
                     elif isinstance(el, decimal.Decimal):
                         el = '%0.2f' % el
@@ -861,7 +931,7 @@ class SequencesApi(Resource):
             else:
                 gene = (name, '')
 
-            return((gene_order[gene[0]] if gene[0] in gene_order else 999, gene[1]))
+            return ((gene_order[gene[0]] if gene[0] in gene_order else 999, gene[1]))
 
         def num_sort_key(x):
             if x is None or x == '':
@@ -869,7 +939,7 @@ class SequencesApi(Resource):
             else:
                 try:
                     return float(x)
-                except:
+                except (TypeError, ValueError, OverflowError):
                     return 0
 
         for f in required_cols:
@@ -880,10 +950,13 @@ class SequencesApi(Resource):
                     uniques[f].sort(key=num_sort_key)
                 else:
                     uniques[f] = list(set([x for x in sorted(uniques[f], key=lambda x: (x is None or x == '', x))]))
-            except:
+            except TypeError:
                 pass
 
-        sort_specs = json.loads(args['sort_by']) if ('sort_by' in args and args['sort_by'] != None) else [{'field': 'name', 'order': 'asc'}]
+        sort_specs = json.loads(args['sort_by']) if ('sort_by' in args and args['sort_by'] is not None) else [{
+            'field': 'name',
+            'order': 'asc'
+        }]
 
         if len(sort_specs) > 0:
             for spec in sort_specs:
@@ -892,16 +965,18 @@ class SequencesApi(Resource):
                     if 'sort' in sequence_filters[f] and sequence_filters[f]['sort'] == 'numeric':
                         ret = sorted(ret, key=lambda x: num_sort_key(x[f]), reverse=(spec['order'] == 'desc'))
                     else:
-                        ret = sorted(ret, key=lambda x: ((x[f] is None or x[f] == ''), x[f]), reverse=(spec['order'] == 'desc'))
+                        ret = sorted(ret,
+                                     key=lambda x: ((x[f] is None or x[f] == ''), x[f]),
+                                     reverse=(spec['order'] == 'desc'))
         else:
             ret = sorted(ret, key=lambda x: allele_sort_key(x['name']))
 
         if args['page_size']:
             if 'page_number' not in args or args['page_number'] is None:
                 return BadRequest('page_number must be specified if page_size is specified')
-            
+
             first = (args['page_number']) * args['page_size']
-            ret = ret[first: first + args['page_size']]
+            ret = ret[first:first + args['page_size']]
 
         for rec in ret:
             for k, v in rec.items():
@@ -918,7 +993,7 @@ class SequencesApi(Resource):
         # alias mapping must be the same for all datasets
         try:
             aliases = session.query(AlleleAliasSets.set_name, AlleleAliasSets.alias_number).all()
-        except:
+        except SQLAlchemyError:
             aliases = []
 
         for alias in aliases:
@@ -929,7 +1004,7 @@ class SequencesApi(Resource):
                 'type': 'string',
                 'size': 'small-col',
                 'description': f'name in {alias[0]} set, if included in that set'
-                })
+            })
 
         return {
             'samples': ret,
@@ -937,7 +1012,7 @@ class SequencesApi(Resource):
             'total_items': total_size,
             'extra_cols': extra_cols,
             'page_size': args['page_size'],
-            'pages': ceil((total_size*1.0)/args['page_size']) if args['page_size'] else 1
+            'pages': ceil((total_size * 1.0) / args['page_size']) if args['page_size'] else 1
         }
 
 
@@ -972,13 +1047,28 @@ def find_vdjbase_sequences(species, datasets, required_cols, seq_filter):
                         f['value'] = value
                     elif '(blank)' in f['value']:
                         value_specs = [
-                            {'model': sequence_filters[f['field']]['model'], 'field': f['field'], 'op': 'is_null', 'value': ''},
-                            {'model': sequence_filters[f['field']]['model'], 'field': f['field'], 'op': '==', 'value': ''},
+                            {
+                                'model': sequence_filters[f['field']]['model'],
+                                'field': f['field'],
+                                'op': 'is_null',
+                                'value': ''
+                            },
+                            {
+                                'model': sequence_filters[f['field']]['model'],
+                                'field': f['field'],
+                                'op': '==',
+                                'value': ''
+                            },
                         ]
 
                         for v in f['value']:
                             if v != '(blank)':
-                                value_specs.append({'model': sequence_filters[f['field']]['model'], 'field': f['field'], 'op': '==', 'value': v})
+                                value_specs.append({
+                                    'model': sequence_filters[f['field']]['model'],
+                                    'field': f['field'],
+                                    'op': '==',
+                                    'value': v
+                                })
 
                         f = {'or': value_specs}
 
@@ -1000,7 +1090,7 @@ def find_vdjbase_sequences(species, datasets, required_cols, seq_filter):
 
     try:
         aliases = session.query(AlleleAliasSets.set_name, AlleleAliasSets.alias_number).all()
-    except:
+    except SQLAlchemyError:
         aliases = []
 
     alias_dict = {f'alias_{alias[1]}': alias[0] for alias in aliases}
@@ -1022,16 +1112,16 @@ def find_vdjbase_sequences(species, datasets, required_cols, seq_filter):
                 attribute_query.append(sequence_filters[col]['field'])
 
         query = session.query(*attribute_query).join(Gene, Allele.gene_id == Gene.id)
-    
+
         if 'notes' in required_cols:
-            query = query.outerjoin(AlleleConfidenceReport, Allele.id == AlleleConfidenceReport.allele_id).group_by(
-                Allele.id)
+            query = query.outerjoin(AlleleConfidenceReport,
+                                    Allele.id == AlleleConfidenceReport.allele_id).group_by(Allele.id)
 
         try:
             query = apply_filters(query, filter_spec)
-        except:
+        except FieldNotFound:
             pass  # we'll get an exception if a calculated field is used, eg notes_count. sqlalchemy_filters will not handle that
-                  # to get round this, generate additional fields in the table, so we don't need to use calculated fields
+            # to get round this, generate additional fields in the table, so we don't need to use calculated fields
 
         res = query.all()
 
@@ -1084,9 +1174,10 @@ def find_vdjbase_sequences(species, datasets, required_cols, seq_filter):
                 s['dataset'] = dset
 
                 if 'igsnper_plot_path' in s and s['igsnper_plot_path'] is not None and len(s['igsnper_plot_path']) > 0:
-                    s['igsnper_plot_path'] = '/'.join(
-                        [app.config['BACKEND_LINK'], 'static/study_data/VDJbase/samples', species, dset,
-                         s['igsnper_plot_path']])
+                    s['igsnper_plot_path'] = '/'.join([
+                        app.config['BACKEND_LINK'], 'static/study_data/VDJbase/samples', species, dset,
+                        s['igsnper_plot_path']
+                    ])
                 else:
                     s['igsnper_plot_path'] = ''
 
@@ -1097,6 +1188,7 @@ def find_vdjbase_sequences(species, datasets, required_cols, seq_filter):
 
 @ns.route('/all_subjects_genotype/<string:species>')
 class AllSubjectsGenotypeApi(Resource):
+
     @digby_protected()
     def get(self, species):
         """ Return genotypes for all subjects of the specified species in the specified data type """
@@ -1109,11 +1201,15 @@ class AllSubjectsGenotypeApi(Resource):
             # check that the file is newer than the last revision dates of the databases
             # check that the file is newer than the last revision dates of the databases
             last_revision_time = None
-            revision_times = [genomic_dbs[species][dataset].created for dataset in genomic_dbs[species].keys() if genomic_dbs[species][dataset].created]
+            revision_times = [
+                genomic_dbs[species][dataset].created for dataset in genomic_dbs[species].keys()
+                if genomic_dbs[species][dataset].created
+            ]
             if revision_times:
                 last_revision_time = max(revision_times)
 
-            if last_revision_time is None or (last_revision_time and datetime.datetime.fromtimestamp(os.path.getmtime(cache_filename)) > last_revision_time):
+            if last_revision_time is None or (last_revision_time and datetime.datetime.fromtimestamp(
+                    os.path.getmtime(cache_filename)) > last_revision_time):
                 try:
                     with open(cache_filename, 'rb') as f:
                         return pickle.load(f), 200
@@ -1159,6 +1255,7 @@ class AllSubjectsGenotypeApi(Resource):
 
 @ns.route('/genotype/<string:species>/<string:subject_name>')
 class GenotypeApi(Resource):
+
     @digby_protected()
     def get(self, species, subject_name):
         """ Returns the inferred genotype (in MiAIRR format) of the specified sample """
@@ -1181,7 +1278,6 @@ class GenotypeApi(Resource):
                 'receptor_genotype_set_id': 'Tigger_genotype_set_' + subject_name,
                 'genotype_class_list': genotypes
             }
-
         }
 
         return ret, 200
@@ -1189,12 +1285,13 @@ class GenotypeApi(Resource):
 
 def single_genotype(species, dataset, subject_name):
     session = vdjbase_dbs[species][dataset].get_session()
-    samples = session.query(Sample).join(Patient, Sample.patient_id == Patient.id).filter(Patient.patient_name == subject_name).all()
+    samples = session.query(Sample).join(
+        Patient, Sample.patient_id == Patient.id).filter(Patient.patient_name == subject_name).all()
 
     if len(samples) == 0:
         return None
 
-    sample = samples[0]     # TODO more intelligent way to select sample??
+    sample = samples[0]  # TODO more intelligent way to select sample??
 
     genotype = process_repseq_genotype(sample.sample_name, [], session, False)
     germline_set = {
@@ -1220,7 +1317,12 @@ def single_genotype(species, dataset, subject_name):
                 seq, novel = res
 
                 if novel:
-                    undocumented.append({'allele_name': allele_name, 'germline_set_ref': germline_set[gene_type], 'sequence': seq, 'phasing': 0})
+                    undocumented.append({
+                        'allele_name': allele_name,
+                        'germline_set_ref': germline_set[gene_type],
+                        'sequence': seq,
+                        'phasing': 0
+                    })
                 else:
                     documented.append({'label': allele_name, 'germline_set_ref': germline_set[gene_type], 'phasing': 0})
     ret = {
@@ -1258,29 +1360,26 @@ def find_rep_filter_params(species, datasets):
 
     params = [
         {
-          "id": "f_pseudo_genes",
-          "type": "boolean",
-          "label": "Include pseudogenes"
+            "id": "f_pseudo_genes",
+            "type": "boolean",
+            "label": "Include pseudogenes"
         },
     ]
 
-    params.extend([
-        {
-            "id": "f_gene_types",
-            "type": "multi_select",
-            "label": "Only process selected gene types (leave blank for all)",
-            "options": gene_types
-        },
-        {
-            "id": "f_genes",
-            "type": "multi_select",
-            "label": "Only process selected genes (leave blank for all)",
-            "options": genes
-
-        }
-    ])
+    params.extend([{
+        "id": "f_gene_types",
+        "type": "multi_select",
+        "label": "Only process selected gene types (leave blank for all)",
+        "options": gene_types
+    }, {
+        "id": "f_genes",
+        "type": "multi_select",
+        "label": "Only process selected genes (leave blank for all)",
+        "options": genes
+    }])
 
     return (params, haplotypes)
+
 
 # Test if session refers to an AIRR-seq database
 
@@ -1290,6 +1389,7 @@ def is_session_airrseq(session):
         for dataset in vdjbase_dbs[species].keys():
             if vdjbase_dbs[species][dataset] == session:
                 return True
+
 
 # Apply filter params to a list of samples in the context of a specific dataset
 # wanted_genes is returned in the required search order
@@ -1335,7 +1435,8 @@ def filter_per_sample(per_sample, sample_list):
 
 
 def get_order_file(species, dataset, locus_order=True, genomic=False):
-    file_name = os.path.join(app.config['OUTPUT_PATH'], '%s_%s_%s_order.tsv' % (species, dataset, 'locus' if locus_order else 'alpha'))
+    file_name = os.path.join(app.config['OUTPUT_PATH'],
+                             '%s_%s_%s_order.tsv' % (species, dataset, 'locus' if locus_order else 'alpha'))
 
     if genomic:
         session = genomic_dbs[species][dataset].get_session()

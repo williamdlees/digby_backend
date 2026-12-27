@@ -1,6 +1,4 @@
 # Taken from https://github.com/brentp/cigar
-
-
 """
 cigar is a simple library for dealing with cigar strings. the most useful
 feature now is soft-masking from left or right. This allows one to adjust
@@ -67,6 +65,7 @@ from operator import itemgetter
 
 __version__ = "0.1.3"
 
+
 class Cigar(object):
     read_consuming_ops = ("M", "I", "S", "=", "X")
     ref_consuming_ops = ("M", "D", "N", "=", "X")
@@ -92,12 +91,10 @@ class Cigar(object):
         """
         sum of MIS=X ops shall equal the sequence length.
         """
-        return sum(l for l, op,in self.items() \
-                               if op in Cigar.read_consuming_ops)
+        return sum(length for length, op in self.items() if op in Cigar.read_consuming_ops)
 
     def reference_length(self):
-        return sum(l for l, op in self.items() \
-                               if op in Cigar.ref_consuming_ops)
+        return sum(length for length, op in self.items() if op in Cigar.ref_consuming_ops)
 
     def mask_left(self, n_seq_bases, mask="S"):
         """
@@ -107,35 +104,33 @@ class Cigar(object):
         cigs = list(self.items())
         new_cigs = []
 
-        c, cum_len  = self.cigar, 0
-        for i, (l, op) in enumerate(cigs):
+        cum_len = 0
+        for i, (length, op) in enumerate(cigs):
             if op in Cigar.read_consuming_ops:
-                cum_len += l
+                cum_len += length
             if op == "H":
-                cum_len += l
+                cum_len += length
                 new_cigs.append(cigs[i])
             elif cum_len < n_seq_bases:
                 new_cigs.append(cigs[i])
             else:
                 # the current cigar element is split by the masking.
                 right_extra = cum_len - n_seq_bases
-                new_cigs.append((l - right_extra, 'S'))
+                new_cigs.append((length - right_extra, 'S'))
                 if right_extra != 0:
                     new_cigs.append((right_extra, cigs[i][1]))
-            if cum_len >= n_seq_bases: break
+            if cum_len >= n_seq_bases:
+                break
         else:
             pass
 
-        new_cigs[:i] = [(l, op if op in "HS" else "S") for l, op in
-                new_cigs[:i]]
+        new_cigs[:i] = [(length, op if op in "HS" else "S") for length, op in new_cigs[:i]]
         new_cigs.extend(cigs[i + 1:])
         return Cigar(Cigar.string_from_elements(new_cigs)).merge_like_ops()
 
-
     @classmethod
     def string_from_elements(self, elements):
-        return "".join("%i%s" % (l, op) for l, op in elements if l !=0)
-
+        return "".join("%i%s" % (length, op) for length, op in elements if length != 0)
 
     def mask_right(self, n_seq_bases, mask="S"):
         """
@@ -143,7 +138,6 @@ class Cigar(object):
         soft-masked unless they are already hard-masked.
         """
         return Cigar(Cigar(self._reverse_cigar()).mask_left(n_seq_bases, mask)._reverse_cigar())
-
 
     def _reverse_cigar(self):
         return Cigar.string_from_elements(list(self.items())[::-1])

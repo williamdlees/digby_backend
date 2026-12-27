@@ -17,6 +17,7 @@ from Bio.SeqRecord import SeqRecord
 
 SAMPLE_CHUNKS = 500
 
+
 def zipdir(path, ziph, arc_root):
     # ziph is zipfile handle
     for root, dirs, files in os.walk(path):
@@ -50,7 +51,8 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
             session = vdjbase_dbs[species][dataset].get_session()
 
             for sample_chunk in chunk_list(samples_by_dataset[dataset], SAMPLE_CHUNKS):
-                sample_list = session.query(Sample.sample_name, Sample.genotype, Sample.patient_id).filter(Sample.sample_name.in_(sample_chunk)).all()
+                sample_list = session.query(Sample.sample_name, Sample.genotype,
+                                            Sample.patient_id).filter(Sample.sample_name.in_(sample_chunk)).all()
                 sample_list = [s[0] for s in sample_list]
 
                 results = session.query(*attribute_query)\
@@ -82,23 +84,26 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
                     samples_by_dataset[rep_sample['dataset']] = []
                 samples_by_dataset[rep_sample['dataset']].append(rep_sample['sample_name'])
 
-            added_files = []            # handle multiple samples in same dir etc
+            added_files = []  # handle multiple samples in same dir etc
             added_dirs = []
             for dataset in samples_by_dataset.keys():
                 print('adding dataset')
                 session = vdjbase_dbs[species][dataset].get_session()
                 for sample_chunk in chunk_list(samples_by_dataset[dataset], SAMPLE_CHUNKS):
-                    sample_list = session.query(Sample.genotype, Sample.igsnper_plot_path).filter(Sample.sample_name.in_(sample_chunk)).all()
+                    sample_list = session.query(Sample.genotype, Sample.igsnper_plot_path).filter(
+                        Sample.sample_name.in_(sample_chunk)).all()
                     for p1, p2 in sample_list:
                         if p1 is not None and len(p1) > 0:
-                            sample_dir = os.path.join(VDJBASE_SAMPLE_PATH, species, dataset, os.path.dirname(p1.replace('samples/', '')))
+                            sample_dir = os.path.join(VDJBASE_SAMPLE_PATH, species, dataset,
+                                                      os.path.dirname(p1.replace('samples/', '')))
                             if sample_dir not in added_dirs:
-                                zipdir(sample_dir, fo, os.path.join(VDJBASE_SAMPLE_PATH, species))        # sample files
+                                zipdir(sample_dir, fo, os.path.join(VDJBASE_SAMPLE_PATH, species))  # sample files
                                 added_dirs.append(sample_dir)
                         if p2 is not None and len(p2) > 0:
                             igsnper_path = os.path.join(VDJBASE_SAMPLE_PATH, species, dataset, p2)
                             if igsnper_path not in added_files:
-                                fo.write(igsnper_path, arcname=igsnper_path.replace(os.path.join(VDJBASE_SAMPLE_PATH, species), ''))
+                                fo.write(igsnper_path,
+                                         arcname=igsnper_path.replace(os.path.join(VDJBASE_SAMPLE_PATH, species), ''))
                                 added_files.append(igsnper_path)
 
         return send_report(outfile, 'zip', attachment_filename='sample_data.zip')
@@ -110,7 +115,10 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
         recs = []
         for seq in seqs:
             id = '%s|%s|%s' % (seq['name'], species, seq['dataset'])
-            recs.append(SeqRecord(Seq(seq['seq'] if 'Gapped' in params['type'] else seq['seq'].replace('.', '')), id=id, description=''))
+            recs.append(
+                SeqRecord(Seq(seq['seq'] if 'Gapped' in params['type'] else seq['seq'].replace('.', '')),
+                          id=id,
+                          description=''))
 
         outfile = make_output_file('fasta')
         SeqIO.write(recs, outfile, "fasta")
@@ -157,4 +165,3 @@ def find_sequences(params, rep_samples, species, required_cols):
                 del row[r]
 
     return rows, headers
-

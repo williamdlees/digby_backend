@@ -33,7 +33,8 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
         allele_sample_recs = []
 
         for sample_chunk in chunk_list(samples_by_dataset[dataset], SAMPLE_CHUNKS):
-            sample_list = session.query(Sample.sample_name, Sample.genotype, Sample.patient_id).filter(Sample.sample_name.in_(sample_chunk)).all()
+            sample_list = session.query(Sample.sample_name, Sample.genotype,
+                                        Sample.patient_id).filter(Sample.sample_name.in_(sample_chunk)).all()
             sample_list, wanted_genes = apply_rep_filter_params(params, sample_list, session)
             sample_list = [s[0] for s in sample_list]
 
@@ -54,7 +55,7 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
                 query = query.order_by(Gene.alpha_order, Patient.id, Allele.id)
 
             if params['ambiguous_alleles'] == 'Exclude':
-                query = query.filter(Allele.is_single_allele == True)
+                query = query.filter(Allele.is_single_allele.is_(True))
 
             allele_sample_recs.extend(query.all())
 
@@ -92,7 +93,7 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
                         .filter(AllelesPattern.pattern_id.in_(patient_allele_ids))\
                         .all()
 
-                    if patterns is not None and len(patterns) >0:
+                    if patterns is not None and len(patterns) > 0:
                         patterns = set([pattern[0] for pattern in patterns])
                         patient_allele_ids = patient_allele_ids - patterns
 
@@ -104,7 +105,8 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
             if target_gene not in gene_hetrozygous_dis:
                 gene_hetrozygous_dis[target_gene] = (target_gene, h_counts[0], h_counts[1])
             else:
-                gene_hetrozygous_dis[target_gene] = (target_gene, gene_hetrozygous_dis[target_gene][1] + h_counts[0], gene_hetrozygous_dis[target_gene][2] + h_counts[1])
+                gene_hetrozygous_dis[target_gene] = (target_gene, gene_hetrozygous_dis[target_gene][1] + h_counts[0],
+                                                     gene_hetrozygous_dis[target_gene][2] + h_counts[1])
 
     haplo_path = make_output_file('tab')
     labels = ['GENE', 'HM', 'HT']
@@ -112,12 +114,17 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
     df.to_csv(haplo_path, sep='\t', index=False)
     output_path = make_output_file('html')
 
-    cmd_line = ["-i", haplo_path,
-                "-o", output_path,
-                "-c", chain,
-                ]
+    cmd_line = [
+        "-i",
+        haplo_path,
+        "-o",
+        output_path,
+        "-c",
+        chain,
+    ]
 
-    if run_rscript(HETEROZYGOSITY_SCRIPT, cmd_line) and os.path.isfile(output_path) and os.path.getsize(output_path) != 0:
+    if run_rscript(HETEROZYGOSITY_SCRIPT,
+                   cmd_line) and os.path.isfile(output_path) and os.path.getsize(output_path) != 0:
         return send_report(output_path, format)
     else:
         raise BadRequest('No output from report')

@@ -7,10 +7,7 @@ from sqlalchemy import create_engine, inspect
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.exc import OperationalError
 
-from db.vdjbase_maint import create_single_database
 from db.vdjbase_model import Details
-
-
 
 Session = sessionmaker()
 
@@ -35,7 +32,7 @@ class ContentProvider():
             print('renewing session')
             self.session = Session(bind=self.connection)
         return self.session
-    
+
     def close_session(self):
         if self.session is not None and self.session.is_active:
             self.session.close()
@@ -109,14 +106,15 @@ def study_data_db_init(vdjbase_db_path):
                     print(f"Error {e} adding asc_genotype column to {species} {locus} sample table")
                     pass
 
-            # same for the allele cluster. 
+            # same for the allele cluster.
             allele_cols = [col['name'] for col in inspector.get_columns('Allele')]
             missing = [(name, decl) for name, decl in (('asc', 'text'), ('asc_inferred', 'boolean'))
-                        if name not in allele_cols]
+                       if name not in allele_cols]
             if allele_cols and missing:
                 try:
                     for col_name, decl in missing:
-                        sqlite_dbs[species][locus].connection.execute(f'ALTER TABLE Allele ADD COLUMN {col_name} {decl}')
+                        sqlite_dbs[species][locus].connection.execute(
+                            f'ALTER TABLE Allele ADD COLUMN {col_name} {decl}')
                     sqlite_dbs[species][locus].session.commit()
                 except OperationalError as e:
                     print(f"Error {e} adding {col_name} column to {species} {locus} allele table")
@@ -131,5 +129,3 @@ def study_data_db_init(vdjbase_db_path):
     sqlite_dbs = dict(sorted(sqlite_dbs.items(), key=lambda kv: 'aaaaa' if kv[0] == 'Human' else kv[0]))
 
     return sqlite_dbs
-
-

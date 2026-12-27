@@ -9,7 +9,9 @@ parser.add_argument('species', help='species')
 parser.add_argument('dataset_name', help='data set name')
 args = parser.parse_args()
 
+
 class Job:
+
     def update_state(self, meta=None, state=None):
         print('status: %s' % meta['value'])
 

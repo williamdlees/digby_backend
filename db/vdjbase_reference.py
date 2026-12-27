@@ -12,7 +12,7 @@ def read_reference(filename):
 
     for rec in SeqIO.parse(filename, 'fasta'):
         if '|' in rec.description:
-            rd = rec.description.split('|')[1]      # assume IMGT convention
+            rd = rec.description.split('|')[1]  # assume IMGT convention
         else:
             rd = rec.description
 
@@ -41,7 +41,8 @@ def import_reference_alleles(reference_dir, session, species):
                 gene_name = allele.split('*')[0] if '*' in allele else allele
 
                 if gene_name not in added_genes:
-                    (extra_alpha, extra_locus) = add_gene(extra_alpha, extra_locus, gene_name, gene_order, session, species)
+                    (extra_alpha, extra_locus) = add_gene(extra_alpha, extra_locus, gene_name, gene_order, session,
+                                                          species)
                     added_genes.append(gene_name)
 
                 save_allele(allele, gene_name, sequence, session)
@@ -93,15 +94,13 @@ def add_gene(extra_alpha, extra_locus, gene, gene_order, session, species):
     else:
         alpha_order = extra_alpha
         extra_alpha += 1
-    g = Gene(
-        name=gene,
-        type=gene[0:4],
-        family=gene.split('-')[0] if '-' in gene else gene,
-        species=species,
-        locus_order=locus_order,
-        alpha_order=alpha_order,
-        pseudo_gene=1 if gene in gene_order.PSEUDO_GENES else 0
-    )
+    g = Gene(name=gene,
+             type=gene[0:4],
+             family=gene.split('-')[0] if '-' in gene else gene,
+             species=species,
+             locus_order=locus_order,
+             alpha_order=alpha_order,
+             pseudo_gene=1 if gene in gene_order.PSEUDO_GENES else 0)
     session.add(g)
     return (extra_alpha, extra_locus)
 
@@ -120,10 +119,7 @@ def add_alias_sets(reference_dir, session):
         if os.path.isdir(subdir_path):
             fasta_files = [f for f in os.listdir(subdir_path) if f.endswith('.fasta')]
             if fasta_files:
-                alias_set = AlleleAliasSets(
-                    set_name=subdir,
-                    alias_number=alias_num
-                )
+                alias_set = AlleleAliasSets(set_name=subdir, alias_number=alias_num)
                 session.add(alias_set)
                 alias_name = f'alias_{alias_num}'
                 alias_num += 1
@@ -147,4 +143,3 @@ def add_alias_sets(reference_dir, session):
 
     results.append('Alias sets processed')
     return results
- 

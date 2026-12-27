@@ -16,7 +16,6 @@ from db.vdjbase_airr_common import read_definition_data
 # the table is not stored in the database ..yet.. because it's only needed during intake
 compound_genes = {}
 
-
 # Read study, subject, sample metadata from definition files into the database
 # The key source of metadata is MiAIRR, in json format. Where this is present, the file airr_correspondence.csv
 # contains a mapping between the airr file, airr repertoire id, and the VDJbase Pm_In_Sn.
@@ -110,7 +109,7 @@ def process_yml_metadata(project_name, miairr_metadata, yml_data, table_fields, 
 
             # get everything we can from yml
             build_yml_metadata(sample_name, table_fields, yml_project_data, meta_records, True)
-            commit_database(meta_records, sample_name, session)     # fall back to YML exclusively
+            commit_database(meta_records, sample_name, session)  # fall back to YML exclusively
             continue
 
         if yml_project_data is not None:
@@ -165,88 +164,79 @@ def fixup_fields(meta_records):
 
 enum_fields = {
     "keywords_study": [
-                "contains_ig",
-                "contains_tr",
-                "contains_paired_chain",
-                "contains_schema_rearrangement",
-                "contains_schema_clone",
-                "contains_schema_cell",
-                "contains_schema_receptor",
-                ],
-
+        "contains_ig",
+        "contains_tr",
+        "contains_paired_chain",
+        "contains_schema_rearrangement",
+        "contains_schema_clone",
+        "contains_schema_cell",
+        "contains_schema_receptor",
+    ],
     "sex": [
-            "male",
-            "female",
-            "pooled",
-            "hermaphrodite",
-            "intersex",
-            "null",
-            ],
-
+        "male",
+        "female",
+        "pooled",
+        "hermaphrodite",
+        "intersex",
+        "null",
+    ],
     "pcr_target_locus": [
-            "IGH",
-            "IGI",
-            "IGK",
-            "IGL",
-            "TRA",
-            "TRB",
-            "TRD",
-            "TRG",
-            ],
-
+        "IGH",
+        "IGI",
+        "IGK",
+        "IGL",
+        "TRA",
+        "TRB",
+        "TRD",
+        "TRG",
+    ],
     "template_class": [
-            "DNA",
-            "RNA",
-            ],
-
+        "DNA",
+        "RNA",
+    ],
     "library_generation_method": [
-            "PCR",
-            "RT(RHP)+PCR",
-            "RT(oligo-dT)+PCR",
-            "RT(oligo-dT)+TS+PCR",
-            "RT(oligo-dT)+TS(UMI)+PCR",
-            "RT(specific)+PCR",
-            "RT(specific)+TS+PCR",
-            "RT(specific)+TS(UMI)+PCR",
-            "RT(specific+UMI)+PCR",
-            "RT(specific+UMI)+TS+PCR",
-            "RT(specific)+TS",
-            "other",
-            ],
-
+        "PCR",
+        "RT(RHP)+PCR",
+        "RT(oligo-dT)+PCR",
+        "RT(oligo-dT)+TS+PCR",
+        "RT(oligo-dT)+TS(UMI)+PCR",
+        "RT(specific)+PCR",
+        "RT(specific)+TS+PCR",
+        "RT(specific)+TS(UMI)+PCR",
+        "RT(specific+UMI)+PCR",
+        "RT(specific+UMI)+TS+PCR",
+        "RT(specific)+TS",
+        "other",
+    ],
     "read_direction": [
-            "forward",
-            "reverse",
-            "mixed",
-            "null",
-            ],
-
+        "forward",
+        "reverse",
+        "mixed",
+        "null",
+    ],
     "complete_sequences": [
-            "partial",
-            "complete",
-            "complete+untemplated",
-            "mixed",
-            ],
-
+        "partial",
+        "complete",
+        "complete+untemplated",
+        "mixed",
+    ],
     "physical_linkage": [
-            "none",
-            "hetero_head-head",
-            "hetero_tail-head",
-            "hetero_prelinked",
-            ],
-
+        "none",
+        "hetero_head-head",
+        "hetero_tail-head",
+        "hetero_prelinked",
+    ],
     "file_type": [
-            "fasta",
-            "fastq",
-            "null",
-            ],
-
+        "fasta",
+        "fastq",
+        "null",
+    ],
     "paired_read_direction": [
-            "forward",
-            "reverse",
-            "mixed",
-            "null",
-            ],
+        "forward",
+        "reverse",
+        "mixed",
+        "null",
+    ],
 }
 
 
@@ -306,7 +296,7 @@ def build_yml_metadata(sample_name, table_fields, project_data, meta_records, ym
                         if desired_attribute in named_section:
                             value = named_section[desired_attribute]
                         elif desired_attribute == 'Alignment Tool' and 'Aligner Tool' in named_section:
-                            value = named_section['Aligner Tool']       # fudge for old-style naming used in TCRB
+                            value = named_section['Aligner Tool']  # fudge for old-style naming used in TCRB
                     elif section == 'Samples':
                         value = project_data['Samples'][sample_name][desired_attribute]
                     elif section == 'Sequence Protocol':
@@ -314,7 +304,8 @@ def build_yml_metadata(sample_name, table_fields, project_data, meta_records, ym
                         named_section = yml_objects[section][section_name]
                         value = named_section[desired_attribute]
                     elif section == 'Subjects':
-                        value = project_data['Subjects'][project_data['Samples'][sample_name]['Subject Name']][desired_attribute]
+                        value = project_data['Subjects'][project_data['Samples'][sample_name]
+                                                         ['Subject Name']][desired_attribute]
                     elif section == 'Tissue Processing':
                         section_name = project_data['Samples'][sample_name]['Tissue Processing Name']
                         named_section = yml_objects[section][section_name]
@@ -356,7 +347,8 @@ def process_airr_metadata(project_name, ds_dir, airr_corresp, table_fields, sess
 
             # specify tables explicitly, so that they get traversed in the desired order
             tables = ['Study', 'TissuePro', 'SeqProtocol', 'DataPro', 'Patient', 'Sample', 'GenoDetection']
-            build_metadata(tables, table_fields, rec['vdjbase_name'], miairr_json, rec['airr_file'], rep_ids, meta_records)
+            build_metadata(tables, table_fields, rec['vdjbase_name'], miairr_json, rec['airr_file'], rep_ids,
+                           meta_records)
             check_ontologies(meta_records)
             merge_attributes(meta_records, table_fields)
             project_meta_records[rec['vdjbase_name']] = meta_records
@@ -370,8 +362,13 @@ def build_metadata(tables, table_fields, vdjbase_name, miairr_json, miairr_file,
     desired_compounds = {}
 
     for table in tables:
-        desired_attributes[table] = [rec['simple_name'] for rec in table_fields[table].values() if rec['VDJbase table'] == table]
-        desired_compounds[table] = [rec['simple_name'].split('.')[-1] for rec in table_fields[table].values() if rec['VDJbase table'] == table and '.' in rec['simple_name']]
+        desired_attributes[table] = [
+            rec['simple_name'] for rec in table_fields[table].values() if rec['VDJbase table'] == table
+        ]
+        desired_compounds[table] = [
+            rec['simple_name'].split('.')[-1] for rec in table_fields[table].values()
+            if rec['VDJbase table'] == table and '.' in rec['simple_name']
+        ]
 
     row = {}
 
@@ -389,13 +386,8 @@ def check_ontologies(meta_records):
         for k, v in meta_records[table].items():
             if 'label' in k and v[0] and k.replace('label', 'id') in meta_records[table]:
                 lk = k.replace('label', 'id')
-                if (
-                    not meta_records[table][lk]
-                    or len(meta_records[table][lk]) == 0
-                    or not meta_records[table][lk][0]
-                    or meta_records[table][lk][0] == 'null'
-                    or ':' not in meta_records[table][lk][0]
-                ):
+                if (not meta_records[table][lk] or len(meta_records[table][lk]) == 0 or not meta_records[table][lk][0]
+                        or meta_records[table][lk][0] == 'null' or ':' not in meta_records[table][lk][0]):
                     print(f"Invalid ontology id for label {k} value {v}: {meta_records[table][lk]}")
 
 
@@ -473,7 +465,7 @@ def merge_attributes(meta_records, table_fields):
                     for v in vals:
                         if v:
                             meta_records[table][attr] = 1
-            except:
+            except (KeyError, TypeError, ValueError):
                 print(f"Error combining value in attribute {attr}: cannot coerce to {row_spec[attr]['type']}")
 
             if attr in geno_specials:
@@ -541,7 +533,8 @@ def commit_database(meta_records, vdjbase_name, session):
             # Make sure we only create one project record per study, regardless of metadata differences
 
             if table == Study:
-                db_row = session.query(table).filter(Study.study_name == meta_records[table_name]['study_name']).one_or_none()
+                db_row = session.query(table).filter(
+                    Study.study_name == meta_records[table_name]['study_name']).one_or_none()
             else:
                 db_row = session.query(table).filter_by(**meta_records[table_name]).one_or_none()
 
@@ -551,7 +544,8 @@ def commit_database(meta_records, vdjbase_name, session):
                 session.commit()
             row_ids[table.__name__] = db_row.id
 
-    patient = session.query(Patient).filter(Patient.patient_name == meta_records['Patient']['patient_name']).one_or_none()
+    patient = session.query(Patient).filter(
+        Patient.patient_name == meta_records['Patient']['patient_name']).one_or_none()
 
     if not patient:
         meta_records['Patient']['study_id'] = row_ids['Study']
@@ -594,18 +588,23 @@ def consolidate_metadata(export_dir):
                     study_data = yaml.safe_load(fi)
 
                 if project_name not in study_data:
-                    raise Exception('Project name %s not in sample %s metadata. Sample will not be included.' % (sample_name, project_name))
+                    raise Exception('Project name %s not in sample %s metadata. Sample will not be included.' %
+                                    (sample_name, project_name))
 
                 if not isinstance(study_data[project_name]['Accession id'], str):
-                    raise Exception('Accession id in metadata for sample %s, project %s is not a string. Sample will not be included.' % (sample_name, project_name))
+                    raise Exception(
+                        'Accession id in metadata for sample %s, project %s is not a string. Sample will not be included.'
+                        % (sample_name, project_name))
 
                 # fix up some potentially missing fields
 
                 if study_data[project_name]['Samples'][sample_name]['Sequence Protocol Name'] is None:
-                    study_data[project_name]['Samples'][sample_name]['Sequence Protocol Name'] = list(study_data[project_name]['Sequence Protocol'].keys())[0]
+                    study_data[project_name]['Samples'][sample_name]['Sequence Protocol Name'] = list(
+                        study_data[project_name]['Sequence Protocol'].keys())[0]
 
                 if study_data[project_name]['Samples'][sample_name]['Tissue Processing Name'] is None:
-                    study_data[project_name]['Samples'][sample_name]['Tissue Processing Name'] = list(study_data[project_name]['Tissue Processing'].keys())[0]
+                    study_data[project_name]['Samples'][sample_name]['Tissue Processing Name'] = list(
+                        study_data[project_name]['Tissue Processing'].keys())[0]
 
                 if study_data[project_name]['Samples'][sample_name]['Reads'] is None:
                     study_data[project_name]['Samples'][sample_name]['Reads'] = 0
@@ -618,13 +617,16 @@ def consolidate_metadata(export_dir):
                 for gk, gd in study_data[project_name]['Genotype Detections'].items():
                     if 'Aligner Tool' not in gd and 'Alignment Tool' in gd:
                         study_data[project_name]['Genotype Detections'][gk]['Aligner Tool'] = gd['Alignment Tool']
-                        if gd['Alignment reference v'] == gd['Alignment reference d'] and gd['Alignment reference v'] == gd['Alignment reference j']:
-                            study_data[project_name]['Genotype Detections'][gk]['Germline Reference'] = gd['Alignment reference v']
+                        if gd['Alignment reference v'] == gd['Alignment reference d'] and gd[
+                                'Alignment reference v'] == gd['Alignment reference j']:
+                            study_data[project_name]['Genotype Detections'][gk]['Germline Reference'] = gd[
+                                'Alignment reference v']
                         else:
                             study_data[project_name]['Genotype Detections'][gk]['Germline Reference'] = '(%s (v), %s (d), %s (j))' %\
                                                     (gd['Alignment reference v'], gd['Alignment reference d'], gd['Alignment reference j'])
                     if isinstance(gd['Single Assignment'], str):
-                        study_data[project_name]['Genotype Detections'][gk]['Single Assignment'] = ('t' in gd['Single Assignment'] or 'T' in gd['Single Assignment'])
+                        study_data[project_name]['Genotype Detections'][gk]['Single Assignment'] = (
+                            't' in gd['Single Assignment'] or 'T' in gd['Single Assignment'])
 
                 for sk, sp in study_data[project_name]['Sequence Protocol'].items():
                     if 'Primer.3.location' in sp and 'Primer 3 location' not in sp:
@@ -648,14 +650,17 @@ def consolidate_metadata(export_dir):
                     metadata[project_name] = copy.deepcopy(study_data[project_name])
                 else:
                     if sample_name not in study_data[project_name]['Samples']:
-                        raise Exception('Wrong sample name not in in sample %s metadata. Sample will not be included.' % sample_name)
+                        raise Exception('Wrong sample name not in in sample %s metadata. Sample will not be included.' %
+                                        sample_name)
 
-                    metadata[project_name]['Samples'][sample_name] = copy.deepcopy(study_data[project_name]['Samples'][sample_name])
+                    metadata[project_name]['Samples'][sample_name] = copy.deepcopy(
+                        study_data[project_name]['Samples'][sample_name])
 
                     for section in ('Sequence Protocol', 'Subjects', 'Tissue Processing', 'Genotype Detections'):
                         for item in study_data[project_name][section].keys():
                             if item not in metadata[project_name][section]:
-                                metadata[project_name][section][item] = copy.deepcopy(study_data[project_name][section][item])
+                                metadata[project_name][section][item] = copy.deepcopy(
+                                    study_data[project_name][section][item])
 
             except Exception as e:
                 print('Exception processing metadata file %s: %s' % (metadata_file, e))

@@ -54,20 +54,24 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
             # add reference sequence
             for genomic_dataset in genomic_datasets:
                 for fn in [species + '*.gff3', species + '*.fasta']:
-                    files = glob.glob(os.path.join(app.config['STATIC_PATH'], 'study_data', 'Genomic', 'samples', species, genomic_dataset, fn))
+                    files = glob.glob(
+                        os.path.join(app.config['STATIC_PATH'], 'study_data', 'Genomic', 'samples', species,
+                                     genomic_dataset, fn))
                     for file in files:
                         fo.write(file, arcname=file.replace(app.config['STATIC_PATH'], ''))
 
             # add samples
             added_dirs = []
             sample_paths = find_genomic_samples([Sample.annotation_path], species, genomic_datasets, params['filters'])
-            sample_paths = [s for s in sample_paths if '.csv' in s['annotation_path']] # remove any null paths
-            sample_paths = ['/'.join(['study_data/Genomic', s['annotation_path'].split('Genomic')[1]]) for s in sample_paths]
+            sample_paths = [s for s in sample_paths if '.csv' in s['annotation_path']]  # remove any null paths
+            sample_paths = [
+                '/'.join(['study_data/Genomic', s['annotation_path'].split('Genomic')[1]]) for s in sample_paths
+            ]
             sample_paths = [os.path.join(app.config['STATIC_PATH'], s) for s in sample_paths]
             for sample_path in sample_paths:
                 sample_dir = os.path.dirname(sample_path)
                 if sample_dir not in added_dirs:
-                    zipdir(sample_dir, fo, app.config['STATIC_PATH'])        # sample files
+                    zipdir(sample_dir, fo, app.config['STATIC_PATH'])  # sample files
                     added_dirs.append(sample_dir)
 
         return send_report(outfile, 'zip', attachment_filename='sample_data.zip')
@@ -110,5 +114,3 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
         return send_report(outfile, 'csv', attachment_filename='sequence_info.csv')
 
     raise BadRequest('No output from report')
-
-

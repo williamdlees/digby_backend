@@ -3,15 +3,20 @@ import os.path
 import shutil
 import csv
 
-from db.genomic_db import RefSeq, Feature, Sequence, Subject, SampleSequence, Study
-from db.genomic_db_functions import save_genomic_dataset_details, save_genomic_study, add_feature_to_ref, \
-    save_genomic_sequence, save_genomic_ref_seq, find_allele_by_seq, get_ref_set, find_or_assign_allele, link_sequence_to_feature, update_sample_sequence_link
+from db.genomic_db_functions import (
+    add_feature_to_ref,
+    find_allele_by_seq,
+    find_or_assign_allele,
+    save_genomic_ref_seq,
+    update_sample_sequence_link,
+)
 
 
 def process_digger_record(session, species, assembly, dataset_dir, subject, annotation_file, reference_features):
     print(f"Importing assembly {assembly.identifier} for subject {subject.identifier}")
 
-    ref_seq = save_genomic_ref_seq(session, assembly.identifier, assembly.sequence, assembly.reference, assembly.chromosome, assembly.start, assembly.end)
+    ref_seq = save_genomic_ref_seq(session, assembly.identifier, assembly.sequence, assembly.reference,
+                                   assembly.chromosome, assembly.start, assembly.end)
 
     shutil.copy(annotation_file, os.path.join(dataset_dir, 'samples'))
 
@@ -20,8 +25,6 @@ def process_digger_record(session, species, assembly, dataset_dir, subject, anno
     with open(os.path.join(dataset_dir, annotation_file), 'r') as fi:
         reader = csv.DictReader(fi)
         feature_id = 1
-        variants = {}
-
         for row in reader:
             if assembly.identifier in row['contig']:
                 # all records will be of the same sense. We'll use the sense when preparing the assembly file for gff
@@ -54,48 +57,64 @@ def process_digger_record(session, species, assembly, dataset_dir, subject, anno
                             functional = 'O'
                         allele = find_or_assign_allele(session, row['seq'], 'V' in row['cirelli_match'], functional)
                     else:
-                        continue    # poor sequence, probably truncated alignment
+                        continue  # poor sequence, probably truncated alignment
 
                 name = allele.name
 
-                def add_feature(name, feature_type, feature_seq, feature, start, end, strand, attribute, parent_id, ref):
+                def add_feature(name, feature_type, feature_seq, feature, start, end, strand, attribute, parent_id,
+                                ref):
                     start = int(start)
                     end = int(end)
-                    add_feature_to_ref(name, 'gene', feature_type, feature_seq, '', 'gene', start, end, strand, attribute, parent_id, ref)
-                    add_feature_to_ref(name, 'gene', feature_type, feature_seq, '', 'mRNA', start, end, strand, attribute, parent_id, ref)
-                    return add_feature_to_ref(name, 'allele', feature_type, feature_seq, '', feature, start, end, strand, attribute, parent_id, ref)
+                    add_feature_to_ref(name, 'gene', feature_type, feature_seq, '', 'gene', start, end, strand,
+                                       attribute, parent_id, ref)
+                    add_feature_to_ref(name, 'gene', feature_type, feature_seq, '', 'mRNA', start, end, strand,
+                                       attribute, parent_id, ref)
+                    return add_feature_to_ref(name, 'allele', feature_type, feature_seq, '', feature, start, end,
+                                              strand, attribute, parent_id, ref)
 
                 if 'IGHV' in name:
-                    region_feature = add_feature(name, 'V-REGION', row['seq'], 'CDS', row['start'], row['end'], row['sense'], 'Name=%s_V_REGION;ID=%s' % (name, feature_id), feature_id, ref_seq)
+                    region_feature = add_feature(name, 'V-REGION', row['seq'], 'CDS', row['start'], row['end'],
+                                                 row['sense'], 'Name=%s_V_REGION;ID=%s' % (name, feature_id),
+                                                 feature_id, ref_seq)
                     parent_id = feature_id
                     feature_id += 1
                     if row['3_rss_start']:
-                        add_feature(name, 'V-RS', row['seq'], 'CDS', row['3_rss_start'], row['3_rss_end'], row['sense'], 'Name=%s_V-RS;ID=%s' % (name, feature_id), parent_id, ref_seq)
+                        add_feature(name, 'V-RS', row['seq'], 'CDS', row['3_rss_start'], row['3_rss_end'], row['sense'],
+                                    'Name=%s_V-RS;ID=%s' % (name, feature_id), parent_id, ref_seq)
                         feature_id += 1
                     if row['l_part1_start']:
-                        add_feature(name, 'L-PART1', row['seq'], 'CDS', row['l_part1_start'], row['l_part1_end'], row['sense'], 'Name=%s_L-PART1;ID=%s' % (name, feature_id), parent_id, ref_seq)
+                        add_feature(name, 'L-PART1', row['seq'], 'CDS', row['l_part1_start'], row['l_part1_end'],
+                                    row['sense'], 'Name=%s_L-PART1;ID=%s' % (name, feature_id), parent_id, ref_seq)
                         feature_id += 1
                     if row['l_part2_start']:
-                        add_feature(name, 'L-PART2', row['seq'], 'CDS', row['l_part2_start'], row['l_part2_end'], row['sense'], 'Name=%s_L-PART2;ID=%s' % (name, feature_id), parent_id, ref_seq)
+                        add_feature(name, 'L-PART2', row['seq'], 'CDS', row['l_part2_start'], row['l_part2_end'],
+                                    row['sense'], 'Name=%s_L-PART2;ID=%s' % (name, feature_id), parent_id, ref_seq)
                         feature_id += 1
 
                 elif 'IGHD' in name:
-                    region_feature = add_feature(name, 'D-REGION', row['seq'], 'CDS', row['start'], row['end'], row['sense'], 'Name=%s_D_REGION;ID=%s' % (name, feature_id), feature_id, ref_seq)
+                    region_feature = add_feature(name, 'D-REGION', row['seq'], 'CDS', row['start'], row['end'],
+                                                 row['sense'], 'Name=%s_D_REGION;ID=%s' % (name, feature_id),
+                                                 feature_id, ref_seq)
                     parent_id = feature_id
                     feature_id += 1
                     if row['3_rss_start']:
-                        add_feature(name, '3D-RS', row['seq'], 'CDS', row['3_rss_start'], row['3_rss_end'], row['sense'], 'Name=%s_3D-RS;ID=%s' % (name, feature_id), parent_id, ref_seq)
+                        add_feature(name, '3D-RS', row['seq'], 'CDS', row['3_rss_start'], row['3_rss_end'],
+                                    row['sense'], 'Name=%s_3D-RS;ID=%s' % (name, feature_id), parent_id, ref_seq)
                         feature_id += 1
                     if row['5_rss_start']:
-                        add_feature(name, '5D-RS', row['seq'], 'CDS', row['5_rss_start'], row['5_rss_end'], row['sense'], 'Name=%s_5D-RS;ID=%s' % (name, feature_id), parent_id, ref_seq)
+                        add_feature(name, '5D-RS', row['seq'], 'CDS', row['5_rss_start'], row['5_rss_end'],
+                                    row['sense'], 'Name=%s_5D-RS;ID=%s' % (name, feature_id), parent_id, ref_seq)
                         feature_id += 1
 
                 elif 'IGHJ' in name:
-                    region_feature = add_feature(name, 'J-REGION', row['seq'], 'CDS', row['start'], row['end'], row['sense'], 'Name=%s_J_REGION;ID=%s' % (name, feature_id), feature_id, ref_seq)
+                    region_feature = add_feature(name, 'J-REGION', row['seq'], 'CDS', row['start'], row['end'],
+                                                 row['sense'], 'Name=%s_J_REGION;ID=%s' % (name, feature_id),
+                                                 feature_id, ref_seq)
                     feature_id += 1
                     parent_id = feature_id
                     if row['5_rss_start']:
-                        add_feature(name, 'J-RS', row['seq'], 'CDS', row['5_rss_start'], row['5_rss_end'], row['sense'], 'Name=%s_J-RS;ID=%s' % (name, feature_id), parent_id, ref_seq)
+                        add_feature(name, 'J-RS', row['seq'], 'CDS', row['5_rss_start'], row['5_rss_end'], row['sense'],
+                                    'Name=%s_J-RS;ID=%s' % (name, feature_id), parent_id, ref_seq)
 
                 else:
                     breakpoint()
@@ -105,8 +124,7 @@ def process_digger_record(session, species, assembly, dataset_dir, subject, anno
                 if allele.imgt_name == '' and imgt_name != '':
                     allele.imgt_name = imgt_name
 
-                update_subject_sequence_link(session, 0, subject, allele)
-
+                update_sample_sequence_link(session, 0, subject, allele)
 
     # Create assembly fasta for gff. The sequence name in the file must match the assembly id.
 

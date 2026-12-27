@@ -1,7 +1,6 @@
 # Create sample panel column information for use in the front end
 
 from db.vdjbase_airr_common import read_definition_data
-from operator import attrgetter
 
 cols_file = '../digby/src/app/gen-sample/gen-sample-panel/gen-sample-panel-cols.ts'
 
@@ -29,7 +28,7 @@ def write_postlude(fo):
 
 hidden_recs = []
 default_recs = {}
-omitted_recs = [        # these are AIRR-sec related columns we don't want to display in genomic
+omitted_recs = [  # these are AIRR-sec related columns we don't want to display in genomic
     'complete_sequences',
     'physical_linkage',
     'forward_pcr_primer_target_location',

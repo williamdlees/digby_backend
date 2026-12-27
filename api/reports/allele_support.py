@@ -11,9 +11,9 @@ from db.genomic_airr_model import Sample as GenomicSample
 from receptor_utils.simple_bio_seq import write_csv
 from api.vdjbase.vdjbase import apply_rep_filter_params
 
-
 APPEARANCE_SCRIPT = 'allele_appeareance2.R'
 SAMPLE_CHUNKS = 400
+
 
 def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_samples, params):
     if format != 'xls':
@@ -47,9 +47,9 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
         for gene in genes:
             if gene.name not in gene_order:
                 if params['sort_order'] == 'Alphabetic':
-                        gene_order[gene.name] = gene.alpha_order
+                    gene_order[gene.name] = gene.alpha_order
                 else:
-                        gene_order[gene.name] = gene.locus_order
+                    gene_order[gene.name] = gene.locus_order
 
     rep_counts = {}
 
@@ -63,13 +63,12 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
             all_wanted_genes.extend(wanted_genes)
             sample_list = [s[0] for s in sample_list]
 
-            app_query = session.query(AllelesSample.patient_id, Gene.name, Allele.name, Sample.sample_name, Patient.patient_name)\
-                                .filter(Sample.id == AllelesSample.sample_id)\
-                                .filter(Allele.id == AllelesSample.allele_id)\
-                                .filter(Gene.id == Allele.gene_id)\
-                                .filter(Patient.id == AllelesSample.patient_id)\
-                                .filter(Sample.sample_name.in_(sample_list))\
-                                .filter(Gene.name.in_(wanted_genes))
+            app_query = (
+                session.query(AllelesSample.patient_id, Gene.name, Allele.name, Sample.sample_name, Patient.patient_name)
+                .filter(Sample.id == AllelesSample.sample_id).filter(Allele.id == AllelesSample.allele_id)
+                .filter(Gene.id == Allele.gene_id).filter(Patient.id == AllelesSample.patient_id)
+                .filter(Sample.sample_name.in_(sample_list)).filter(Gene.name.in_(wanted_genes))
+            )
 
             if params['novel_alleles'] == 'Exclude':
                 app_query = app_query.filter(Allele.novel == 0)
@@ -133,7 +132,8 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
         appearances = []
 
         for sample_chunk in chunk_list(gen_samples_by_dataset[dataset], SAMPLE_CHUNKS):
-            sample_list = session.query(GenomicSample.sample_name).filter(GenomicSample.sample_name.in_(sample_chunk)).all()
+            sample_list = session.query(GenomicSample.sample_name).filter(
+                GenomicSample.sample_name.in_(sample_chunk)).all()
             sample_list, wanted_genes = apply_rep_filter_params(params, sample_list, session)
             all_wanted_genes.extend(wanted_genes)
             sample_list = [s[0] for s in sample_list]
@@ -186,8 +186,6 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
             if allele not in imgt_counts[gene][0] and allele != 'DEL':
                 imgt_counts[gene][0][allele] = [1]
 
-    headers = ['Allele', 'IMGT', 'AIRR-Seq', 'Genomic']
-
     genes_in_order = sorted(gene_order.items(), key=lambda x: x[1])
     genes_in_order = [g[0] for g in genes_in_order]
 
@@ -220,7 +218,6 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
                 return 0
             return len(counts[gene][0][allele])
 
-
         for allele in ref_alleles:
 
             row = {
@@ -235,5 +232,3 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
     output_path = make_output_file('csv')
     write_csv(output_path, results)
     return send_report(output_path, 'csv', f'{species}_allele_support.csv')
-
-

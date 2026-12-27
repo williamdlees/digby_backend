@@ -24,10 +24,15 @@ preds = {
     'not_in': lambda f, a: f not in a,
 }
 
+
 def filter_list(pred, value, my_list):
-    for index in range(len(my_list)-1, -1, -1):
-        if not pred(my_list[index], value, ):
+    for index in range(len(my_list) - 1, -1, -1):
+        if not pred(
+                my_list[index],
+                value,
+        ):
             my_list.pop(index)
+
 
 def apply_filter_to_list(my_list, filter_specs):
     for filter_spec in filter_specs:
@@ -38,4 +43,3 @@ def apply_filter_to_list(my_list, filter_specs):
             value = '^' + value.replace('%', '.*') + '$'
 
         filter_list(pred, value, my_list)
-

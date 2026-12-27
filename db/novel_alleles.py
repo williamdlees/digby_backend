@@ -76,5 +76,3 @@ def assign_novel_gene(novels, species, dataset, seq, prefix, family, origin):
 
     novels[species][dataset].append(allele)
     return allele
-
-

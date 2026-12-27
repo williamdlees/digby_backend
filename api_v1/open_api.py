@@ -16,7 +16,6 @@ from api.vdjbase import vdjbase
 from flask_restx import Resource
 from app import vdjbase_dbs, genomic_dbs
 
-
 api_bp = Blueprint('api_v1', __name__)
 
 
@@ -35,26 +34,23 @@ def custom_jsonify(obj):
         if isinstance(o, list):
             return [encode_obj(i) for i in o]
         return o
-    
-    return Response(
-        json.dumps(encode_obj(obj), indent=4),
-        mimetype='application/json'
-    )
+
+    return Response(json.dumps(encode_obj(obj), indent=4), mimetype='application/json')
 
 
 def handle_model_validation_errors(func):
+
     @wraps(func)
     def wrapper(*args, **kwargs):
         try:
             return func(*args, **kwargs)
         except ValidationError as error:
-            details = '; '.join(
-                f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
-                for item in error.errors(include_input=False, include_context=False, include_url=False)
-            )
+            details = '; '.join(f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
+                                for item in error.errors(include_input=False, include_context=False, include_url=False))
             message = f'Invalid response data: {details}'
             current_app.logger.error('%s: %s', error.title, message)
             return custom_jsonify(ErrorResponse(message=message)), 500
+
     return wrapper
 
 
@@ -137,7 +133,6 @@ def get_subject_datasets(type, species, dataset):
     if not species:
         error_response = ErrorResponse(message="species not found")
         return error_response.model_dump_json(), 500
-
     """Get subject datasets for a species and dataset based on type."""
     if type == "genomic":
         try:
@@ -155,7 +150,7 @@ def get_subject_datasets(type, species, dataset):
                                                      dataset=sample['dataset'])
                 dataset_list.append(subject_dataset_obj)
             subject_dataset_response_obj = SubjectDatasetResponse(subject_datasets=dataset_list)
-          
+
             try:
                 return subject_dataset_response_obj.model_dump_json(), 200
 
@@ -178,14 +173,14 @@ def get_subject_datasets(type, species, dataset):
             subjects_list = subjects_list.get(species, dataset)[0]
             dataset_list = []
             for sample in subjects_list.get('samples'):
-                subject_dataset_obj = SubjectDataset(id=sample['sample_name'], 
-                                                     study_name=sample['study_id'], 
-                                                     subject_identifier=sample['subject_id'], 
+                subject_dataset_obj = SubjectDataset(id=sample['sample_name'],
+                                                     study_name=sample['study_id'],
+                                                     subject_identifier=sample['subject_id'],
                                                      sample_identifier=sample['sample_id'],
                                                      dataset=sample['dataset'])
                 dataset_list.append(subject_dataset_obj)
             subject_dataset_response_obj = SubjectDatasetResponse(subject_datasets=dataset_list)
-          
+
             try:
                 return subject_dataset_response_obj.model_dump_json(), 200
 
@@ -194,7 +189,7 @@ def get_subject_datasets(type, species, dataset):
             except Exception as e:
                 error_response = ErrorResponse(message=str(e))
                 return error_response.model_dump_json(), 500
-        
+
         except ValidationError:
             raise
         except Exception as e:
@@ -223,11 +218,11 @@ def get_sample_genotype(type, species, subject):
     elif type == "airrseq":
         genotype_list = vdjbase.GenotypeApi(Resource)
         genotype_list = genotype_list.get(species, subject)
-    
+
     if not genotype_list or not genotype_list[0]:
         error_response = ErrorResponse(message="Subject not found")
         return error_response.model_dump_json(), 400
-    
+
     set = genotype_list[0]['GenotypeSet']
 
     genotype_set = GenotypeSet(**set)
@@ -255,11 +250,11 @@ def get_all_subjects_genotype(type, species):
     elif type == "airrseq":
         genotype_list = vdjbase.AllSubjectsGenotypeApi(Resource)
         genotype_list = genotype_list.get(species)
-    
+
     if not genotype_list or not genotype_list[0]:
         error_response = ErrorResponse(message="Subject not found")
         return error_response.model_dump_json(), 400
-    
+
     sets = genotype_list[0]
     sets = [GenotypeClassListItem(subject_name=s['subject_name'], genotypeSet=s['GenotypeSet']) for s in sets]
 
@@ -364,52 +359,53 @@ def get_all_samples_metadata(type, species, dataset):
 
 def create_repertoire_obj(subject_info):
     """Create a Repertoire object from subject information."""
-    subject_info = fill_missing_required_fields(Repertoire,  subject_info)
+    subject_info = fill_missing_required_fields(Repertoire, subject_info)
 
     repertoire_id = f"{subject_info['patient_name']}_{subject_info['study_id']}_{subject_info['pcr_target_locus']}"
     if subject_info['repertoire_id']:
         repertoire_id += '_' + subject_info['repertoire_id']
 
-    rep_object = Repertoire(repertoire_id=repertoire_id, 
+    rep_object = Repertoire(repertoire_id=repertoire_id,
                             repertoire_name=subject_info["repertoire_name"],
                             repertoire_description=subject_info["repertoire_description"],
                             study=create_study_object(subject_info),
                             subject=create_subject_objects(subject_info),
                             sample=create_sample_processing_list(subject_info),
-                            data_processing=create_data_processing_list(subject_info)
-                            )
+                            data_processing=create_data_processing_list(subject_info))
     return rep_object
 
 
 def create_data_processing_list(subject_info):
     """Create a list of DataProcessing objects from subject information."""
-    subject_info = fill_missing_required_fields(DataProcessing,  subject_info)
+    subject_info = fill_missing_required_fields(DataProcessing, subject_info)
 
     data_processing_list = []
-    data_processing_obj = DataProcessing(data_processing_id=subject_info["data_processing_id"],
-                                         # primary_annotation is not required but is not nullable ... feels like a bug in the schema
-                                         primary_annotation=subject_info["primary_annotation"] if subject_info["primary_annotation"] else False,
-                                         software_versions=subject_info["software_versions"],
-                                         paired_reads_assembly=subject_info["paired_reads_assembly"],
-                                         quality_thresholds=subject_info["quality_thresholds"],
-                                         primer_match_cutoffs=subject_info["primer_match_cutoffs"],
-                                         collapsing_method=subject_info["collapsing_method"],
-                                         data_processing_protocols=subject_info["data_processing_protocols"],
-                                         data_processing_files=[subject_info["data_processing_files"]] if subject_info["data_processing_files"] else None,
-                                         germline_database=subject_info["germline_database"],
-                                         germline_set_ref=subject_info["germline_set_ref"],
-                                         analysis_provenance_id=subject_info["analysis_provenance_id"])
-    
+    data_processing_obj = DataProcessing(
+        data_processing_id=subject_info["data_processing_id"],
+        # primary_annotation is not required but is not nullable ... feels like a bug in the schema
+        primary_annotation=subject_info["primary_annotation"] if subject_info["primary_annotation"] else False,
+        software_versions=subject_info["software_versions"],
+        paired_reads_assembly=subject_info["paired_reads_assembly"],
+        quality_thresholds=subject_info["quality_thresholds"],
+        primer_match_cutoffs=subject_info["primer_match_cutoffs"],
+        collapsing_method=subject_info["collapsing_method"],
+        data_processing_protocols=subject_info["data_processing_protocols"],
+        data_processing_files=[subject_info["data_processing_files"]]
+        if subject_info["data_processing_files"] else None,
+        germline_database=subject_info["germline_database"],
+        germline_set_ref=subject_info["germline_set_ref"],
+        analysis_provenance_id=subject_info["analysis_provenance_id"])
+
     data_processing_list.append(data_processing_obj)
     return data_processing_list
-    
+
 
 def create_sample_processing_list(subject_info):
     """Create a list of SampleProcessing objects from subject information."""
-    subject_info = fill_missing_required_fields(Sample,  subject_info)
-    subject_info = fill_missing_required_fields(CellProcessing,  subject_info)
-    subject_info = fill_missing_required_fields(NucleicAcidProcessing,  subject_info)
-    subject_info = fill_missing_required_fields(SequencingRun,  subject_info)
+    subject_info = fill_missing_required_fields(Sample, subject_info)
+    subject_info = fill_missing_required_fields(CellProcessing, subject_info)
+    subject_info = fill_missing_required_fields(NucleicAcidProcessing, subject_info)
+    subject_info = fill_missing_required_fields(SequencingRun, subject_info)
 
     try:
         library_generation_method = LibraryGenerationMethod(subject_info["library_generation_method"])
@@ -417,46 +413,49 @@ def create_sample_processing_list(subject_info):
         library_generation_method = LibraryGenerationMethod("other")
 
     sample_processing_list = []
-    sample_processing_obj = SampleProcessing(sample_processing_id=subject_info["sample_processing_id"],
-                                             sample_id=subject_info["sample_id"],
-                                             sample_type=subject_info["sample_type"],
-                                             tissue=Ontology(id=subject_info["tissue_id"], label=subject_info["tissue_label"]),
-                                             anatomic_site=subject_info["anatomic_site"],
-                                             disease_state_sample=subject_info["disease_state_sample"],
-                                             collection_time_point_relative=float(subject_info["collection_time_point_relative"]) if subject_info["collection_time_point_relative"] else 0,
-                                             collection_time_point_relative_unit=Ontology(id=subject_info["collection_time_point_relative_unit_id"], label=subject_info["collection_time_point_relative_unit_label"]),
-                                             collection_time_point_reference=subject_info["collection_time_point_reference"],
-                                             biomaterial_provider=subject_info["biomaterial_provider"],
-                                             tissue_processing=subject_info["tissue_processing"],
-                                             cell_subset=Ontology(id=subject_info["cell_subset_id"], lable=subject_info["cell_subset_label"]),
-                                             cell_phenotype=subject_info["cell_phenotype"],
-                                             cell_species=Ontology(id=subject_info["cell_species_id"], lable=subject_info["cell_species_label"]),
-                                             single_cell=str_to_bool((subject_info["single_cell"])),
-                                             cell_number=subject_info["cell_number"] if subject_info["cell_number"] else 0,
-                                             cells_per_reaction=subject_info["cells_per_reaction"] if subject_info["cells_per_reaction"] else 0,
-                                             cell_storage=str_to_bool(subject_info["cell_storage"]),
-                                             cell_quality=subject_info["cell_quality"],
-                                             cell_isolation=subject_info["cell_isolation"],
-                                             cell_processing_protocol=subject_info["cell_processing_protocol"],
-                                             template_class=TemplateClass(subject_info["template_class"].upper()),
-                                             template_quality=subject_info["template_quality"],
-                                             template_amount=float(subject_info["template_amount"]) if subject_info["template_amount"] else 0,
-                                             template_amount_unit=Ontology(id=subject_info["template_amount_unit_id"], label=subject_info["template_amount_unit_label"]),
-                                             library_generation_method=library_generation_method,
-                                             library_generation_protocol=subject_info["library_generation_protocol"],
-                                             library_generation_kit_version=subject_info["library_generation_kit_version"],
-                                             pcr_target=build_pcr_target(subject_info),
-                                             complete_sequences=create_complete_sequences_enum(subject_info),
-                                             physical_linkage=PhysicalLinkage(subject_info["physical_linkage"]),
-                                             sequencing_run_id=subject_info["sequencing_run_id"],
-                                             total_reads_passing_qc_filter=subject_info["total_reads_passing_qc_filter"],
-                                             sequencing_platform=subject_info["sequencing_platform"],
-                                             sequencing_facility=subject_info["sequencing_facility"],
-                                             sequencing_run_date=create_date(subject_info, "sequencing_run_date"),
-                                             sequencing_kit=subject_info["sequencing_kit"],
-                                             sequencing_files=create_sequencing_data_object(subject_info)
-                                             )
-    
+    sample_processing_obj = SampleProcessing(
+        sample_processing_id=subject_info["sample_processing_id"],
+        sample_id=subject_info["sample_id"],
+        sample_type=subject_info["sample_type"],
+        tissue=Ontology(id=subject_info["tissue_id"], label=subject_info["tissue_label"]),
+        anatomic_site=subject_info["anatomic_site"],
+        disease_state_sample=subject_info["disease_state_sample"],
+        collection_time_point_relative=float(subject_info["collection_time_point_relative"])
+        if subject_info["collection_time_point_relative"] else 0,
+        collection_time_point_relative_unit=Ontology(id=subject_info["collection_time_point_relative_unit_id"],
+                                                     label=subject_info["collection_time_point_relative_unit_label"]),
+        collection_time_point_reference=subject_info["collection_time_point_reference"],
+        biomaterial_provider=subject_info["biomaterial_provider"],
+        tissue_processing=subject_info["tissue_processing"],
+        cell_subset=Ontology(id=subject_info["cell_subset_id"], lable=subject_info["cell_subset_label"]),
+        cell_phenotype=subject_info["cell_phenotype"],
+        cell_species=Ontology(id=subject_info["cell_species_id"], lable=subject_info["cell_species_label"]),
+        single_cell=str_to_bool((subject_info["single_cell"])),
+        cell_number=subject_info["cell_number"] if subject_info["cell_number"] else 0,
+        cells_per_reaction=subject_info["cells_per_reaction"] if subject_info["cells_per_reaction"] else 0,
+        cell_storage=str_to_bool(subject_info["cell_storage"]),
+        cell_quality=subject_info["cell_quality"],
+        cell_isolation=subject_info["cell_isolation"],
+        cell_processing_protocol=subject_info["cell_processing_protocol"],
+        template_class=TemplateClass(subject_info["template_class"].upper()),
+        template_quality=subject_info["template_quality"],
+        template_amount=float(subject_info["template_amount"]) if subject_info["template_amount"] else 0,
+        template_amount_unit=Ontology(id=subject_info["template_amount_unit_id"],
+                                      label=subject_info["template_amount_unit_label"]),
+        library_generation_method=library_generation_method,
+        library_generation_protocol=subject_info["library_generation_protocol"],
+        library_generation_kit_version=subject_info["library_generation_kit_version"],
+        pcr_target=build_pcr_target(subject_info),
+        complete_sequences=create_complete_sequences_enum(subject_info),
+        physical_linkage=PhysicalLinkage(subject_info["physical_linkage"]),
+        sequencing_run_id=subject_info["sequencing_run_id"],
+        total_reads_passing_qc_filter=subject_info["total_reads_passing_qc_filter"],
+        sequencing_platform=subject_info["sequencing_platform"],
+        sequencing_facility=subject_info["sequencing_facility"],
+        sequencing_run_date=create_date(subject_info, "sequencing_run_date"),
+        sequencing_kit=subject_info["sequencing_kit"],
+        sequencing_files=create_sequencing_data_object(subject_info))
+
     sample_processing_list.append(sample_processing_obj)
 
     return sample_processing_list
@@ -466,13 +465,16 @@ def build_pcr_target(subject_info):
     targets = []
     for locus in subject_info['pcr_target_locus'].split(','):
         if locus.strip().upper() in ['IGH', 'IGK', 'IGL', 'TRA', 'TRB', 'TRG', 'TRD']:
-            targets.append(PCRTarget(pcr_target_locus=locus.strip().upper(), 
-                                     forward_pcr_primer_target_location=subject_info['forward_pcr_primer_target_location'], 
-                                     reverse_pcr_primer_target_location=subject_info['reverse_pcr_primer_target_location']))
+            targets.append(
+                PCRTarget(pcr_target_locus=locus.strip().upper(),
+                          forward_pcr_primer_target_location=subject_info['forward_pcr_primer_target_location'],
+                          reverse_pcr_primer_target_location=subject_info['reverse_pcr_primer_target_location']))
     if not targets:
-        targets = [PCRTarget(pcr_target_locus=None,
-                             forward_pcr_primer_target_location=subject_info['forward_pcr_primer_target_location'], 
-                             reverse_pcr_primer_target_location=subject_info['reverse_pcr_primer_target_location'])]
+        targets = [
+            PCRTarget(pcr_target_locus=None,
+                      forward_pcr_primer_target_location=subject_info['forward_pcr_primer_target_location'],
+                      reverse_pcr_primer_target_location=subject_info['reverse_pcr_primer_target_location'])
+        ]
     return targets
 
 
@@ -486,20 +488,22 @@ def create_complete_sequences_enum(subject_info):
 
 def create_sequencing_data_object(subject_info):
     """Create a SequencingData object from subject information."""
-    subject_info = fill_missing_required_fields(SequencingData,  subject_info)
+    subject_info = fill_missing_required_fields(SequencingData, subject_info)
 
-    sequencing_data_obj = SequencingData(sequencing_data_id=None,
-                                         file_type=FileTypeEnum(subject_info["file_type"]) if subject_info["file_type"] else None,
-                                         filename=subject_info["filename"],
-                                         read_direction=ReadDirectionEnum(subject_info["read_direction"]) if subject_info["read_direction"] else None,
-                                         read_length=int(subject_info["read_length"]) if subject_info["read_length"] else None,
-                                         paired_filename=subject_info["paired_filename"],
-                                         paired_read_direction=PairedReadDirectionEnum(subject_info["paired_read_direction"]) if subject_info["paired_read_direction"] else None,
-                                         paired_read_length=int(subject_info["paired_read_length"]) if subject_info["paired_read_length"] else None,
-                                         index_filename=None,
-                                         index_length=None,
-                                         )
-    
+    sequencing_data_obj = SequencingData(
+        sequencing_data_id=None,
+        file_type=FileTypeEnum(subject_info["file_type"]) if subject_info["file_type"] else None,
+        filename=subject_info["filename"],
+        read_direction=ReadDirectionEnum(subject_info["read_direction"]) if subject_info["read_direction"] else None,
+        read_length=int(subject_info["read_length"]) if subject_info["read_length"] else None,
+        paired_filename=subject_info["paired_filename"],
+        paired_read_direction=PairedReadDirectionEnum(subject_info["paired_read_direction"])
+        if subject_info["paired_read_direction"] else None,
+        paired_read_length=int(subject_info["paired_read_length"]) if subject_info["paired_read_length"] else None,
+        index_filename=None,
+        index_length=None,
+    )
+
     return sequencing_data_obj
 
 
@@ -512,12 +516,12 @@ def str_to_bool(value):
 
 def create_subject_objects(subject_info):
     """Create Subject objects from subject information."""
-    subject_info = fill_missing_required_fields(Subject,  subject_info)
+    subject_info = fill_missing_required_fields(Subject, subject_info)
 
     subject_object = Subject(subject_id=subject_info["subject_id"],
                              synthetic=subject_info["synthetic"],
                              species=Ontology(id=subject_info["species_id"], label=subject_info["species_label"]),
-                             organism=Ontology(id=subject_info["organism_id"], label=subject_info["organism_label"]), 
+                             organism=Ontology(id=subject_info["organism_id"], label=subject_info["organism_label"]),
                              sex=create_Sex_Enum(subject_info),
                              age_min=subject_info["age_min"],
                              age_max=subject_info["age_max"],
@@ -546,8 +550,10 @@ def create_Sex_Enum(subject_info):
 
 def create_subject_genotype_obj(subject_info):
     """Create a SubjectGenotype object from subject information."""
-    subject_genotype_obj = SubjectGenotype(receptor_genotype_set=GenotypeSet(receptor_genotype_set_id=subject_info["receptor_genotype_set_id"] if subject_info["receptor_genotype_set_id"] is not None else "",
-                                                                             genotype_class_list=create_genotype_model_list(subject_info)))
+    subject_genotype_obj = SubjectGenotype(
+        receptor_genotype_set=GenotypeSet(receptor_genotype_set_id=subject_info["receptor_genotype_set_id"]
+                                          if subject_info["receptor_genotype_set_id"] is not None else "",
+                                          genotype_class_list=create_genotype_model_list(subject_info)))
     return subject_genotype_obj
 
 
@@ -560,11 +566,12 @@ def create_genotype_model_list(subject_info):
 
 def create_diagnosis_list(subject_info):
     """Create a list of Diagnosis objects from subject information."""
-    subject_info = fill_missing_required_fields(Diagnosis,  subject_info)
+    subject_info = fill_missing_required_fields(Diagnosis, subject_info)
 
     diagnosis_list = []
     diagnosis_object = Diagnosis(study_group_description=subject_info["study_group_description"],
-                                 disease_diagnosis=Ontology(id=subject_info["disease_diagnosis_id"], label=subject_info["disease_diagnosis_label"]),
+                                 disease_diagnosis=Ontology(id=subject_info["disease_diagnosis_id"],
+                                                            label=subject_info["disease_diagnosis_label"]),
                                  disease_length=subject_info["disease_length"],
                                  disease_stage=subject_info["disease_stage"],
                                  prior_therapies=subject_info["prior_therapies"],
@@ -577,24 +584,25 @@ def create_diagnosis_list(subject_info):
 
 def create_study_object(subject_info):
     """Create a Study object from subject information."""
-    subject_info = fill_missing_required_fields(Study,  subject_info)
+    subject_info = fill_missing_required_fields(Study, subject_info)
 
-    study_object = Study(study_id=subject_info["study_id"],
-                         study_title=subject_info["study_title"],
-                         study_type=Ontology(id=subject_info["study_type_id"], label=subject_info["study_type_label"]),
-                         study_description=subject_info["study_description"],
-                         inclusion_exclusion_criteria=subject_info["inclusion_exclusion_criteria"],
-                         grants=subject_info["grants"],
-                         study_contact=subject_info["study_contact"],
-                         collected_by=subject_info["collected_by"],
-                         lab_name=subject_info["lab_name"],
-                         lab_address=subject_info["lab_address"],
-                         submitted_by=subject_info["submitted_by"],
-                         pub_ids=subject_info["pub_ids"],
-                         keywords_study=create_keyword_study_list(subject_info),
-                         adc_publish_date=create_date(subject_info, "adc_publish_date"),
-                         adc_update_date=create_date(subject_info, "adc_update_date"),
-                         )
+    study_object = Study(
+        study_id=subject_info["study_id"],
+        study_title=subject_info["study_title"],
+        study_type=Ontology(id=subject_info["study_type_id"], label=subject_info["study_type_label"]),
+        study_description=subject_info["study_description"],
+        inclusion_exclusion_criteria=subject_info["inclusion_exclusion_criteria"],
+        grants=subject_info["grants"],
+        study_contact=subject_info["study_contact"],
+        collected_by=subject_info["collected_by"],
+        lab_name=subject_info["lab_name"],
+        lab_address=subject_info["lab_address"],
+        submitted_by=subject_info["submitted_by"],
+        pub_ids=subject_info["pub_ids"],
+        keywords_study=create_keyword_study_list(subject_info),
+        adc_publish_date=create_date(subject_info, "adc_publish_date"),
+        adc_update_date=create_date(subject_info, "adc_update_date"),
+    )
     return study_object
 
 
@@ -617,17 +625,17 @@ def create_date(subject_info, field):
 
         if '.' in subject_info[field]:
             return subject_info[field].split('.')[0]
-        
+
         return subject_info[field]
 
 
 def get_default_value(field_type: Any) -> Any:
     """
     Get the default value for a given field type.
-    
+
     Args:
         field_type: The type of the field.
-    
+
     Returns:
         The default value for the field type.
     """
@@ -658,7 +666,7 @@ def get_default_value(field_type: Any) -> Any:
             if issubclass(globals()[field_type], Enum):
                 # Get the first value of the Enum
                 return next(iter(globals()[field_type])).value
-    
+
     except Exception:
         pass
 
@@ -668,11 +676,11 @@ def get_default_value(field_type: Any) -> Any:
 def fill_missing_required_fields(model_cls: BaseModel, data: dict) -> dict:
     """
     Fill missing required fields in the given data with default values.
-    
+
     Args:
         model_cls: The Pydantic model class.
         data: The data dictionary.
-    
+
     Returns:
         The data dictionary with missing required fields filled.
     """
@@ -694,14 +702,14 @@ def fill_missing_required_fields(model_cls: BaseModel, data: dict) -> dict:
 def is_required(field_info: FieldInfo) -> bool:
     """
     Check if a field is required.
-    
+
     Args:
         field_info: The field information.
-    
+
     Returns:
         Boolean indicating if the field is required.
     """
     if 'required=True' in str(field_info):
         return True
-    
+
     return False

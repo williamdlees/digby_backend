@@ -63,38 +63,45 @@ def get_gene_type(label):
     else:
         return 'C'
 
-    
 
 # TODO - Simplify the schema by merging Feature and Sequence. See ../../notes on genomic schema.txt
 
 
 def process_genomic_record(session, dataset_dir, sample, annotation_file, reference_features, bam_path):
-    global annotation_records
-
     print(f"Importing sample {sample.sample_name}")
 
     if annotation_file not in annotation_records:
         annotation_records[annotation_file] = read_csv(annotation_file)
 
-    rows = [x for x in annotation_records[annotation_file] if str(x['sample_name']) == str(sample.sample_id) and str(x['subject']) == str(sample.patient.subject_id) and x['project'] == sample.patient.study.study_id]
+    rows = [
+        x for x in annotation_records[annotation_file] if str(x['sample_name']) == str(sample.sample_id)
+        and str(x['subject']) == str(sample.patient.subject_id) and x['project'] == sample.patient.study.study_id
+    ]
 
     if not os.path.isdir(os.path.join(dataset_dir, 'samples')):
         os.mkdir(os.path.join(dataset_dir, 'samples'))
-    
+
     study_name = sample.patient.study.study_name
     study_path = os.path.join(dataset_dir, 'samples', study_name)
 
     if not os.path.isdir(study_path):
         os.mkdir(study_path)
         with open(os.path.join(dataset_dir, study_path, 'missing.html'), 'w') as fi:
-            fi.write('<html><body><h2>Missing File</h2><p>The file you requested cannot be found. This is likely to be because the annotation pipeline produced no results for this sample.</p></body></html>')
+            fi.write(
+                '<html><body><h2>Missing File</h2><p>The file you requested cannot be found. This is likely to be because the annotation pipeline produced no results for this sample.</p></body></html>'
+            )
 
     if not rows:
         # quick fix - try subject as sample name
-        rows = [x for x in annotation_records[annotation_file] if str(x['sample_name']) == str(sample.patient.subject_id) and str(x['subject']) == str(sample.patient.subject_id) and x['project'] == sample.patient.study.study_id]
+        rows = [
+            x for x in annotation_records[annotation_file] if str(x['sample_name']) == str(sample.patient.subject_id)
+            and str(x['subject']) == str(sample.patient.subject_id) and x['project'] == sample.patient.study.study_id
+        ]
 
         if not rows:
-            print(f'ERROR: {annotation_file} contains no data for sample {sample.sample_id} subject {sample.patient.subject_id} project {sample.patient.study.study_id}')
+            print(
+                f'ERROR: {annotation_file} contains no data for sample {sample.sample_id} subject {sample.patient.subject_id} project {sample.patient.study.study_id}'
+            )
             sample.annotation_path = '/'.join((study_name, 'missing.html'))
             sample.contig_bam_path = '/'.join((study_name, 'missing.html'))
             return
@@ -114,7 +121,7 @@ def process_genomic_record(session, dataset_dir, sample, annotation_file, refere
         write_csv(os.path.join(sample_path, sample_af_name), rows)
     else:
         shutil.copy(annotation_file, os.path.join(sample_path, sample_af_name))
-    
+
     sample.annotation_path = '/'.join((study_name, sample.sample_name, sample_af_name))
 
     # Find the bam files for the sample
@@ -123,7 +130,7 @@ def process_genomic_record(session, dataset_dir, sample, annotation_file, refere
         if sample.annotation_method == 'IGenotyper':
             bam_path = os.path.join(bam_path, sample.sample_id)
             bamfile_path, bam_files = find_sequence_file(bam_path)
-        
+
             if not bamfile_path:
                 sample.contig_bam_path = '/'.join((study_name, 'missing.html'))
                 print(f"ERROR: {len(bam_files)} bam files found for sample {sample.sample_name} at path {bam_path}")
@@ -197,7 +204,8 @@ def process_row(row, session, sample):
             else:
                 gapped_seq = ''
 
-            seq = save_novel_allele(session, row['gene'], row['vdjbase_allele'], row['notes'].replace('\\n', '\r\n'), row[f'{gene_type}-REGION'], gapped_seq, gene_type)
+            seq = save_novel_allele(session, row['gene'], row['vdjbase_allele'], row['notes'].replace('\\n', '\r\n'),
+                                    row[f'{gene_type}-REGION'], gapped_seq, gene_type)
 
         update_sample_sequence_link(session, int(row['haplotype'].replace('h=', '')), sample, seq)
         return seq
@@ -206,10 +214,10 @@ def process_row(row, session, sample):
 
 
 def create_features(row, session, sample, reference_features, seq):
-    sense = '+'     # by + sense we mean 5' to 3'
+    sense = '+'  # by + sense we mean 5' to 3'
     if 'sense' in row:
         sense = row['sense']
-    
+
     if sample.ref_seq and sample.ref_seq.name == 'ighc':
         gene_type = 'C'
     else:
@@ -218,7 +226,9 @@ def create_features(row, session, sample, reference_features, seq):
     feature = find_feature_by_name(session, f'{gene_type}-REGION', seq.name, sample.ref_seq)
 
     if feature and seq.sequence.replace('.', '') != feature.feature_seq.replace('.', ''):
-        print(f'Error: feature {feature.name} sequence does not match that of sequence {seq.name} in sample {sample.sample_name} subject {sample.patient.patient_name}')
+        print(
+            f'Error: feature {feature.name} sequence does not match that of sequence {seq.name} in sample {sample.sample_name} subject {sample.patient.patient_name}'
+        )
 
     if gene_type == 'V':
         if not feature:
@@ -239,8 +249,9 @@ def create_features(row, session, sample, reference_features, seq):
             else:
                 feature_seq = seq.sequence
 
-            feature = add_feature_to_ref(seq.name, 'allele', 'V-REGION', feature_seq, row['V-REGION_CIGAR'], 'CDS', start, end, sense,
-                                            f"Name={seq.name}_V-REGION;ID={feature_id}", feature_id, sample.ref_seq)
+            feature = add_feature_to_ref(seq.name, 'allele', 'V-REGION', feature_seq, row['V-REGION_CIGAR'], 'CDS',
+                                         start, end, sense, f"Name={seq.name}_V-REGION;ID={feature_id}", feature_id,
+                                         sample.ref_seq)
 
         link_sequence_to_feature(seq, feature)
         add_feature('V-NONAMER', 'NONAMER', reference_features, row, seq, session, sample, sense)
@@ -260,8 +271,9 @@ def create_features(row, session, sample, reference_features, seq):
                 start = reference_features[sample.ref_seq.name][seq.gene.name]['EXON_1']['start']
                 end = reference_features[sample.ref_seq.name][seq.gene.name]['EXON_1']['end']
 
-            feature = add_feature_to_ref(seq.name, 'allele', 'D-REGION', seq.sequence, row['D-REGION_CIGAR'], 'CDS', start, end, sense,
-                                            f"Name={seq.name}_D-REGION;ID={feature_id}", feature_id, sample.ref_seq)
+            feature = add_feature_to_ref(seq.name, 'allele', 'D-REGION', seq.sequence, row['D-REGION_CIGAR'], 'CDS',
+                                         start, end, sense, f"Name={seq.name}_D-REGION;ID={feature_id}", feature_id,
+                                         sample.ref_seq)
 
         link_sequence_to_feature(seq, feature)
         add_feature('D-3_NONAMER', '3_NONAMER', reference_features, row, seq, session, sample, sense)
@@ -279,8 +291,9 @@ def create_features(row, session, sample, reference_features, seq):
                 start = reference_features[sample.ref_seq.name][seq.gene.name]['EXON_1']['start']
                 end = reference_features[sample.ref_seq.name][seq.gene.name]['EXON_1']['end']
 
-            feature = add_feature_to_ref(seq.name, 'allele', 'J-REGION', seq.sequence, row['J-REGION_CIGAR'], 'CDS', start, end, sense,
-                                            f"Name={seq.name}_J-REGION;ID={feature_id}", feature_id, sample.ref_seq)
+            feature = add_feature_to_ref(seq.name, 'allele', 'J-REGION', seq.sequence, row['J-REGION_CIGAR'], 'CDS',
+                                         start, end, sense, f"Name={seq.name}_J-REGION;ID={feature_id}", feature_id,
+                                         sample.ref_seq)
 
         link_sequence_to_feature(seq, feature)
         add_feature('J-NONAMER', 'NONAMER', reference_features, row, seq, session, sample, sense)
@@ -296,16 +309,26 @@ def create_features(row, session, sample, reference_features, seq):
                 start = reference_features[ref_seq][seq.gene.name]['GENE']['start']
                 end = reference_features[ref_seq][seq.gene.name]['GENE']['end']
 
-            feature = add_feature_to_ref(seq.name, 'allele', 'C-REGION', seq.sequence, row['C-REGION_CIGAR'], 'CDS', start, end, sense,
-                                            f"Name={seq.name}_C-REGION;ID={feature_id}", feature_id, sample.ref_seq)
+            feature = add_feature_to_ref(seq.name, 'allele', 'C-REGION', seq.sequence, row['C-REGION_CIGAR'], 'CDS',
+                                         start, end, sense, f"Name={seq.name}_C-REGION;ID={feature_id}", feature_id,
+                                         sample.ref_seq)
             link_sequence_to_feature(seq, feature)
 
             for feature_name, rec in reference_features[sample.ref_seq.name][seq.gene.name].items():
                 if feature_name != 'GENE':
-                    add_feature(feature_name, feature_name, reference_features, row, seq, session, sample, sense, ref_seq_name=sample.ref_seq.name)
+                    add_feature(feature_name,
+                                feature_name,
+                                reference_features,
+                                row,
+                                seq,
+                                session,
+                                sample,
+                                sense,
+                                ref_seq_name=sample.ref_seq.name)
 
     if 'Total_Positions' in row:
-        sf = session.query(SampleSequence).filter(SampleSequence.sequence_id == seq.id, SampleSequence.sample_id == sample.id).first()
+        sf = session.query(SampleSequence).filter(SampleSequence.sequence_id == seq.id,
+                                                  SampleSequence.sample_id == sample.id).first()
         sf.total_pos = to_int(row, 'Total_Positions')
         sf.av_coverage = to_float(row, 'Average_Coverage')
         sf.mismatched_positions = to_int(row, 'Mismatched_Positions')
@@ -326,8 +349,11 @@ def create_features(row, session, sample, reference_features, seq):
 
 
 conv_features = {
-    'V': [('V-REGION-GAPPED', 'seq_gapped'), ('V-NONAMER', 'v_nonamer'), ('V-HEPTAMER', 'v_heptamer'), ('V-SPACER', 'spacer_3'), ('L-PART1', 'l_part1'), ('L-PART2', 'l_part2')],
-    'D': [('D-REGION', 'seq'), ('D-3_NONAMER', 'd_3_nonamer'), ('D-3_HEPTAMER', 'd_3_heptamer'), ('D-3_SPACER', 'spacer_3'), ('D-5_NONAMER', 'd_5_nonamer'), ('D-5_SPACER', 'spacer_5'), ('D-5_HEPTAMER', 'd_5_heptamer')],
+    'V': [('V-REGION-GAPPED', 'seq_gapped'), ('V-NONAMER', 'v_nonamer'), ('V-HEPTAMER', 'v_heptamer'),
+          ('V-SPACER', 'spacer_3'), ('L-PART1', 'l_part1'), ('L-PART2', 'l_part2')],
+    'D': [('D-REGION', 'seq'), ('D-3_NONAMER', 'd_3_nonamer'), ('D-3_HEPTAMER', 'd_3_heptamer'),
+          ('D-3_SPACER', 'spacer_3'), ('D-5_NONAMER', 'd_5_nonamer'), ('D-5_SPACER', 'spacer_5'),
+          ('D-5_HEPTAMER', 'd_5_heptamer')],
     'J': [('J-REGION', 'seq'), ('J-NONAMER', 'j_nonamer'), ('J-HEPTAMER', 'j_heptamer'), ('J-SPACER', 'spacer_5')],
     'C': [('C-REGION', 'seq')]
 }
@@ -357,8 +383,8 @@ def convert_digger_row(row):
 def add_feature(feature, bed_name, reference_features, row, seq, session, sample, strand='+', ref_seq_name=None):
     if feature not in row or not row[feature]:
         return
-    
-    if sample.ref_seq and not ref_seq_name:            # fudge for human ighc
+
+    if sample.ref_seq and not ref_seq_name:  # fudge for human ighc
         ref_seq_name = sample.ref_seq.name
 
     feature_seq = find_sequence_by_sequence(session, feature, seq.gene.name, row[feature])
@@ -368,7 +394,8 @@ def add_feature(feature, bed_name, reference_features, row, seq, session, sample
             feature_name = f"{row['vdjbase_allele']}_{sha256(row[feature].encode('utf-8')).hexdigest()[-4:]}"
         else:
             feature_name = f"{seq.gene.name}*{sha256(row[feature].encode('utf-8')).hexdigest()[-4:]}"
-        feature_seq = save_genomic_sequence(session, feature_name, seq.gene.name, feature, False, False, '', row[feature], '')
+        feature_seq = save_genomic_sequence(session, feature_name, seq.gene.name, feature, False, False, '',
+                                            row[feature], '')
 
     update_sample_sequence_link(session, int(row['haplotype'].replace('h=', '')), sample, feature_seq)
 
@@ -383,8 +410,9 @@ def add_feature(feature, bed_name, reference_features, row, seq, session, sample
             start = reference_features[ref_seq_name][seq.gene.name][bed_name]['start']
             end = reference_features[ref_seq_name][seq.gene.name][bed_name]['end']
 
-        feature_rec = add_feature_to_ref(feature_seq.name, 'allele', feature, feature_seq.sequence,  row[feature + '_CIGAR'], 'UTR', start, end, strand,
-                                     f"Name={feature_seq.name};ID={feature_id}", feature_id, sample.ref_seq)
+        feature_rec = add_feature_to_ref(feature_seq.name, 'allele', feature, feature_seq.sequence,
+                                         row[feature + '_CIGAR'], 'UTR', start, end, strand,
+                                         f"Name={feature_seq.name};ID={feature_id}", feature_id, sample.ref_seq)
 
     link_sequence_to_feature(feature_seq, feature_rec)
 
@@ -398,15 +426,20 @@ def add_gene_level_features(session, ref, reference_features):
         for feature_type, feature in features.items():
             if 'V' in feature['gene']:
                 if feature_type == 'GENE':
-                    add_feature_to_ref(feature['gene'], 'gene', 'V-GENE', feature['ref_seq'], '', 'gene', feature['start'], feature['end'], '+', f"Name={feature['gene']};ID={feature_id}", feature_id, ref)
+                    add_feature_to_ref(feature['gene'], 'gene', 'V-GENE', feature['ref_seq'], '', 'gene',
+                                       feature['start'], feature['end'], '+', f"Name={feature['gene']};ID={feature_id}",
+                                       feature_id, ref)
                     feature_id += 1
-                    add_feature_to_ref(feature['gene'], 'gene', 'V-GENE', feature['ref_seq'], '', 'mRNA', feature['start'], feature['end'], '+', f"Name={feature['gene']};ID={feature_id}", parent_id, ref)
+                    add_feature_to_ref(feature['gene'], 'gene', 'V-GENE', feature['ref_seq'], '', 'mRNA',
+                                       feature['start'], feature['end'], '+', f"Name={feature['gene']};ID={feature_id}",
+                                       parent_id, ref)
                 elif feature_type == 'NONAMER':
                     add_gene_level_subfeature(locus, feature, 'V-NONAMER', f'{locus}VNona', feature_id, parent_id, ref)
                 elif feature_type == 'SPACER':
                     add_gene_level_subfeature(locus, feature, 'V-SPACER', f'{locus}VSpacer', feature_id, parent_id, ref)
                 elif feature_type == 'HEPTAMER':
-                    add_gene_level_subfeature(locus, feature, 'V-HEPTAMER', f'{locus}VHepta', feature_id, parent_id, ref)
+                    add_gene_level_subfeature(locus, feature, 'V-HEPTAMER', f'{locus}VHepta', feature_id, parent_id,
+                                              ref)
                 elif feature_type == 'EXON_2':
                     add_gene_level_subfeature(locus, feature, 'EXON_2', f'{locus}VRegion', feature_id, parent_id, ref)
                 elif feature_type == 'INTRON':
@@ -422,45 +455,65 @@ def add_gene_level_features(session, ref, reference_features):
 
             elif 'D' in feature['gene']:
                 if feature_type == 'GENE':
-                    add_feature_to_ref(feature['gene'], 'gene', 'D-GENE', feature['ref_seq'], '', 'gene', feature['start'], feature['end'], '+', f"Name={feature['gene']};ID={feature_id}", feature_id, ref)
+                    add_feature_to_ref(feature['gene'], 'gene', 'D-GENE', feature['ref_seq'], '', 'gene',
+                                       feature['start'], feature['end'], '+', f"Name={feature['gene']};ID={feature_id}",
+                                       feature_id, ref)
                     feature_id += 1
-                    add_feature_to_ref(feature['gene'], 'gene', 'D-GENE', feature['ref_seq'], '', 'mRNA', feature['start'], feature['end'], '+', f"Name={feature['gene']};ID={feature_id}", parent_id, ref)
+                    add_feature_to_ref(feature['gene'], 'gene', 'D-GENE', feature['ref_seq'], '', 'mRNA',
+                                       feature['start'], feature['end'], '+', f"Name={feature['gene']};ID={feature_id}",
+                                       parent_id, ref)
                 elif feature_type == '3_NONAMER':
-                    add_gene_level_subfeature(locus, feature, 'D-3-NONAMER', f'{locus}D3Nona', feature_id, parent_id, ref)
+                    add_gene_level_subfeature(locus, feature, 'D-3-NONAMER', f'{locus}D3Nona', feature_id, parent_id,
+                                              ref)
                 elif feature_type == '3_SPACER':
-                    add_gene_level_subfeature(locus, feature, 'D-3-SPACER', f'{locus}D3Spacer', feature_id, parent_id, ref)
+                    add_gene_level_subfeature(locus, feature, 'D-3-SPACER', f'{locus}D3Spacer', feature_id, parent_id,
+                                              ref)
                 elif feature_type == '3_HEPTAMER':
-                    add_gene_level_subfeature(locus, feature, 'D-3-HEPTAMER', f'{locus}D3Hepta', feature_id, parent_id, ref)
+                    add_gene_level_subfeature(locus, feature, 'D-3-HEPTAMER', f'{locus}D3Hepta', feature_id, parent_id,
+                                              ref)
                 elif feature_type == '5_NONAMER':
-                    add_gene_level_subfeature(locus, feature, 'D-5-NONAMER', f'{locus}D5Nona', feature_id, parent_id, ref)
+                    add_gene_level_subfeature(locus, feature, 'D-5-NONAMER', f'{locus}D5Nona', feature_id, parent_id,
+                                              ref)
                 elif feature_type == '5_SPACER':
-                    add_gene_level_subfeature(locus, feature, 'D-5-SPACER', f'{locus}IGHD5Spacer', feature_id, parent_id, ref)
+                    add_gene_level_subfeature(locus, feature, 'D-5-SPACER', f'{locus}IGHD5Spacer', feature_id,
+                                              parent_id, ref)
                 elif feature_type == '5_HEPTAMER':
-                    add_gene_level_subfeature(locus, feature, 'D-5-HEPTAMER', f'{locus}IGHD5Hepta', feature_id, parent_id, ref)
+                    add_gene_level_subfeature(locus, feature, 'D-5-HEPTAMER', f'{locus}IGHD5Hepta', feature_id,
+                                              parent_id, ref)
                 elif feature_type == 'EXON_1':
                     add_gene_level_subfeature(locus, feature, 'D-REGION', f'{locus}DRegion', feature_id, parent_id, ref)
 
             elif 'J' in feature['gene']:
                 if feature_type == 'GENE':
-                    add_feature_to_ref(feature['gene'], 'gene', 'J-GENE', feature['ref_seq'], '', 'gene', feature['start'], feature['end'], '+', f"Name={feature['gene']};ID={feature_id}", feature_id, ref)
+                    add_feature_to_ref(feature['gene'], 'gene', 'J-GENE', feature['ref_seq'], '', 'gene',
+                                       feature['start'], feature['end'], '+', f"Name={feature['gene']};ID={feature_id}",
+                                       feature_id, ref)
                     feature_id += 1
-                    add_feature_to_ref(feature['gene'], 'gene', 'J-GENE', feature['ref_seq'], '', 'mRNA', feature['start'], feature['end'], '+', f"Name={feature['gene']};ID={feature_id}", parent_id, ref)
+                    add_feature_to_ref(feature['gene'], 'gene', 'J-GENE', feature['ref_seq'], '', 'mRNA',
+                                       feature['start'], feature['end'], '+', f"Name={feature['gene']};ID={feature_id}",
+                                       parent_id, ref)
                 elif feature_type == 'NONAMER':
                     add_gene_level_subfeature(locus, feature, 'J-NONAMER', f'{locus}JNona', feature_id, parent_id, ref)
                 elif feature_type == 'SPACER':
                     add_gene_level_subfeature(locus, feature, 'J-SPACER', f'{locus}JSpacer', feature_id, parent_id, ref)
                 elif feature_type == 'HEPTAMER':
-                    add_gene_level_subfeature(locus, feature, 'J-HEPTAMER', f'{locus}JHepta', feature_id, parent_id, ref)
+                    add_gene_level_subfeature(locus, feature, 'J-HEPTAMER', f'{locus}JHepta', feature_id, parent_id,
+                                              ref)
                 elif feature_type == 'EXON_1':
                     add_gene_level_subfeature(locus, feature, 'J-REGION', f'{locus}JRegion', feature_id, parent_id, ref)
 
             elif 'C' in feature['gene']:
                 if feature_type == 'GENE':
-                    add_feature_to_ref(feature['gene'], 'gene', 'C-GENE', feature['ref_seq'], '', 'gene', feature['start'], feature['end'], '+', f"Name={feature['gene']};ID={feature_id}", feature_id, ref)
+                    add_feature_to_ref(feature['gene'], 'gene', 'C-GENE', feature['ref_seq'], '', 'gene',
+                                       feature['start'], feature['end'], '+', f"Name={feature['gene']};ID={feature_id}",
+                                       feature_id, ref)
                     feature_id += 1
-                    add_feature_to_ref(feature['gene'], 'gene', 'C-GENE', feature['ref_seq'], '', 'mRNA', feature['start'], feature['end'], '+', f"Name={feature['gene']};ID={feature_id}", parent_id, ref)
+                    add_feature_to_ref(feature['gene'], 'gene', 'C-GENE', feature['ref_seq'], '', 'mRNA',
+                                       feature['start'], feature['end'], '+', f"Name={feature['gene']};ID={feature_id}",
+                                       parent_id, ref)
                 else:
-                    add_gene_level_subfeature(locus, feature, feature_type, f'{locus}CRegion', feature_id, parent_id, ref)
+                    add_gene_level_subfeature(locus, feature, feature_type, f'{locus}CRegion', feature_id, parent_id,
+                                              ref)
             feature_id += 1
 
 
@@ -472,9 +525,11 @@ def add_ighc_gene_level_features(session, ref, reference_features):
         parent_id = feature_id
         for feature_type, feature in features.items():
             if feature_type == 'GENE':
-                add_feature_to_ref(feature['gene'], 'gene', 'C-GENE', feature['ref_seq'], '', 'gene', feature['start'], feature['end'], '+', f"Name={feature['gene']};ID={feature_id}", feature_id, ref)
+                add_feature_to_ref(feature['gene'], 'gene', 'C-GENE', feature['ref_seq'], '', 'gene', feature['start'],
+                                   feature['end'], '+', f"Name={feature['gene']};ID={feature_id}", feature_id, ref)
                 feature_id += 1
-                add_feature_to_ref(feature['gene'], 'gene', 'C-GENE', feature['ref_seq'], '', 'mRNA', feature['start'], feature['end'], '+', f"Name={feature['gene']};ID={feature_id}", parent_id, ref)
+                add_feature_to_ref(feature['gene'], 'gene', 'C-GENE', feature['ref_seq'], '', 'mRNA', feature['start'],
+                                   feature['end'], '+', f"Name={feature['gene']};ID={feature_id}", parent_id, ref)
             else:
                 add_gene_level_subfeature(locus, feature, feature_type, f'{locus}CRegion', feature_id, parent_id, ref)
 
@@ -484,8 +539,5 @@ def add_ighc_gene_level_features(session, ref, reference_features):
 # Helper function for add_gene_level_features
 def add_gene_level_subfeature(locus, feature, imgt_feature_name, name_prefix, feature_id, parent_id, ref):
     name = f"{name_prefix}{feature['gene'][3:]}*{sha256(feature['ref_seq'].encode('utf-8')).hexdigest()[-4:]}"
-    add_feature_to_ref(name, 'gene', imgt_feature_name, feature['ref_seq'], '', 'CDS', feature['start'], feature['end'], '+',
-                        f"Name={feature['gene']}_{imgt_feature_name};ID={feature_id}", parent_id, ref)
-
-
-
+    add_feature_to_ref(name, 'gene', imgt_feature_name, feature['ref_seq'], '', 'CDS', feature['start'], feature['end'],
+                       '+', f"Name={feature['gene']}_{imgt_feature_name};ID={feature_id}", parent_id, ref)

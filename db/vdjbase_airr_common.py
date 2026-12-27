@@ -21,5 +21,3 @@ def read_definition_data(remove_dots=True):
                 defs[row['VDJbase table']][row['simple_name']] = row
 
     return defs
-
-

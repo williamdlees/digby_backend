@@ -1,5 +1,4 @@
 # Create database and associated files for a single genomic dataset
-from datetime import date
 import json
 
 from receptor_utils import simple_bio_seq as simple
@@ -17,7 +16,6 @@ from db.genomic_db_functions import save_genomic_dataset_details, save_genomic_r
 from db.igenotyper import process_genomic_record, add_gene_level_features, add_ighc_gene_level_features
 from db.bed_file import read_bed_files
 from db.source_details import db_source_details
-
 
 Session = sessionmaker()
 
@@ -45,7 +43,7 @@ def create_dataset(species, dataset):
         for val in ('Reference_set_version', 'Reference_sets'):
             if val not in study_data:
                 raise ImportException(f'Error - {val} is missing from the study metadata.')
-            
+
         read_gene_order(session, dataset_dir)
         for file in study_data['Reference_sets']:
             update_genomic_ref(session, os.path.join(dataset_dir, file), dataset)
@@ -86,7 +84,7 @@ def create_dataset(species, dataset):
         print(e)
         return
 
-    session.commit()        # final commit in case something is left hanging
+    session.commit()  # final commit in case something is left hanging
 
 
 def read_yml_file(dataset_dir):
@@ -116,10 +114,13 @@ def create_database(dataset_dir):
 
 
 def process_reference_assembly(session, ref, species):
-    needed_reference_assembly_items = {'locations', 'sequence_file', 'chromosome', 'start', 'end', 'name', 'reference', 'sense'}
+    needed_reference_assembly_items = {
+        'locations', 'sequence_file', 'chromosome', 'start', 'end', 'name', 'reference', 'sense'
+    }
 
     if needed_reference_assembly_items - set(list(ref.keys())):
-        raise ImportException(f'Error - study attributes missing: {",".join(list(needed_reference_assembly_items - set(ref.keys())))}')
+        raise ImportException(
+            f'Error - study attributes missing: {",".join(list(needed_reference_assembly_items - set(ref.keys())))}')
 
     if not os.path.isfile(ref['sequence_file']):
         raise ImportException(f"Error: reference sequence file {ref['sequence_file']} not found.")
@@ -134,24 +135,53 @@ def process_reference_assembly(session, ref, species):
 
     simple.write_fasta(os.path.join('samples', species + '_' + ref['sequence_file']), ref_seqs)
 
-    save_genomic_ref_seq(session, ref['name'], ref_seqs[ref_seq_name], ref['reference'], ref['chromosome'], ref['start'], ref['end'], ref['sense'])
+    save_genomic_ref_seq(session, ref['name'], ref_seqs[ref_seq_name], ref['reference'], ref['chromosome'],
+                         ref['start'], ref['end'], ref['sense'])
     reference_features = read_bed_files(ref['locations'], ref['sense'], len(ref_seqs[ref_seq_name]))
     return reference_features
 
 
 required_fields = {
-    'study': {'study_id', 'accession_reference', 'study_title', 'study_description', 'study_type', 'inclusion_exclusion_criteria', 'grants', 'study_contact', 'collected_by', 'lab_name', 'lab_address', 'submitted_by', 'pub_ids', 'keywords_study'},
-    'patient': {'subject_id', 'synthetic', 'species', 'sex', 'age_min', 'age_max', 'age_unit', 'age_event', 'ancestry_population', 'ethnicity', 'race', 'strain_name', 'linked_subjects', 'link_type', 'study_group_description', 'disease_diagnosis', 'disease_length', 'disease_stage', 'prior_therapies', 'immunogen', 'intervention', 'medical_history'},
-    'sample': {'sample_id', 'sample_type', 'anatomic_site', 'disease_state_sample', 'collection_time_point_relative', 'collection_time_point_relative_unit', 'collection_time_point_reference', 'biomaterial_provider', 'reference_assembly'},
-    'tissuepro': {'tissue_processing', 'tissue', 'cell_subset', 'cell_phenotype', 'cell_species', 'single_cell', 'cell_number', 'cells_per_reaction', 'cell_storage', 'cell_quality', 'cell_isolation', 'cell_processing_protocol'},
-    'seqprotocol': {'template_class', 'template_quality', 'template_amount', 'template_amount_unit', 'library_generation_method', 'library_generation_protocol', 'library_generation_kit_version', 'complete_sequences', 'physical_linkage', 'pcr_target_locus', 'forward_pcr_primer_target_location', 'reverse_pcr_primer_target_location', 'sequencing_run_id', 'total_reads_passing_qc_filter', 'sequencing_platform', 'sequencing_facility', 'sequencing_run_date', 'sequencing_kit', 'read_length', 'paired_read_length'},
-    'datapro': {'sequencing_data_id', 'primary_annotation', 'file_type', 'filename', 'read_direction', 'paired_filename', 'paired_read_direction', 'software_versions', 'paired_reads_assembly', 'quality_thresholds', 'primer_match_cutoffs', 'collapsing_method', 'data_processing_protocols', 'germline_database', 'data_processing_files', 'analysis_provenance_id'},
+    'study': {
+        'study_id', 'accession_reference', 'study_title', 'study_description', 'study_type',
+        'inclusion_exclusion_criteria', 'grants', 'study_contact', 'collected_by', 'lab_name', 'lab_address',
+        'submitted_by', 'pub_ids', 'keywords_study'
+    },
+    'patient': {
+        'subject_id', 'synthetic', 'species', 'sex', 'age_min', 'age_max', 'age_unit', 'age_event',
+        'ancestry_population', 'ethnicity', 'race', 'strain_name', 'linked_subjects', 'link_type',
+        'study_group_description', 'disease_diagnosis', 'disease_length', 'disease_stage', 'prior_therapies',
+        'immunogen', 'intervention', 'medical_history'
+    },
+    'sample': {
+        'sample_id', 'sample_type', 'anatomic_site', 'disease_state_sample', 'collection_time_point_relative',
+        'collection_time_point_relative_unit', 'collection_time_point_reference', 'biomaterial_provider',
+        'reference_assembly'
+    },
+    'tissuepro': {
+        'tissue_processing', 'tissue', 'cell_subset', 'cell_phenotype', 'cell_species', 'single_cell', 'cell_number',
+        'cells_per_reaction', 'cell_storage', 'cell_quality', 'cell_isolation', 'cell_processing_protocol'
+    },
+    'seqprotocol': {
+        'template_class', 'template_quality', 'template_amount', 'template_amount_unit', 'library_generation_method',
+        'library_generation_protocol', 'library_generation_kit_version', 'complete_sequences', 'physical_linkage',
+        'pcr_target_locus', 'forward_pcr_primer_target_location', 'reverse_pcr_primer_target_location',
+        'sequencing_run_id', 'total_reads_passing_qc_filter', 'sequencing_platform', 'sequencing_facility',
+        'sequencing_run_date', 'sequencing_kit', 'read_length', 'paired_read_length'
+    },
+    'datapro': {
+        'sequencing_data_id', 'primary_annotation', 'file_type', 'filename', 'read_direction', 'paired_filename',
+        'paired_read_direction', 'software_versions', 'paired_reads_assembly', 'quality_thresholds',
+        'primer_match_cutoffs', 'collapsing_method', 'data_processing_protocols', 'germline_database',
+        'data_processing_files', 'analysis_provenance_id'
+    },
 }
 
 
 def check_required_fields(fields, row):
     if required_fields[fields] - set(list(row.keys())):
-        raise ImportException(f'Error - metadata attributes missing: {",".join(list(required_fields[fields] - set(list(row.keys()))))}')
+        raise ImportException(
+            f'Error - metadata attributes missing: {",".join(list(required_fields[fields] - set(list(row.keys()))))}')
 
 
 def process_study(dataset_dir, reference_features, session, study, study_name, reference_set_version):
@@ -203,10 +233,12 @@ def process_study(dataset_dir, reference_features, session, study, study_name, r
         tissuepro_object = find_or_create_tissuepro(session, tissuepros, row)
         seqprotocol_object = find_or_create_seqprotocol(session, seqprotocols, row)
         datapro_object = find_or_create_datapro(session, datapros, row)
-        sample_obj = create_sample(session, study_obj, subject_object, sample_name, tissuepro_object, seqprotocol_object, datapro_object, row, annotation_method, annotation_reference)
+        sample_obj = create_sample(session, study_obj, subject_object, sample_name, tissuepro_object,
+                                   seqprotocol_object, datapro_object, row, annotation_method, annotation_reference)
 
-        process_genomic_record(session, dataset_dir, sample_obj, study['annotation_file'], reference_features, study['bam_dir'])
-        
+        process_genomic_record(session, dataset_dir, sample_obj, study['annotation_file'], reference_features,
+                               study['bam_dir'])
+
     session.commit()
     calculate_appearances(session)
     calculate_max_cov_sample(session)
@@ -237,7 +269,7 @@ def create_subject(session, study_obj, subject_name, row):
         row['sex'] = 'not collected'
     else:
         raise ImportException(f"study {study_obj.study_name} sample {row['subject_id']}: invalid sex: {row['sex']}")
-        
+
     try:
         age_min = age_max = None
         if row['age_min']:
@@ -246,7 +278,7 @@ def create_subject(session, study_obj, subject_name, row):
             age_max = float(row['age_max'])
     except ValueError:
         raise ImportException('Error - age_min and age_max must be numeric.')
-        
+
     try:
         age_unit_id = age_unit_label = None
         if row['age_unit']:
@@ -267,7 +299,7 @@ def create_subject(session, study_obj, subject_name, row):
 
         if len(linked_subjects) != len(link_type):
             raise ImportException('Error - linked_subjects and link_type must have the same number of entries.')
-            
+
         linked_subjects = [x.strip() for x in linked_subjects]
         link_type = [x.strip() for x in link_type]
 
@@ -286,7 +318,8 @@ def create_subject(session, study_obj, subject_name, row):
     except json.JSONDecodeError:
         raise ImportException('Error - disease_diagnosis is not a valid ontology object.')
 
-    if (disease_diagnosis_label and not disease_diagnosis_id) or (disease_diagnosis_label and disease_diagnosis_id and ':' not in disease_diagnosis_id):
+    if (disease_diagnosis_label and not disease_diagnosis_id) or (disease_diagnosis_label and disease_diagnosis_id
+                                                                  and ':' not in disease_diagnosis_id):
         print(f'Error - invalid disease_diagnosis ID. for species {disease_diagnosis_label} id {disease_diagnosis_id}')
 
     subject_obj = Patient(
@@ -350,27 +383,27 @@ def create_study(session, study_name, required_fields, row):
         raise ImportException(f'Error - keywords_study is not a valid JSON list: {e}')
 
     study_obj = Study(
-                study_id=row['study_id'],
-                study_title=row['study_title'],
-                study_type_id=study_type_id,
-                study_type_label=study_type_label,
-                study_description=row['study_description'],
-                inclusion_exclusion_criteria=row['inclusion_exclusion_criteria'],
-                grants=row['grants'],
-                study_contact=row['study_contact'],
-                collected_by=row['collected_by'],
-                lab_name=row['lab_name'],
-                lab_address=row['lab_address'],
-                submitted_by=row['submitted_by'],
-                pub_ids=row['pub_ids'],
-                keywords_study=keywords_study,
-                adc_publish_date='',
-                adc_update_date='',
-                num_subjects=0,
-                num_samples=0,
-                accession_reference=row['accession_reference'],
-                study_name=study_name,
-            )
+        study_id=row['study_id'],
+        study_title=row['study_title'],
+        study_type_id=study_type_id,
+        study_type_label=study_type_label,
+        study_description=row['study_description'],
+        inclusion_exclusion_criteria=row['inclusion_exclusion_criteria'],
+        grants=row['grants'],
+        study_contact=row['study_contact'],
+        collected_by=row['collected_by'],
+        lab_name=row['lab_name'],
+        lab_address=row['lab_address'],
+        submitted_by=row['submitted_by'],
+        pub_ids=row['pub_ids'],
+        keywords_study=keywords_study,
+        adc_publish_date='',
+        adc_update_date='',
+        num_subjects=0,
+        num_samples=0,
+        accession_reference=row['accession_reference'],
+        study_name=study_name,
+    )
     session.add(study_obj)
     session.commit()
     return study_obj
@@ -389,8 +422,11 @@ def find_or_create_tissuepro(session, tissuepros, row):
     except json.JSONDecodeError as e:
         raise ImportException(f'Error - tissue is not a valid ontology object: {e}')
 
-    if (tissuepro_dict['tissue_label'] and not tissuepro_dict['tissue_id']) or (tissuepro_dict['tissue_label'] and tissuepro_dict['tissue_id'] and ':' not in tissuepro_dict['tissue_id']):
-        print(f"Error - invalid tissue ID. for tissue {tissuepro_dict['tissue_label']} id {tissuepro_dict['tissue_id']}")
+    if (tissuepro_dict['tissue_label']
+            and not tissuepro_dict['tissue_id']) or (tissuepro_dict['tissue_label'] and tissuepro_dict['tissue_id']
+                                                     and ':' not in tissuepro_dict['tissue_id']):
+        print(
+            f"Error - invalid tissue ID. for tissue {tissuepro_dict['tissue_label']} id {tissuepro_dict['tissue_id']}")
 
     try:
         tissuepro_dict['cell_species_id'] = tissuepro_dict['cell_species_label'] = None
@@ -402,8 +438,13 @@ def find_or_create_tissuepro(session, tissuepros, row):
     except json.JSONDecodeError as e:
         raise ImportException(f'Error - cell_species is not a valid ontology object: {e}')
 
-    if (tissuepro_dict['cell_species_label'] and not tissuepro_dict['cell_species_id']) or (tissuepro_dict['cell_species_label'] and tissuepro_dict['cell_species_id'] and ':' not in tissuepro_dict['cell_species_id']):
-        print(f"Error - invalid cell_species ID. for {tissuepro_dict['cell_species_label']} id {tissuepro_dict['cell_species_id']}")
+    if (tissuepro_dict['cell_species_label']
+            and not tissuepro_dict['cell_species_id']) or (tissuepro_dict['cell_species_label']
+                                                           and tissuepro_dict['cell_species_id']
+                                                           and ':' not in tissuepro_dict['cell_species_id']):
+        print(
+            f"Error - invalid cell_species ID. for {tissuepro_dict['cell_species_label']} id {tissuepro_dict['cell_species_id']}"
+        )
 
     try:
         tissuepro_dict['cell_subset_id'] = tissuepro_dict['cell_subset_label'] = None
@@ -415,14 +456,18 @@ def find_or_create_tissuepro(session, tissuepros, row):
     except json.JSONDecodeError as e:
         raise ImportException(f'Error - cell_subset is not a valid ontology object: {e}')
 
-    if (tissuepro_dict['cell_subset_label'] and not tissuepro_dict['cell_subset_id']) or (tissuepro_dict['cell_subset_label'] and tissuepro_dict['cell_subset_id'] and ':' not in tissuepro_dict['cell_subset_id']):
-        print(f"Error - invalid cell_subset ID. for {tissuepro_dict['cell_subset_label']} id {tissuepro_dict['cell_subset_id']}")
-
+    if (tissuepro_dict['cell_subset_label']
+            and not tissuepro_dict['cell_subset_id']) or (tissuepro_dict['cell_subset_label']
+                                                          and tissuepro_dict['cell_subset_id']
+                                                          and ':' not in tissuepro_dict['cell_subset_id']):
+        print(
+            f"Error - invalid cell_subset ID. for {tissuepro_dict['cell_subset_label']} id {tissuepro_dict['cell_subset_id']}"
+        )
 
     for obj, td in tissuepros:
         if td == tissuepro_dict:
             return obj
-        
+
     tp_label = f"TP{len(tissuepros) + 1}"
 
     tissuepro_obj = TissuePro(
@@ -462,14 +507,16 @@ def find_or_create_seqprotocol(session, seqprotocols, row):
     except json.JSONDecodeError as e:
         raise ImportException(f'Error - template_amount_unit is not a valid ontology object: {e}')
 
-    if (seqprotocol_dict['template_amount_unit_label'] and not seqprotocol_dict['template_amount_unit_id']) or (seqprotocol_dict['template_amount_unit_label'] and seqprotocol_dict['template_amount_unit_id'] and ':' not in seqprotocol_dict['template_amount_unit_id']):
-        print(f"Error - invalid template_amount ID. for {seqprotocol_dict['template_amount_unit_label']} id {seqprotocol_dict['template_amount_unit_id']}")
+    if (seqprotocol_dict['template_amount_unit_label'] and not seqprotocol_dict['template_amount_unit_id']) or (
+            seqprotocol_dict['template_amount_unit_label'] and seqprotocol_dict['template_amount_unit_id']
+            and ':' not in seqprotocol_dict['template_amount_unit_id']):
+        print(
+            f"Error - invalid template_amount ID. for {seqprotocol_dict['template_amount_unit_label']} id {seqprotocol_dict['template_amount_unit_id']}"
+        )
 
     for obj, sd in seqprotocols:
         if sd == seqprotocol_dict:
             return obj
-
-    sp_label = f"SP{len(seqprotocols) + 1}"
 
     seqprotocol_obj = SeqProtocol(
         template_class=seqprotocol_dict['template_class'],
@@ -529,7 +576,8 @@ def find_or_create_datapro(session, datapros, row):
     return datapro_obj
 
 
-def create_sample(session, study, patient, sample_name, tissuepro, seqprotocol, datapro, row, annotation_method, annotation_reference):
+def create_sample(session, study, patient, sample_name, tissuepro, seqprotocol, datapro, row, annotation_method,
+                  annotation_reference):
     check_required_fields('sample', row)
 
     try:
@@ -542,8 +590,12 @@ def create_sample(session, study, patient, sample_name, tissuepro, seqprotocol, 
     except json.JSONDecodeError as e:
         raise ImportException(f'Error - template_amount_unit is not a valid ontology object: {e}')
 
-    if (row['collection_time_point_relative_unit_label'] and not row['collection_time_point_relative_unit_id']) or (row['collection_time_point_relative_unit_label'] and row['collection_time_point_relative_unit_id'] and ':' not in row['collection_time_point_relative_unit_id']):
-        print(f"Error - invalid collection_time_point_relative_unit ID. for  {row['collection_time_point_relative_unit_label']} id {row['collection_time_point_relative_unit_id']}")
+    if (row['collection_time_point_relative_unit_label'] and not row['collection_time_point_relative_unit_id']) or (
+            row['collection_time_point_relative_unit_label'] and row['collection_time_point_relative_unit_id']
+            and ':' not in row['collection_time_point_relative_unit_id']):
+        print(
+            f"Error - invalid collection_time_point_relative_unit ID. for  {row['collection_time_point_relative_unit_label']} id {row['collection_time_point_relative_unit_id']}"
+        )
 
     ref_id = None
     if row['reference_assembly'] and 'none' not in row['reference_assembly'].lower():

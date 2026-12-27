@@ -8,16 +8,12 @@ from datetime import date
 from enum import Enum
 from typing import List, Optional
 
-from pydantic import NaiveDatetime, BaseModel, Field, RootModel, ConfigDict
+from pydantic import NaiveDatetime, BaseModel, Field, RootModel
 
 
 class Ontology(BaseModel):
-    id: Optional[str] = Field(
-        None, description='CURIE of the concept, encoding the ontology and the local ID'
-    )
-    label: Optional[str] = Field(
-        None, description='Label of the concept in the respective ontology'
-    )
+    id: Optional[str] = Field(None, description='CURIE of the concept, encoding the ontology and the local ID')
+    label: Optional[str] = Field(None, description='Label of the concept in the respective ontology')
 
 
 class Locus(str, Enum):
@@ -33,9 +29,7 @@ class Locus(str, Enum):
 
 class Dataset(BaseModel):
     dataset: Optional[str] = Field(None, description='Name of the dataset in VDJbase')
-    revision_date: Optional[NaiveDatetime] = Field(
-        None, description='Date of the current revision of the dataset'
-    )
+    revision_date: Optional[NaiveDatetime] = Field(None, description='Date of the current revision of the dataset')
     locus: Optional[Locus] = Field(None, description='Gene locus it represents')
 
 
@@ -45,9 +39,7 @@ class DatasetsResponse(BaseModel):
 
 class SubjectDataset(BaseModel):
     id: Optional[str] = Field(None, description='The sample ID within VDJbase')
-    study_name: Optional[str] = Field(
-        None, description='The study name (MiAIRR study.study_id)'
-    )
+    study_name: Optional[str] = Field(None, description='The study name (MiAIRR study.study_id)')
     subject_identifier: Optional[str] = Field(
         None,
         description='The subject ID as defined by the submitter of the study, unique within the study (MiAIRR subhect.subject_id)',
@@ -56,9 +48,7 @@ class SubjectDataset(BaseModel):
         None,
         description='Sample ID assigned by submitter, unique within study. (MiAIRR sample.sample_id)',
     )
-    dataset: Optional[str] = Field(
-        None, description='The VDJbase dataset', examples=['IGH']
-    )
+    dataset: Optional[str] = Field(None, description='The VDJbase dataset', examples=['IGH'])
 
 
 class SubjectDatasetResponse(BaseModel):
@@ -91,12 +81,8 @@ class InferenceProcess(RootModel[Optional[InferenceProcessEnum]]):
 
 
 class DeletedGene(BaseModel):
-    label: str = Field(
-        ..., description='The accepted name for this gene, taken from the GermlineSet'
-    )
-    germline_set_ref: Optional[str] = Field(
-        ..., description='GermlineSet from which it was taken (issuer/name/version)'
-    )
+    label: str = Field(..., description='The accepted name for this gene, taken from the GermlineSet')
+    germline_set_ref: Optional[str] = Field(..., description='GermlineSet from which it was taken (issuer/name/version)')
     phasing: Optional[int] = Field(
         None,
         description='Chromosomal phasing indicator. Alleles with the same value are inferred to be located on the  same chromosome.\n',
@@ -104,9 +90,7 @@ class DeletedGene(BaseModel):
 
 
 class DocumentedAllele(BaseModel):
-    label: Optional[str] = Field(
-        ..., description='The accepted name for this allele, taken from the GermlineSet'
-    )
+    label: Optional[str] = Field(..., description='The accepted name for this allele, taken from the GermlineSet')
     germline_set_ref: Optional[str] = Field(
         ...,
         description='GermlineSet from which it was taken, referenced in standardized form (Repo:Label:Version)',
@@ -119,9 +103,7 @@ class DocumentedAllele(BaseModel):
 
 
 class UndocumentedAllele(BaseModel):
-    allele_name: Optional[str] = Field(
-        ..., description='Allele name as allocated by the inference pipeline'
-    )
+    allele_name: Optional[str] = Field(..., description='Allele name as allocated by the inference pipeline')
     sequence: str = Field(
         ...,
         description='nt sequence of the allele, as provided by the inference pipeline',
@@ -222,9 +204,7 @@ class SexEnum(str, Enum):
 
 
 class Sex(RootModel[Optional[SexEnum]]):
-    root: Optional[SexEnum] = Field(
-        None, description='Biological sex of subject', examples=['female'], title='Sex'
-    )
+    root: Optional[SexEnum] = Field(None, description='Biological sex of subject', examples=['female'], title='Sex')
 
 
 class TemplateClass(str, Enum):
@@ -277,7 +257,10 @@ class Sample(BaseModel):
     tissue: Optional[Ontology] = Field(
         ...,
         description='The actual tissue sampled, e.g. lymph node, liver, peripheral blood',
-        examples=[{'id': 'UBERON:0002371', 'label': 'bone marrow'}],
+        examples=[{
+            'id': 'UBERON:0002371',
+            'label': 'bone marrow'
+        }],
         title='Tissue',
     )
     anatomic_site: Optional[str] = Field(
@@ -301,7 +284,10 @@ class Sample(BaseModel):
     collection_time_point_relative_unit: Optional[Ontology] = Field(
         ...,
         description='Unit of Sample collection time',
-        examples=[{'id': 'UO:0000033', 'label': 'day'}],
+        examples=[{
+            'id': 'UO:0000033',
+            'label': 'day'
+        }],
         title='Sample collection time unit',
     )
     collection_time_point_reference: Optional[str] = Field(
@@ -478,7 +464,10 @@ class MHCAllele(BaseModel):
     gene: Optional[Ontology] = Field(
         None,
         description='The MHC gene to which the described allele belongs',
-        examples=[{'id': 'MRO:0000046', 'label': 'HLA-A'}],
+        examples=[{
+            'id': 'MRO:0000046',
+            'label': 'HLA-A'
+        }],
         title='MHC gene',
     )
     reference_set_ref: Optional[str] = Field(
@@ -501,16 +490,12 @@ class Genotype(BaseModel):
         description='A unique identifier within the file for this Receptor Genotype, typically generated by the  repository hosting the schema, for example from the underlying ID of the database record.\n',
     )
     locus: Locus1 = Field(..., description='Gene locus', examples=['IGH'])
-    documented_alleles: Optional[List[DocumentedAllele]] = Field(
-        None, description='List of alleles documented in reference set(s)'
-    )
+    documented_alleles: Optional[List[DocumentedAllele]] = Field(None, description='List of alleles documented in reference set(s)')
     undocumented_alleles: Optional[List[UndocumentedAllele]] = Field(
         None,
         description='List of alleles inferred to be present and not documented in an identified GermlineSet',
     )
-    deleted_genes: Optional[List[DeletedGene]] = Field(
-        None, description='Array of genes identified as being deleted in this genotype'
-    )
+    deleted_genes: Optional[List[DeletedGene]] = Field(None, description='Array of genes identified as being deleted in this genotype')
     inference_process: Optional[InferenceProcess] = Field(
         None,
         description='Information on how the genotype was acquired. Controlled vocabulary.',
@@ -535,7 +520,10 @@ class Study(BaseModel):
     study_type: Optional[Ontology] = Field(
         ...,
         description='Type of study design',
-        examples=[{'id': 'NCIT:C15197', 'label': 'Case-Control Study'}],
+        examples=[{
+            'id': 'NCIT:C15197',
+            'label': 'Case-Control Study'
+        }],
         title='Study type',
     )
     study_description: Optional[str] = Field(
@@ -547,9 +535,7 @@ class Study(BaseModel):
     inclusion_exclusion_criteria: Optional[str] = Field(
         ...,
         description='List of criteria for inclusion/exclusion for the study',
-        examples=[
-            'Include: Clinical P. falciparum infection; Exclude: Seropositive for HIV'
-        ],
+        examples=['Include: Clinical P. falciparum infection; Exclude: Seropositive for HIV'],
         title='Study inclusion/exclusion criteria',
     )
     grants: Optional[str] = Field(
@@ -561,17 +547,13 @@ class Study(BaseModel):
     study_contact: Optional[str] = Field(
         None,
         description='Full contact information of the contact persons for this study This should include an e-mail address and a persistent identifier such as an ORCID ID.\n',
-        examples=[
-            'Dr. P. Stibbons, p.stibbons@unseenu.edu, https://orcid.org/0000-0002-1825-0097'
-        ],
+        examples=['Dr. P. Stibbons, p.stibbons@unseenu.edu, https://orcid.org/0000-0002-1825-0097'],
         title='Contact information (study)',
     )
     collected_by: Optional[str] = Field(
         ...,
         description='Full contact information of the data collector, i.e. the person who is legally responsible for data collection and release. This should include an e-mail address and a persistent identifier such as an ORCID ID.\n',
-        examples=[
-            'Dr. P. Stibbons, p.stibbons@unseenu.edu, https://orcid.org/0000-0002-1825-0097'
-        ],
+        examples=['Dr. P. Stibbons, p.stibbons@unseenu.edu, https://orcid.org/0000-0002-1825-0097'],
         title='Contact information (data collection)',
     )
     lab_name: Optional[str] = Field(
@@ -589,9 +571,7 @@ class Study(BaseModel):
     submitted_by: Optional[str] = Field(
         ...,
         description='Full contact information of the data depositor, i.e., the person submitting the data to a repository. This should include an e-mail address and a persistent identifier such as an ORCID ID. This is supposed to be a short-lived and technical role until the submission is relased.\n',
-        examples=[
-            'Adrian Turnipseed, a.turnipseed@unseenu.edu, https://orcid.org/0000-0002-1825-0097'
-        ],
+        examples=['Adrian Turnipseed, a.turnipseed@unseenu.edu, https://orcid.org/0000-0002-1825-0097'],
         title='Contact information (data deposition)',
     )
     pub_ids: Optional[str] = Field(
@@ -603,14 +583,12 @@ class Study(BaseModel):
     keywords_study: Optional[List[KeywordsStudyEnum]] = Field(
         ...,
         description='Keywords describing properties of one or more data sets in a study. "contains_schema" keywords indicate that the study contains data objects from the AIRR Schema of that type (Rearrangement, Clone, Cell, Receptor) while the other keywords indicate that the study design considers the type of data indicated (e.g. it is possible to have a study that "contains_paired_chain" but does not "contains_schema_cell").\n',
-        examples=[
-            [
-                'contains_ig',
-                'contains_schema_rearrangement',
-                'contains_schema_clone',
-                'contains_schema_cell',
-            ]
-        ],
+        examples=[[
+            'contains_ig',
+            'contains_schema_rearrangement',
+            'contains_schema_clone',
+            'contains_schema_cell',
+        ]],
         title='Keywords for study',
     )
     adc_publish_date: Optional[NaiveDatetime] = Field(
@@ -637,7 +615,10 @@ class CellProcessing(BaseModel):
     cell_subset: Optional[Ontology] = Field(
         ...,
         description='Commonly-used designation of isolated cell population',
-        examples=[{'id': 'CL:0000972', 'label': 'class switched memory B cell'}],
+        examples=[{
+            'id': 'CL:0000972',
+            'label': 'class switched memory B cell'
+        }],
         title='Cell subset',
     )
     cell_phenotype: Optional[str] = Field(
@@ -649,7 +630,10 @@ class CellProcessing(BaseModel):
     cell_species: Optional[Ontology] = Field(
         None,
         description='Binomial designation of the species from which the analyzed cells originate. Typically, this value should be identical to `species`, in which case it SHOULD NOT be set explicitly. However, there are valid experimental setups in which the two might differ, e.g., chimeric animal models. If set, this key will overwrite the `species` information for all lower layers of the schema.\n',
-        examples=[{'id': 'NCBITAXON:9606', 'label': 'Homo sapiens'}],
+        examples=[{
+            'id': 'NCBITAXON:9606',
+            'label': 'Homo sapiens'
+        }],
         title='Cell species',
     )
     single_cell: Optional[bool] = Field(
@@ -684,9 +668,7 @@ class CellProcessing(BaseModel):
     cell_isolation: Optional[str] = Field(
         ...,
         description='Description of the procedure used for marker-based isolation or enrich cells',
-        examples=[
-            'Cells were stained with fluorochrome labeled antibodies and then sorted on a FlowMerlin (CE) cytometer.\n'
-        ],
+        examples=['Cells were stained with fluorochrome labeled antibodies and then sorted on a FlowMerlin (CE) cytometer.\n'],
         title='Cell isolation / enrichment procedure',
     )
     cell_processing_protocol: Optional[str] = Field(
@@ -707,7 +689,10 @@ class Diagnosis(BaseModel):
     disease_diagnosis: Optional[Ontology] = Field(
         ...,
         description='Diagnosis of subject',
-        examples=[{'id': 'DOID:9538', 'label': 'multiple myeloma'}],
+        examples=[{
+            'id': 'DOID:9538',
+            'label': 'multiple myeloma'
+        }],
         title='Diagnosis',
     )
     disease_length: Optional[str] = Field(
@@ -770,7 +755,10 @@ class NucleicAcidProcessing(BaseModel):
     template_amount_unit: Optional[Ontology] = Field(
         ...,
         description='Unit of template amount',
-        examples=[{'id': 'UO:0000024', 'label': 'nanogram'}],
+        examples=[{
+            'id': 'UO:0000024',
+            'label': 'nanogram'
+        }],
         title='Template amount time unit',
     )
     library_generation_method: LibraryGenerationMethod = Field(
@@ -846,9 +834,7 @@ class SequencingRun(BaseModel):
         examples=['FullSeq 600, Alumina, #M123456C0, 789G1HK'],
         title='Sequencing kit',
     )
-    sequencing_files: Optional[SequencingData] = Field(
-        None, description='Set of sequencing files produced by the sequencing run'
-    )
+    sequencing_files: Optional[SequencingData] = Field(None, description='Set of sequencing files produced by the sequencing run')
 
 
 class MHCGenotype(BaseModel):
@@ -878,9 +864,7 @@ class GenotypeSet(BaseModel):
         ...,
         description='A unique identifier for this Receptor Genotype Set, typically generated by the repository  hosting the schema, for example from the underlying ID of the database record.\n',
     )
-    genotype_class_list: Optional[List[Genotype]] = Field(
-        None, description='List of Genotypes included in this Receptor Genotype Set.'
-    )
+    genotype_class_list: Optional[List[Genotype]] = Field(None, description='List of Genotypes included in this Receptor Genotype Set.')
 
 
 class GenotypeClassListItem(BaseModel):
@@ -904,12 +888,8 @@ class SampleProcessing(Sample, CellProcessing, NucleicAcidProcessing, Sequencing
 
 
 class MHCGenotypeSet(BaseModel):
-    mhc_genotype_set_id: Optional[str] = Field(
-        ..., description='A unique identifier for this MHCGenotypeSet'
-    )
-    mhc_genotype_list: Optional[List[MHCGenotype]] = Field(
-        ..., description='List of MHCGenotypes included in this set'
-    )
+    mhc_genotype_set_id: Optional[str] = Field(..., description='A unique identifier for this MHCGenotypeSet')
+    mhc_genotype_list: Optional[List[MHCGenotype]] = Field(..., description='List of MHCGenotypes included in this set')
 
 
 class SubjectGenotypeResponse(BaseModel):
@@ -917,12 +897,8 @@ class SubjectGenotypeResponse(BaseModel):
 
 
 class SubjectGenotype(BaseModel):
-    receptor_genotype_set: Optional[GenotypeSet] = Field(
-        None, description='Immune receptor genotype set for this subject.'
-    )
-    mhc_genotype_set: Optional[MHCGenotypeSet] = Field(
-        None, description='MHC genotype set for this subject.'
-    )
+    receptor_genotype_set: Optional[GenotypeSet] = Field(None, description='Immune receptor genotype set for this subject.')
+    mhc_genotype_set: Optional[MHCGenotypeSet] = Field(None, description='MHC genotype set for this subject.')
 
 
 class Subject(BaseModel):
@@ -940,15 +916,14 @@ class Subject(BaseModel):
     species: Ontology = Field(
         ...,
         description="Binomial designation of subject's species",
-        examples=[{'id': 'NCBITAXON:9606', 'label': 'Homo sapiens'}],
+        examples=[{
+            'id': 'NCBITAXON:9606',
+            'label': 'Homo sapiens'
+        }],
         title='Organism',
     )
-    organism: Optional[Ontology] = Field(
-        None, description="Binomial designation of subject's species"
-    )
-    sex: Optional[Sex] = Field(
-        ..., description='Biological sex of subject', examples=['female'], title='Sex'
-    )
+    organism: Optional[Ontology] = Field(None, description="Binomial designation of subject's species")
+    sex: Optional[Sex] = Field(..., description='Biological sex of subject', examples=['female'], title='Sex')
     age_min: Optional[float] = Field(
         ...,
         description='Specific age or lower boundary of age range.',
@@ -964,7 +939,10 @@ class Subject(BaseModel):
     age_unit: Optional[Ontology] = Field(
         ...,
         description='Unit of age range',
-        examples=[{'id': 'UO:0000036', 'label': 'year'}],
+        examples=[{
+            'id': 'UO:0000036',
+            'label': 'year'
+        }],
         title='Age unit',
     )
     age_event: Optional[str] = Field(
@@ -989,9 +967,7 @@ class Subject(BaseModel):
     race: Optional[str] = Field(
         ...,
         description='Racial group of subject (as defined by NIH)',
-        examples=[
-            'White, American Indian or Alaska Native, Black, Asian, Native Hawaiian or Other Pacific Islander, Other'
-        ],
+        examples=['White, American Indian or Alaska Native, Black, Asian, Native Hawaiian or Other Pacific Islander, Other'],
         title='Race',
     )
     strain_name: Optional[str] = Field(
@@ -1012,9 +988,7 @@ class Subject(BaseModel):
         examples=['father, daughter, household'],
         title='Relation type',
     )
-    diagnosis: Optional[List[Diagnosis]] = Field(
-        None, description='Diagnosis information for subject'
-    )
+    diagnosis: Optional[List[Diagnosis]] = Field(None, description='Diagnosis information for subject')
     genotype: Optional[SubjectGenotype] = Field(None, title='SubjectGenotype')
 
 
@@ -1036,24 +1010,13 @@ class Repertoire(BaseModel):
     )
     study: Study = Field(..., description='Study object')
     subject: Subject = Field(..., description='Subject object')
-    sample: List[SampleProcessing] = Field(
-        ..., description='List of Sample Processing objects'
-    )
-    data_processing: List[DataProcessing] = Field(
-        ..., description='List of Data Processing objects'
-    )
+    sample: List[SampleProcessing] = Field(..., description='List of Sample Processing objects')
+    data_processing: List[DataProcessing] = Field(..., description='List of Data Processing objects')
 
 
 class AllSamplesMetadataResponse(BaseModel):
-    repertoire_class_list: Optional[List[Repertoire]] = Field(
-        None,
-        description='List of Repertoire metadata for samples included in this dataset.',
-        alias='Repertoire'
-    )
+    repertoire_class_list: Optional[List[Repertoire]] = Field(None, description='List of Repertoire metadata for samples included in this dataset.', alias='Repertoire')
 
 
 class SampleMetadataResponse(BaseModel):
-    repertoire_class: Optional[Repertoire] = Field(
-        None, 
-        alias='Repertoire'
-    )
+    repertoire_class: Optional[Repertoire] = Field(None, alias='Repertoire')

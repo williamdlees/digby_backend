@@ -2,7 +2,6 @@
 
 from werkzeug.exceptions import BadRequest
 
-
 from api.reports.rep_genotype import fake_gene, process_genomic_genotype, process_repseq_genotype
 from api.reports.report_utils import collate_samples, chunk_list, collate_gen_samples
 from api.reports.reports import run_rscript, send_report
@@ -15,10 +14,8 @@ import os
 from api.vdjbase.vdjbase import apply_rep_filter_params, get_multiple_order_file
 import pandas as pd
 
-
 HEATMAP_GENOTYPE_SCRIPT = "genotype_heatmap.R"
 SAMPLE_CHUNKS = 400
-
 
 
 def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_samples, params):
@@ -37,7 +34,9 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
 
         sample_list = []
         for sample_chunk in chunk_list(rep_samples_by_dataset[dataset], SAMPLE_CHUNKS):
-            sample_list.extend(session.query(Sample.sample_name, Sample.genotype, Sample.patient_id).filter(Sample.sample_name.in_(sample_chunk)).all())
+            sample_list.extend(
+                session.query(Sample.sample_name, Sample.genotype,
+                              Sample.patient_id).filter(Sample.sample_name.in_(sample_chunk)).all())
 
         sample_list, wanted_genes = apply_rep_filter_params(params, sample_list, session)
 
@@ -50,7 +49,8 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
 
     for dataset in gen_samples_by_dataset.keys():
         session = genomic_dbs[species][dataset].get_session()
-        samples = session.query(GenomicSample).filter(GenomicSample.sample_name.in_(gen_samples_by_dataset[dataset])).all()
+        samples = session.query(GenomicSample).filter(GenomicSample.sample_name.in_(
+            gen_samples_by_dataset[dataset])).all()
 
         if not samples:
             continue
@@ -65,7 +65,8 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
 
         if len(wanted_genes) > 0:
             for (sample_name) in sample_list:
-                genotype = process_genomic_genotype(sample_name, all_wanted_genes, session, not params['f_pseudo_genes'], fully_haplotyped)
+                genotype = process_genomic_genotype(sample_name, all_wanted_genes, session,
+                                                    not params['f_pseudo_genes'], fully_haplotyped)
                 genotypes[sample_name] = genotype
 
     if len(genotypes) == 0:
@@ -79,7 +80,15 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
         fakes = []
         for gene in all_wanted_genes:
             if gene not in contained_genes:
-                fakes.append(fake_gene({'alleles': ['Unk'], 'count': [], 'fc': [], 'fs': [], 'total_count': 0, 'kdiff': 0}, gene, subject_name))
+                fakes.append(
+                    fake_gene({
+                        'alleles': ['Unk'],
+                        'count': [],
+                        'fc': [],
+                        'fs': [],
+                        'total_count': 0,
+                        'kdiff': 0
+                    }, gene, subject_name))
 
         genotypes[subject_name] = pd.concat([genotype, pd.DataFrame(fakes)], ignore_index=True)
 
@@ -97,22 +106,20 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
         attachment_filename = None
 
     locus_order = ('sort_order' in params and params['sort_order'] == 'Locus')
-    gene_order_file = get_multiple_order_file(species, rep_samples_by_dataset.keys(), gen_samples_by_dataset.keys(), locus_order=locus_order)
+    gene_order_file = get_multiple_order_file(species,
+                                              rep_samples_by_dataset.keys(),
+                                              gen_samples_by_dataset.keys(),
+                                              locus_order=locus_order)
 
     output_path = make_output_file('html' if html else 'pdf')
     file_type = 'T' if html else 'F'
-    cmd_line = ["-i", geno_path,
-                "-o", output_path,
-                "-t", file_type,
-                "-k", str(params['f_kdiff']),
-                "-c", chain,
-                "-g", gene_order_file
-                ]
+    cmd_line = [
+        "-i", geno_path, "-o", output_path, "-t", file_type, "-k",
+        str(params['f_kdiff']), "-c", chain, "-g", gene_order_file
+    ]
 
-    if run_rscript(HEATMAP_GENOTYPE_SCRIPT, cmd_line) and os.path.isfile(output_path) and os.path.getsize(output_path) != 0:
+    if run_rscript(HEATMAP_GENOTYPE_SCRIPT,
+                   cmd_line) and os.path.isfile(output_path) and os.path.getsize(output_path) != 0:
         return send_report(output_path, format, attachment_filename)
     else:
         raise BadRequest('No output from report')
-
-
-

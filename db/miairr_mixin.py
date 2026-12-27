@@ -1,9 +1,7 @@
-
 # Mixin classes defining MiAIRR fields
 # This file is created by vdjbase_create_classes.py. DO NOT UPDATE BY HAND
 
 from sqlalchemy import Column, Integer, String, Boolean, Float
-
 
 
 class MiAIRR_SampleMixin(object):
@@ -154,4 +152,3 @@ class MiAIRR_DataProMixin(object):
 
 class MiAIRR_GenoDetectionMixin(object):
     id = Column(Integer, primary_key=True)
-

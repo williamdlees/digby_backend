@@ -3,14 +3,11 @@
 # also assumes one sample per subject - if this is wrong the code will need modifying to distinguish the samples
 
 import json
-import os
-
 import yaml
 
 miairr_file = 'P17_PRJCA002413.json'
 vdjbase_file = 'projects.yml'
 required_project = 'P17'
-
 
 with open(miairr_file, 'r') as fi:
     miairr_data = json.load(fi)
@@ -32,9 +29,9 @@ subj_by_vdjbase = {}
 for v_subj, s_subj in yml_data[required_project]['Subjects'].items():
     subj_by_vdjbase[v_subj] = s_subj['Original name']
 
-
 with open(f'{required_project}_correspondence.csv', 'w') as fo:
-    fo.write('vdjbase_name,airr_file,airr_repertoire_id,airr_subject_id,vdjbase_age,vdjbase_sex,miairr_age,miairr_sex\n')
+    fo.write(
+        'vdjbase_name,airr_file,airr_repertoire_id,airr_subject_id,vdjbase_age,vdjbase_sex,miairr_age,miairr_sex\n')
 
     for v_study, v_data in yml_data[required_project]['Samples'].items():
         rec = []

@@ -33,7 +33,8 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
 
         haplos = []
         for sample_chunk in chunk_list(samples_by_dataset[dataset], SAMPLE_CHUNKS):
-            sample_list = session.query(Sample.sample_name, Sample.genotype, Sample.patient_id).filter(Sample.sample_name.in_(sample_chunk)).all()
+            sample_list = session.query(Sample.sample_name, Sample.genotype,
+                                        Sample.patient_id).filter(Sample.sample_name.in_(sample_chunk)).all()
             sample_list, wanted_genes = apply_rep_filter_params(params, sample_list, session)
             sample_list = [s[0] for s in sample_list]
             haplo_query = session.query(Sample.sample_name, HaplotypesFile.file)\
@@ -57,7 +58,10 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
 
             col_names = list(haplotype.columns.values)
             for i in (2, 3, 4):
-                haplotype[col_names[i]] = [translate_primer_alleles(x, y, primer_trans) for x, y in zip(haplotype['gene'], haplotype[col_names[i]])]
+                haplotype[col_names[i]] = [
+                    translate_primer_alleles(x, y, primer_trans)
+                    for x, y in zip(haplotype['gene'], haplotype[col_names[i]])
+                ]
 
             haplotype['gene'] = [translate_primer_genes(x, gene_subs) for x in haplotype['gene']]
             haplotype = haplotype[haplotype.gene.isin(wanted_genes)]
@@ -77,16 +81,10 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
     locus_order = ('sort_order' in params and params['sort_order'] == 'Locus')
     gene_order_file = get_multiple_order_file(species, samples_by_dataset.keys(), [], locus_order=locus_order)
     output_path = make_output_file('html' if html else 'pdf')
-    cmd_line = ["-i", haplo_path,
-                "-o", output_path,
-                "-k", str(params['f_kdiff']),
-                "-c", chain,
-                "-g", gene_order_file
-                ]
+    cmd_line = ["-i", haplo_path, "-o", output_path, "-k", str(params['f_kdiff']), "-c", chain, "-g", gene_order_file]
 
-    if run_rscript(HEATMAP_HAPLOTYPE_SCRIPT, cmd_line) and os.path.isfile(output_path) and os.path.getsize(output_path) != 0:
+    if run_rscript(HEATMAP_HAPLOTYPE_SCRIPT,
+                   cmd_line) and os.path.isfile(output_path) and os.path.getsize(output_path) != 0:
         return send_report(output_path, format, attachment_filename)
     else:
         raise BadRequest('No output from report')
-
-

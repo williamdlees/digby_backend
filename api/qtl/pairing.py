@@ -32,13 +32,18 @@ from api.restx import api
 from api.system.system import digby_protected
 from api.qtl.qtl import _thresholds, check_species_locus, qtl_session
 from db.qtl_model import (
-    Asc, CellTest, DjEnrichment, Dosage, PairingAssociation, UsageAssociation, Variant,
+    Asc,
+    CellTest,
+    DjEnrichment,
+    Dosage,
+    PairingAssociation,
+    UsageAssociation,
+    Variant,
 )
 
 # Its own module, mounted on the guQTL path: one more question about a guQTL
 # variant, so it belongs beside the endpoints that answer the others.
-ns = api.namespace('qtl_pairing', path='/qtl',
-                   description='D/J and V/J pairing under a guQTL variant')
+ns = api.namespace('qtl_pairing', path='/qtl', description='D/J and V/J pairing under a guQTL variant')
 
 CONDITIONALS = ('P(J|D)', 'P(D|J)')
 
@@ -69,19 +74,27 @@ def _box(values):
         return None
     a = np.asarray(values, dtype=float)
     q1, med, q3 = (float(x) for x in np.quantile(a, [0.25, 0.5, 0.75]))
-    return {'n': int(a.size), 'min': float(a.min()), 'q1': q1, 'median': med,
-            'q3': q3, 'max': float(a.max()), 'mean': float(a.mean())}
+    return {
+        'n': int(a.size),
+        'min': float(a.min()),
+        'q1': q1,
+        'median': med,
+        'q3': q3,
+        'max': float(a.max()),
+        'mean': float(a.mean())
+    }
 
 
 @ns.route('/pairing_variants/<string:species>/<string:locus>')
 @api.response(404, 'Species or locus not found')
 class QtlPairingVariantsApi(Resource):
-    @api.param('project', 'Project to use. Required when multiple projects have results for this locus.',
-               _in='query', type='string')
-    @api.param('conditional', 'Pairing scan to use.',
-               _in='query', type='string', enum=CONDITIONALS, required=True)
-    @api.param('limit', 'Maximum variants to return, capped at 1000.',
-               _in='query', type='integer', default=200)
+
+    @api.param('project',
+               'Project to use. Required when multiple projects have results for this locus.',
+               _in='query',
+               type='string')
+    @api.param('conditional', 'Pairing scan to use.', _in='query', type='string', enum=CONDITIONALS, required=True)
+    @api.param('limit', 'Maximum variants to return, capped at 1000.', _in='query', type='integer', default=200)
     @digby_protected()
     def get(self, species, locus):
         """ Returns the variants that have a pairing scan, strongest first """
@@ -99,63 +112,71 @@ class QtlPairingVariantsApi(Resource):
         # Python: a row cap drops whole variants, and which ones it drops depends
         # on how many anchors each happens to have
         limit = min(int(request.args.get('limit') or 200), 1000)
-        summary = (session.query(
-                       PairingAssociation.variant_id.label('vid'),
-                       func.max(PairingAssociation.neglog10_p).label('best'),
-                       # list-of-whens form: this SQLAlchemy predates the 2.0
-                       # positional signature
-                       func.sum(case([(PairingAssociation.significant == True, 1)],
-                                     else_=0)).label('n_sig'),
-                       func.count().label('n_anchors'))
-                   .filter(PairingAssociation.conditional == conditional)
-                   .group_by(PairingAssociation.variant_id)
-                   .subquery())
+        summary = (
+            session.query(
+                PairingAssociation.variant_id.label('vid'),
+                func.max(PairingAssociation.neglog10_p).label('best'),
+                # list-of-whens form: this SQLAlchemy predates the 2.0
+                # positional signature
+                func.sum(case([(PairingAssociation.significant.is_(True), 1)], else_=0)).label('n_sig'),
+                func.count().label('n_anchors')).filter(PairingAssociation.conditional == conditional).group_by(
+                    PairingAssociation.variant_id).subquery())
 
-        rows = (session.query(Variant, summary.c.best, summary.c.n_sig,
-                              summary.c.n_anchors, PairingAssociation.anchor_gene)
-                .join(summary, summary.c.vid == Variant.id)
-                # the anchor named is the one that produced the best p, which is
-                # the only anchor the summary line can honestly claim
-                .join(PairingAssociation,
-                      (PairingAssociation.variant_id == Variant.id)
-                      & (PairingAssociation.conditional == conditional)
-                      & (PairingAssociation.neglog10_p == summary.c.best))
-                .order_by(summary.c.best.desc())
-                .limit(limit).all())
+        rows = (
+            session.query(Variant, summary.c.best, summary.c.n_sig, summary.c.n_anchors,
+                          PairingAssociation.anchor_gene).join(summary, summary.c.vid == Variant.id)
+            # the anchor named is the one that produced the best p, which is
+            # the only anchor the summary line can honestly claim
+            .join(PairingAssociation, (PairingAssociation.variant_id == Variant.id)
+                  & (PairingAssociation.conditional == conditional)
+                  & (PairingAssociation.neglog10_p == summary.c.best)).order_by(
+                      summary.c.best.desc()).limit(limit).all())
 
         total = session.query(func.count(func.distinct(PairingAssociation.variant_id))) \
             .filter(PairingAssociation.conditional == conditional).scalar()
 
-        variants = [{'variant': v.variant, 'pos': v.pos, 'contig': v.contig,
-                     'gene': v.gene, 'feature': v.feature, 'maf': v.maf,
-                     'anchor_gene': anchor, 'neglog10_p': best,
-                     'n_significant_anchors': int(n_sig or 0),
-                     'n_anchors': int(n_anchors or 0),
-                     'significant': bool(n_sig)}
-                    for v, best, n_sig, n_anchors, anchor in rows]
+        variants = [{
+            'variant': v.variant,
+            'pos': v.pos,
+            'contig': v.contig,
+            'gene': v.gene,
+            'feature': v.feature,
+            'maf': v.maf,
+            'anchor_gene': anchor,
+            'neglog10_p': best,
+            'n_significant_anchors': int(n_sig or 0),
+            'n_anchors': int(n_anchors or 0),
+            'significant': bool(n_sig)
+        } for v, best, n_sig, n_anchors, anchor in rows]
 
-        return {'species': species, 'locus': locus, 'conditional': conditional,
-                'conditionals': list(CONDITIONALS),
-                # zero scanned and zero significant are different answers, and an
-                # empty list cannot tell them apart: only IGH has a pairing scan,
-                # and a light chain returning nothing must not read as a scan that
-                # found nothing
-                'scanned': bool(total),
-                # every count it took to get here, so a shortened list cannot be
-                # mistaken for the whole scan
-                'n_variants_scanned': int(total or 0),
-                'n_returned': len(variants),
-                'limit': limit,
-                'variants': variants}
+        return {
+            'species': species,
+            'locus': locus,
+            'conditional': conditional,
+            'conditionals': list(CONDITIONALS),
+            # zero scanned and zero significant are different answers, and an
+            # empty list cannot tell them apart: only IGH has a pairing scan,
+            # and a light chain returning nothing must not read as a scan that
+            # found nothing
+            'scanned': bool(total),
+            # every count it took to get here, so a shortened list cannot be
+            # mistaken for the whole scan
+            'n_variants_scanned': int(total or 0),
+            'n_returned': len(variants),
+            'limit': limit,
+            'variants': variants
+        }
 
 
 @ns.route('/pairing/<string:species>/<string:locus>/<path:variant>')
 @api.response(404, 'Species, locus or variant not found')
 class QtlPairingApi(Resource):
-    @api.param('project', 'Project to use. Required when multiple projects have results for this locus.',
-               _in='query', type='string')
-    @api.param('conditional', 'Pairing scan to use.',
-               _in='query', type='string', enum=CONDITIONALS, required=True)
+
+    @api.param('project',
+               'Project to use. Required when multiple projects have results for this locus.',
+               _in='query',
+               type='string')
+    @api.param('conditional', 'Pairing scan to use.', _in='query', type='string', enum=CONDITIONALS, required=True)
     @digby_protected()
     def get(self, species, locus, variant):
         """ Returns the partner distribution of every gene, split by genotype
@@ -180,8 +201,7 @@ class QtlPairingApi(Resource):
 
         # genotype per subject. A subject with no call is not a fourth class - it
         # is absent from every box, and the counts below say how many that is.
-        dosages = (session.query(Dosage.subject_id, Dosage.dosage)
-                   .filter(Dosage.variant_id == record.id).all())
+        dosages = (session.query(Dosage.subject_id, Dosage.dosage).filter(Dosage.variant_id == record.id).all())
         genotype = {sid: int(d) for sid, d in dosages if d is not None}
         if not genotype:
             return {'message': f'{variant} has no genotypes, so it has no pairing'}, 404
@@ -223,27 +243,35 @@ class QtlPairingApi(Resource):
         partners = sorted({p for _, p, _ in cells})
 
         # the pipeline's own stars, and the omnibus they sit under
-        tests = (session.query(CellTest)
-                 .filter(CellTest.conditional == conditional,
-                         CellTest.variant_id == record.id).all())
+        tests = (session.query(CellTest).filter(CellTest.conditional == conditional,
+                                                CellTest.variant_id == record.id).all())
         marks = {}
         for t in tests:
             a, p = (t.j_gene, t.d_gene) if by_j else (t.d_gene, t.j_gene)
             marks[(a, p)] = {
-                'marked': bool(t.marked), 'marked_strict': bool(t.marked_strict),
-                'p_value': t.p_value, 'delta_mean': t.delta_mean, 'beta': t.beta,
-                'n_low': t.n_low, 'n_high': t.n_high,
+                'marked': bool(t.marked),
+                'marked_strict': bool(t.marked_strict),
+                'p_value': t.p_value,
+                'delta_mean': t.delta_mean,
+                'beta': t.beta,
+                'n_low': t.n_low,
+                'n_high': t.n_high,
                 'omnibus_significant': bool(t.omnibus_significant),
             }
 
-        omnibus = {a.anchor_gene: {
-                       'n': a.n, 'pillai': a.pillai, 'f_stat': a.f_stat,
-                       'p_value': a.p_value, 'neglog10_p': a.neglog10_p,
-                       'min_genotype_group': a.min_genotype_group,
-                       'significant': bool(a.significant)}
-                   for a in session.query(PairingAssociation)
-                   .filter(PairingAssociation.conditional == conditional,
-                           PairingAssociation.variant_id == record.id).all()}
+        omnibus = {
+            a.anchor_gene: {
+                'n': a.n,
+                'pillai': a.pillai,
+                'f_stat': a.f_stat,
+                'p_value': a.p_value,
+                'neglog10_p': a.neglog10_p,
+                'min_genotype_group': a.min_genotype_group,
+                'significant': bool(a.significant)
+            }
+            for a in session.query(PairingAssociation).filter(PairingAssociation.conditional == conditional,
+                                                              PairingAssociation.variant_id == record.id).all()
+        }
 
         segment = {row.asc: row.segment for row in session.query(Asc).all()}
 
@@ -252,54 +280,89 @@ class QtlPairingApi(Resource):
         # with. Passed through so the two can be read against each other, which
         # is the whole reason the marginals are drawn beside the grid.
         usage = {
-            asc: {'beta': beta, 'p_value': p_value, 'neglog10_p': neglog10_p,
-                  'significant': bool(sig), 'n': record.n,
-                  'min_genotype_group': record.min_genotype_group}
-            for asc, beta, p_value, neglog10_p, sig in
-            session.query(Asc.asc, UsageAssociation.beta, UsageAssociation.p_value,
-                          UsageAssociation.neglog10_p, UsageAssociation.significant)
-            .select_from(UsageAssociation)
-            .join(Asc, Asc.id == UsageAssociation.asc_id)
-            .filter(UsageAssociation.variant_id == record.id).all()}
+            asc: {
+                'beta': beta,
+                'p_value': p_value,
+                'neglog10_p': neglog10_p,
+                'significant': bool(sig),
+                'n': record.n,
+                'min_genotype_group': record.min_genotype_group
+            }
+            for asc, beta, p_value, neglog10_p, sig in session.query(
+                Asc.asc, UsageAssociation.beta, UsageAssociation.p_value, UsageAssociation.neglog10_p, UsageAssociation.
+                significant).select_from(UsageAssociation).join(Asc, Asc.id == UsageAssociation.asc_id).filter(
+                    UsageAssociation.variant_id == record.id).all()
+        }
 
         return {
-            'species': species,
-            'locus': locus,
-            'conditional': conditional,
-            'conditionals': list(CONDITIONALS),
-            'anchor_side': 'J' if by_j else 'D',
-            'variant': {'variant': record.variant, 'contig': record.contig,
-                        'pos': record.pos, 'maf': record.maf, 'gene': record.gene,
-                        'feature': record.feature, 'sub_feature': record.sub_feature},
-            'genotypes': [{'genotype': g,
-                           'n': sum(1 for v in genotype.values() if v == g)}
-                          for g in GENOTYPES],
+            'species':
+            species,
+            'locus':
+            locus,
+            'conditional':
+            conditional,
+            'conditionals':
+            list(CONDITIONALS),
+            'anchor_side':
+            'J' if by_j else 'D',
+            'variant': {
+                'variant': record.variant,
+                'contig': record.contig,
+                'pos': record.pos,
+                'maf': record.maf,
+                'gene': record.gene,
+                'feature': record.feature,
+                'sub_feature': record.sub_feature
+            },
+            'genotypes': [{
+                'genotype': g,
+                'n': sum(1 for v in genotype.values() if v == g)
+            } for g in GENOTYPES],
             # every filter says what it dropped: enrichment rows for subjects this
             # variant was not called in are not in any box, and a silent drop here
             # would look like a smaller cohort rather than a missing genotype
-            'subjects': {'genotyped': len(genotype),
-                         'enrichment_rows_without_genotype': skipped},
-            'anchors': anchors,
-            'partners': partners,
-            'segments': segment,
+            'subjects': {
+                'genotyped': len(genotype),
+                'enrichment_rows_without_genotype': skipped
+            },
+            'anchors':
+            anchors,
+            'partners':
+            partners,
+            'segments':
+            segment,
             # keyed by the stored ASC name, the same key the anchors and partners
             # use, so no name has to be rebuilt to line the two scans up
-            'usage': usage,
+            'usage':
+            usage,
             # the run's own thresholds. The usage flag above is set against the
             # study-wide corrected one, not against 0.05, and the panel has to be
             # able to say so rather than let a cell-level star key stand for it.
-            'thresholds': _thresholds(session),
-            'omnibus': omnibus,
-            'cells': [{'anchor': a, 'partner': p, 'genotype': g, 'box': _box(values)}
-                      for (a, p, g), values in sorted(cells.items())],
+            'thresholds':
+            _thresholds(session),
+            'omnibus':
+            omnibus,
+            'cells': [{
+                'anchor': a,
+                'partner': p,
+                'genotype': g,
+                'box': _box(values)
+            } for (a, p, g), values in sorted(cells.items())],
             # a star belongs to the pair, not to one of its three genotype boxes;
             # kept apart so a client cannot draw it three times
-            'marks': [{'anchor': a, 'partner': p, **mark}
-                      for (a, p), mark in sorted(marks.items())],
-            'anchor_marginal': [{'gene': a, 'genotype': g,
-                                 'box': _box(list(per_subject.values()))}
-                                for (a, g), per_subject in sorted(anchor_values.items())],
-            'partner_marginal': [{'gene': p, 'genotype': g,
-                                  'box': _box(list(per_subject.values()))}
-                                 for (p, g), per_subject in sorted(partner_values.items())],
+            'marks': [{
+                'anchor': a,
+                'partner': p,
+                **mark
+            } for (a, p), mark in sorted(marks.items())],
+            'anchor_marginal': [{
+                'gene': a,
+                'genotype': g,
+                'box': _box(list(per_subject.values()))
+            } for (a, g), per_subject in sorted(anchor_values.items())],
+            'partner_marginal': [{
+                'gene': p,
+                'genotype': g,
+                'box': _box(list(per_subject.values()))
+            } for (p, g), per_subject in sorted(partner_values.items())],
         }

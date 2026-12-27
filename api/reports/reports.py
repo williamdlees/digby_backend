@@ -1,10 +1,8 @@
 # Services related to vdjbase repseq-based data sets
-from flask_cors import cross_origin
-
 from api.system.system import digby_protected
 from extensions import celery
-from flask import request, redirect, send_file
-from flask_restx import Resource, reqparse, fields, marshal, inputs
+from flask import request
+from flask_restx import Resource, reqparse
 from api.restx import api
 import json
 from werkzeug.exceptions import BadRequest
@@ -13,20 +11,18 @@ from db.vdjbase_airr_model import Sample as vdjb_Sample, SeqProtocol as vdjb_Seq
 from api.genomic.genomic import find_genomic_filter_params, find_genomic_samples
 from api.vdjbase.vdjbase import find_vdjbase_samples, find_rep_filter_params
 from app import app
-import importlib
 import subprocess
 import os
 import traceback
 from json.decoder import JSONDecodeError
-import tempfile
 from extensions import run_report
 from celery import current_task
-import flask_cors
 
 SYSDATA = os.path.join(app.config['R_SCRIPT_PATH'], 'sysdata.rda')
 
 ns = api.namespace('reports', description='Reports that can be run on subsets of genomic and repseq data')
 report_defs = None
+
 
 def load_report_defs():
     with open('api/reports/reports.json') as fi:
@@ -46,6 +42,7 @@ report_list_arguments.add_argument('rep_datasets', type=str, location='args')
 @ns.route('/reports/list')
 @api.response(404, 'No reports available!')
 class ReportsApi(Resource):
+
     @digby_protected()
     @api.expect(report_list_arguments, validate=True)
     def get(self):
@@ -65,8 +62,11 @@ class ReportsApi(Resource):
             else:
                 rep_datasets = None
 
-            genomic_filter_params = find_genomic_filter_params(args.species, genomic_datasets) if genomic_datasets is not None else []
-            (rep_filter_params, rep_haplotypes) = find_rep_filter_params(args.species, rep_datasets) if rep_datasets is not None else ([], [])
+            genomic_filter_params = find_genomic_filter_params(
+                args.species, genomic_datasets) if genomic_datasets is not None else []
+            (rep_filter_params,
+             rep_haplotypes) = find_rep_filter_params(args.species, rep_datasets) if rep_datasets is not None else ([],
+                                                                                                                    [])
 
             available_reports = {}
 
@@ -90,9 +90,10 @@ class ReportsApi(Resource):
                             if param['id'] not in combined_filter_params:
                                 combined_filter_params[param['id']] = param
                             elif 'options' in param:
-                                combined_options = list(set(combined_filter_params[param['id']]['options'] + param['options']))
+                                combined_options = list(
+                                    set(combined_filter_params[param['id']]['options'] + param['options']))
                                 combined_filter_params[param['id']]['options'] = sorted(combined_options)
-                        except Exception as e:
+                        except Exception:
                             print('error in query for reports list: invalid parameters')
 
             return {
@@ -113,7 +114,7 @@ class ReportsApi(Resource):
 
 
 report_arguments = reqparse.RequestParser()
-report_arguments.add_argument('format', type=str, location='args')           # pdf or html
+report_arguments.add_argument('format', type=str, location='args')  # pdf or html
 report_arguments.add_argument('species', type=str, location='args')
 report_arguments.add_argument('genomic_datasets', type=str, location='args')
 report_arguments.add_argument('genomic_filters', type=str, location='args')
@@ -121,9 +122,11 @@ report_arguments.add_argument('rep_datasets', type=str, location='args')
 report_arguments.add_argument('rep_filters', type=str, location='args')
 report_arguments.add_argument('params', type=str, location='args')
 
+
 @ns.route('/reports/run/<string:report_name>')
 @api.response(404, 'Malformed request')
 class ReportsRunApi(Resource):
+
     @digby_protected()
     @api.expect(report_arguments, validate=True)
     def get(self, report_name):
@@ -143,7 +146,8 @@ class ReportsRunApi(Resource):
                 genomic_filters = json.loads(args.genomic_filters)
 
                 if genomic_datasets is not None:
-                    genomic_samples = find_genomic_samples([GenomicSample.sample_name, GenomicSample.id], args.species, genomic_datasets, genomic_filters)
+                    genomic_samples = find_genomic_samples([GenomicSample.sample_name, GenomicSample.id], args.species,
+                                                           genomic_datasets, genomic_filters)
                 else:
                     genomic_samples = []
 
@@ -151,7 +155,9 @@ class ReportsRunApi(Resource):
                 rep_filters = json.loads(args.rep_filters)
 
                 if rep_datasets is not None and len(rep_datasets) > 0:
-                    rep_samples = find_vdjbase_samples([vdjb_Sample.sample_name, vdjb_Sample.id, vdjb_SeqProtocol.pcr_target_locus], args.species, rep_datasets, rep_filters)
+                    rep_samples = find_vdjbase_samples(
+                        [vdjb_Sample.sample_name, vdjb_Sample.id, vdjb_SeqProtocol.pcr_target_locus], args.species,
+                        rep_datasets, rep_filters)
                 else:
                     rep_samples = []
                 params = json.loads(args.params)
@@ -162,7 +168,6 @@ class ReportsRunApi(Resource):
             except Exception as e:
                 print("Bad Request: error parsing arguments")
                 raise BadRequest(f"Malformed request: {str(e)}")
-
 
             if len(rep_samples) == 0 and len(genomic_samples) == 0:
                 print("Bad Request: no samples selected")
@@ -177,16 +182,17 @@ class ReportsRunApi(Resource):
             # uncomment the following lines to debug reports. They will run in-process and you can step through them
             # but will always return an exception to the front end
             # IN THE IMPORT BELOW, CHOOSE THE REPORT YOU WISH TO DEBUG
-            #from api.reports.rep_single_genotype import run
-            #run(args.format, args.species, genomic_datasets, genomic_samples, rep_datasets, rep_samples, params)
-            #raise BadRequest("we're debugging!")
+            # from api.reports.rep_single_genotype import run
+            # run(args.format, args.species, genomic_datasets, genomic_samples, rep_datasets, rep_samples, params)
+            # raise BadRequest("we're debugging!")
 
             # Pass to Celery
 
             # When working with Celery, remember that the code for reports (run() and its dependencies) must be
             # saved *and Celery restarted* for changes to take effect
 
-            result = run_report.delay(report_name, args.format, args.species, genomic_datasets, genomic_samples, rep_datasets, rep_samples, params)
+            result = run_report.delay(report_name, args.format, args.species, genomic_datasets, genomic_samples,
+                                      rep_datasets, rep_samples, params)
             return {'id': result.id, 'status': 'queued'}
         except JSONDecodeError:
             print('Exception encountered processing JSON-encoded field: %s' % traceback.format_exc())
@@ -205,6 +211,7 @@ class ReportsRunApi(Resource):
 @ns.route('/reports/status/<string:job_id>')
 @api.response(404, 'Malformed request')
 class ReportsStatus(Resource):
+
     @digby_protected()
     def get(self, job_id):
         res = celery.AsyncResult(job_id)
@@ -218,9 +225,21 @@ class ReportsStatus(Resource):
                     app.logger.error('Report status FAILURE: results %s' % res.info)
                 elif res.info['status'] == 'error':
                     app.logger.error('Report status SUCCESS, error: results %s' % res.info)
-                return {'id': job_id, 'status': status, 'results': res.get()}, {'Cache-Control': 'no-store, no-cache, must-revalidate, post-check=0, pre-check=0'}
+                return {
+                    'id': job_id,
+                    'status': status,
+                    'results': res.get()
+                }, {
+                    'Cache-Control': 'no-store, no-cache, must-revalidate, post-check=0, pre-check=0'
+                }
             else:
-                return {'id': job_id, 'status': status, 'info': res.info}, {'Cache-Control': 'no-store, no-cache, must-revalidate, post-check=0, pre-check=0'}
+                return {
+                    'id': job_id,
+                    'status': status,
+                    'info': res.info
+                }, {
+                    'Cache-Control': 'no-store, no-cache, must-revalidate, post-check=0, pre-check=0'
+                }
         except BadRequest as bad:
             print('BadRequest raised during report processing: %s' % bad.description)
             app.logger.error('BadRequest raised during report processing: %s' % bad.description)
@@ -259,6 +278,8 @@ def run_rscript(script, args, cwd=app.config['R_SCRIPT_PATH']):
 
 # Send a report - the file should be in OUTPUT_PATH
 def send_report(filename, format, attachment_filename=None):
-    return {'status': 'ok', 'filename': attachment_filename, 'url': app.config['OUTPUT_REPORT_LINK'] + os.path.basename(filename)}
-
-
+    return {
+        'status': 'ok',
+        'filename': attachment_filename,
+        'url': app.config['OUTPUT_REPORT_LINK'] + os.path.basename(filename)
+    }

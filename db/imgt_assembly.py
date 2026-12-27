@@ -2,12 +2,13 @@ from lxml import html
 import requests
 
 from app import db
-from db.genomic_db import RefSeq, Feature, Sequence, Sample, SampleSequence, Study
+from db.genomic_db import SampleSequence
 from db.genomic_db_functions import save_genomic_dataset_details, save_genomic_study, save_genomic_sample, add_feature_to_ref, \
     save_genomic_sequence, save_genomic_ref_seq, feature_type
 
 
 def process_imgt_assembly(session, sample_data):
+    results = []
     needed_items = ['Assembly_id', 'Assembly_reference']
 
     valid_entry = True
@@ -32,11 +33,14 @@ def process_imgt_assembly(session, sample_data):
             sequence += row[1:70].replace(' ', '')
 
     sp, data_set = save_genomic_dataset_details(sample_data['Locus'], sample_data['Dataset'], sample_data['Species'])
-    ref_seq = save_genomic_ref_seq(sample_data['Locus'], sample_data['Assembly_id'], sp, sequence, sample_data['Assembly_reference'])
+    ref_seq = save_genomic_ref_seq(sample_data['Locus'], sample_data['Assembly_id'], sp, sequence,
+                                   sample_data['Assembly_reference'])
     db.session.commit()
-    study = save_genomic_study(sample_data['Sample'], sample_data['Institute'], sample_data['Researcher'], sample_data['Reference'], sample_data['Contact'])
+    study = save_genomic_study(sample_data['Sample'], sample_data['Institute'], sample_data['Researcher'],
+                               sample_data['Reference'], sample_data['Contact'])
 
-    sample = save_genomic_sample(sample_data['Sample'], sample_data['Type'], sample_data['Date'], study, sp.id, ref_seq.id, data_set.id, sample_data['URL'])
+    sample = save_genomic_sample(sample_data['Sample'], sample_data['Type'], sample_data['Date'], study, sp.id,
+                                 ref_seq.id, data_set.id, sample_data['URL'])
 
     features = tree.xpath('//div[@class="features"]/table')[0]
     rows = iter(features)
@@ -73,7 +77,7 @@ def process_imgt_assembly(session, sample_data):
                 if int(gene_range[1]) - int(gene_range[0]) > 10000000 or int(gene_range[0]) > int(gene_range[1]):
                     print('Invalid gene range found: %s' % s)
                     return ('1', '1'), '+'
-            except:
+            except (IndexError, TypeError, ValueError):
                 print('Invalid gene range found: %s' % s)
                 return ('1', '1'), '+'
 
@@ -88,10 +92,12 @@ def process_imgt_assembly(session, sample_data):
                 parent_id += 1
                 name = values[2].split('*')[0]
                 full_name = values[2]
-                add_feature_to_ref(name, 'gene', gene_range[0], gene_range[1], strand, 'Name=%s;ID=%s' % (name, parent_id), parent_id, ref_seq)
+                add_feature_to_ref(name, 'gene', gene_range[0], gene_range[1], strand,
+                                   'Name=%s;ID=%s' % (name, parent_id), parent_id, ref_seq)
 
                 parent_id += 1
-                add_feature_to_ref(name, 'mRNA', gene_range[0], gene_range[1], strand, 'Name=%s;ID=%s' % (name, parent_id), parent_id-1, ref_seq)
+                add_feature_to_ref(name, 'mRNA', gene_range[0], gene_range[1], strand,
+                                   'Name=%s;ID=%s' % (name, parent_id), parent_id - 1, ref_seq)
 
         elif state and name:
             if (state == 'V-GENE' and values[0] in ["5'UTR", 'L-PART1', 'V-INTRON', 'L-PART2', 'V-REGION', "3'UTR"]) \
@@ -106,8 +112,11 @@ def process_imgt_assembly(session, sample_data):
                     seq_name = name + '_' + values[0]
                     imgt_name = ''
 
-                f = add_feature_to_ref(seq_name, feature_type[values[0]], gene_range[0], gene_range[1], strand, 'Name=%s;Parent=%s' % (name + '_' + values[0], parent_id), parent_id-1, ref_seq)
-                s = save_genomic_sequence(seq_name, imgt_name, values[0], False, False, 'U', ref_seq.sequence[int(gene_range[0])-1:int(gene_range[1])], '', sp)
+                f = add_feature_to_ref(seq_name, feature_type[values[0]], gene_range[0], gene_range[1], strand,
+                                       'Name=%s;Parent=%s' % (name + '_' + values[0], parent_id), parent_id - 1,
+                                       ref_seq)
+                s = save_genomic_sequence(seq_name, imgt_name, values[0], False, False, 'U',
+                                          ref_seq.sequence[int(gene_range[0]) - 1:int(gene_range[1])], '', sp)
 
                 s.features.append(f)
                 SampleSequence(sample=sample, sequence=s, chromosome='h1,h2', chromo_count=2)

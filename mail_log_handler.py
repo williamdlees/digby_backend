@@ -1,6 +1,6 @@
 # Copyright William Lees
 #
-# This source code, and any executable file compiled or derived from it, is governed by the European Union Public License v. 1.2, 
+# This source code, and any executable file compiled or derived from it, is governed by the European Union Public License v. 1.2,
 # the English version of which is available here: https://perma.cc/DK5U-NDVE
 #
 
@@ -9,6 +9,7 @@ import logging
 from flask_mail import Message
 from flask.globals import current_app, _app_ctx_stack
 from flask import Flask
+
 
 class FlaskMailLogHandler(logging.Handler):
 
@@ -29,13 +30,7 @@ class FlaskMailLogHandler(logging.Handler):
         if 'mail' not in app.extensions:
             print('Flask-Mail is not initialized. Logging to mail not available.')
             return
-        
+
         with app.app_context():
             self.mail.send(
-                Message(
-                    sender=self.sender,
-                    recipients=self.recipients,
-                    body=self.format(record),
-                    subject=self.subject
-                )
-            )
+                Message(sender=self.sender, recipients=self.recipients, body=self.format(record), subject=self.subject))

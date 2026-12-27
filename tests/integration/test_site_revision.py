@@ -10,8 +10,8 @@ from sqlalchemy import func
 from tests.support import load_app
 
 backend = load_app(integration=True)
-from db.vdjbase_airr_model import Study, Sample
-from api.vdjbase.vdjbase import VDJBASE_SAMPLE_PATH
+from db.vdjbase_airr_model import Study, Sample  # noqa: E402
+from api.vdjbase.vdjbase import VDJBASE_SAMPLE_PATH  # noqa: E402
 
 SPECIES, DATASET = 'Human', 'IGH'
 CURL = 'curl -w "HTTP code: %{response_code}" '
@@ -26,8 +26,10 @@ def local_path(url):
     return '/' + url[len(backend.app.config['BACKEND_LINK']):]
 
 
-@unittest.skipUnless(SPECIES in backend.vdjbase_dbs and DATASET in backend.vdjbase_dbs[SPECIES], 'no local Human IGH data')
+@unittest.skipUnless(SPECIES in backend.vdjbase_dbs and DATASET in backend.vdjbase_dbs[SPECIES],
+                     'no local Human IGH data')
 class StudyScriptTests(unittest.TestCase):
+
     @classmethod
     def setUpClass(cls):
         cls.client = backend.app.test_client()
@@ -78,7 +80,8 @@ class StudyScriptTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         lines = script_lines(resp)
         self.assertEqual(len(lines), sum(1 for r in recs.values() if r['study_id'] == study_id))
-        self.assertTrue(all(line.startswith(CURL + 'https://madc.vdjbase.org/airr/v1/rearrangement/') for line in lines))
+        self.assertTrue(all(
+            line.startswith(CURL + 'https://madc.vdjbase.org/airr/v1/rearrangement/') for line in lines))
 
     def test_dataset_info_fields(self):
         resp = self.get(f'dataset_info/{SPECIES}/{DATASET}')
@@ -91,7 +94,8 @@ class StudyScriptTests(unittest.TestCase):
                     self.assertEqual(path, f'/repseq/download_study_{kind}/{SPECIES}/{study["study_name"]}/{DATASET}')
                     self.assertEqual(self.get(path[len('/repseq/'):]).status_code, 200, path)
                 else:
-                    self.assertEqual(self.get(f'download_study_{kind}/{SPECIES}/{study["study_name"]}/{DATASET}').status_code, 404)
+                    self.assertEqual(
+                        self.get(f'download_study_{kind}/{SPECIES}/{study["study_name"]}/{DATASET}').status_code, 404)
         self.assertTrue(any(s['genotypes'] for s in studies))
 
     def test_unknown_returns_404(self):

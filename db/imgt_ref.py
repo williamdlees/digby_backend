@@ -5,21 +5,23 @@
 # Read the reference set downloaded from IMGT
 # Read human alleles downloaded from IGPDB
 
-
 from Bio import SeqIO
 import yaml
 from app import app, db
-import sys
 from db.genomic_db import Sequence, Species
 from db.shared import delete_dependencies
+
+imgt_gapped_reference_genes = {}
+
 
 # Replace IMGT records in the database
 # This deletes all IMGT records previously in place - so all references and samples will need to be updated afterwards
 # A better implementation would update the database with changes, without breaking links from existing features
 
+
 def update_imgt():
     delete_dependencies(None)
-#    return ""
+    #    return ""
     db.session.query(Sequence).filter(Sequence.novel == 0).delete()
     db.session.commit()
     init_imgt_ref()
@@ -27,22 +29,24 @@ def update_imgt():
 
 # Read IMGT reference file and build the reference and codon usage data, using species defined in the config file
 def init_imgt_ref():
+    global imgt_gapped_reference_genes
+
     with open('track_imgt_config.yaml', 'r') as fc:
         imgt_config = yaml.load(fc, Loader=yaml.FullLoader)
 
     species = imgt_config['species']
 
-    imgt_reference_genes = None
+    imgt_reference_genes = {}
     try:
         imgt_reference_genes = read_reference(imgt_config['ogre_ref_file'], species)
-    except:
-        app.logger.error("Error parsing IMGT reference file: %s" % sys.exc_info()[0])
+    except (IndexError, KeyError, OSError, ValueError) as error:
+        app.logger.error("Error parsing IMGT reference file: %s", error)
 
-    imgt_gapped_reference_genes = None
+    imgt_gapped_reference_genes = {}
     try:
         imgt_gapped_reference_genes = read_reference(imgt_config['gapped_ogre_ref_file'], species)
-    except:
-        app.logger.error("Error parsing IMGT gapped file: %s" % sys.exc_info()[0])
+    except (IndexError, KeyError, OSError, ValueError) as error:
+        app.logger.error("Error parsing IMGT gapped file: %s", error)
 
     for species, genes in imgt_reference_genes.items():
         sp = db.session.query(Species).filter_by(name=species).one_or_none()
@@ -82,11 +86,13 @@ def read_reference(filename, species):
 
     return records
 
+
 def find_family(gene):
     if '-' not in gene:
         return None
 
     return gene.split('-')[0][4:]
+
 
 # find the 1-based index of a nucleotide in a gapped reference sequence, given its index in the ungapped sequence
 def find_gapped_index(ind_ungapped, species, gene_name):
@@ -102,7 +108,9 @@ def find_gapped_index(ind_ungapped, species, gene_name):
 
     return ind + 1
 
+
 # Gap a sequence given the closest gapped reference
+
 
 def gap_sequence(seq, ref):
     i_seq = iter(list(seq))
@@ -113,7 +121,7 @@ def gap_sequence(seq, ref):
     five_gapped = True
 
     try:
-        while(True):
+        while (True):
             r = next(i_ref)
             if r != '.':
                 five_gapped = False
@@ -129,7 +137,7 @@ def gap_sequence(seq, ref):
     # if the sequence is longer than the ref, need to add on trailing nucs
 
     try:
-        while(True):
+        while (True):
             ret += next(i_seq)
     except StopIteration:
         pass

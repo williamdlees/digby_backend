@@ -6,6 +6,7 @@ from os import listdir
 from os.path import isfile, join
 from shutil import copyfile
 
+
 def munge(project, dir, yml_file):
     with open(os.path.join(dir, yml_file)) as fi:
         pdata = yaml.load(fi)
@@ -26,7 +27,7 @@ def munge(project, dir, yml_file):
 
     haplo_path = os.path.join(dir, 'haplotypes')
     for file in listdir(haplo_path):
-        name_els = file.replace('_MC1', '').split('_')      # remove MC1 from some names in P20 June run
+        name_els = file.replace('_MC1', '').split('_')  # remove MC1 from some names in P20 June run
         file = join(haplo_path, file)
         if isfile(file) and project in file:
             sample = name_els[0] + '_' + name_els[1] + '_' + name_els[2]
@@ -47,5 +48,3 @@ munge('P17', '../TCR_July_2021/DS2', 'P17.yml')
 munge('P18', '../TCR_July_2021/DS2', 'P18.yml')
 munge('P19', '../TCR_July_2021/DS3', 'P19.yml')
 munge('P20', '../TCR_July_2021/DS4', 'P20.yml')
-
-

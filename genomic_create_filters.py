@@ -23,10 +23,12 @@ required_classes = {
 }
 
 extras = {
-    'genomic_sample_filters': """
+    'genomic_sample_filters':
+    """
     'dataset': {'model': None, 'field': None, 'fieldname': 'dataset', 'no_uniques': True},
 """,
-    'genomic_sequence_filters': """
+    'genomic_sequence_filters':
+    """
     'sample_id': {'model': None, 'field': None, 'fieldname': 'sample_id'},
     'dataset': {'model': None, 'field': None, 'fieldname': 'dataset', 'no_uniques': True},
 """
@@ -38,16 +40,29 @@ excludes = {
 }
 
 renames = {
-    'genomic_sample_filters': [
-        {'name': 'name', 'class': 'Sample', 'rename': 'sample_name'}
-    ],
+    'genomic_sample_filters': [{
+        'name': 'name',
+        'class': 'Sample',
+        'rename': 'sample_name'
+    }],
     'genomic_sequence_filters': [
-        {'name': 'name', 'class': 'Gene', 'rename': 'gene_name'},
-        {'name': 'type', 'class': 'Gene', 'rename': 'gene_type'},
-        {'name': 'name', 'class': 'Feature', 'rename': 'feature_name'},
+        {
+            'name': 'name',
+            'class': 'Gene',
+            'rename': 'gene_name'
+        },
+        {
+            'name': 'type',
+            'class': 'Gene',
+            'rename': 'gene_type'
+        },
+        {
+            'name': 'name',
+            'class': 'Feature',
+            'rename': 'feature_name'
+        },
     ],
 }
-
 
 
 def process_classes(fo, class_defs):
@@ -68,26 +83,38 @@ def process_classes(fo, class_defs):
                     continue
 
                 if required_class.__name__ in class_defs and column.name in class_defs[required_class.__name__]:
-                    help_text = class_defs[required_class.__name__][column.name]['description'].replace("'", '"').replace('\n', '')
-                    example_text = class_defs[required_class.__name__][column.name]['example'].replace("'", '"').replace('\n', '')
+                    help_text = class_defs[required_class.__name__][column.name]['description'].replace("'",
+                                                                                                        '"').replace(
+                                                                                                            '\n', '')
+                    example_text = class_defs[required_class.__name__][column.name]['example'].replace("'",
+                                                                                                       '"').replace(
+                                                                                                           '\n', '')
 
                 for rename in renames[filter]:
                     if column.name == rename['name'] and required_class.__name__ == rename['class']:
                         try:
                             renamed = True
                             if column.type.python_type is int:
-                                fo.write(f"    '{rename['rename']}': {{'model': '{required_class.__name__}', 'field': {required_class.__name__}.{column.name}.label('{rename['rename']}'), 'fieldname': '{column.name}', 'sort': 'numeric', 'help': '{help_text}', 'example': '{example_text}'}},\n")
+                                fo.write(
+                                    f"    '{rename['rename']}': {{'model': '{required_class.__name__}', 'field': {required_class.__name__}.{column.name}.label('{rename['rename']}'), 'fieldname': '{column.name}', 'sort': 'numeric', 'help': '{help_text}', 'example': '{example_text}'}},\n"
+                                )
                             else:
-                                fo.write(f"    '{rename['rename']}': {{'model': '{required_class.__name__}', 'field': {required_class.__name__}.{column.name}.label('{rename['rename']}'), 'fieldname': '{column.name}', 'help': '{help_text}', 'example': '{example_text}'}},\n")
+                                fo.write(
+                                    f"    '{rename['rename']}': {{'model': '{required_class.__name__}', 'field': {required_class.__name__}.{column.name}.label('{rename['rename']}'), 'fieldname': '{column.name}', 'help': '{help_text}', 'example': '{example_text}'}},\n"
+                                )
                         except NotImplementedError:
                             continue
 
                 if not renamed:
                     try:
                         if column.type.python_type is int:
-                            fo.write(f"    '{column.name}': {{'model': '{required_class.__name__}', 'field': {required_class.__name__}.{column.name}, 'sort': 'numeric', 'help': '{help_text}', 'example': '{example_text}'}},\n")
+                            fo.write(
+                                f"    '{column.name}': {{'model': '{required_class.__name__}', 'field': {required_class.__name__}.{column.name}, 'sort': 'numeric', 'help': '{help_text}', 'example': '{example_text}'}},\n"
+                            )
                         else:
-                            fo.write(f"    '{column.name}': {{'model': '{required_class.__name__}', 'field': {required_class.__name__}.{column.name}, 'help': '{help_text}', 'example': '{example_text}'}},\n")
+                            fo.write(
+                                f"    '{column.name}': {{'model': '{required_class.__name__}', 'field': {required_class.__name__}.{column.name}, 'help': '{help_text}', 'example': '{example_text}'}},\n"
+                            )
                     except NotImplementedError:
                         continue
 
@@ -106,6 +133,7 @@ def main():
         class_defs = read_definition_data()
         write_prelude(fo)
         process_classes(fo, class_defs)
+
 
 if __name__ == "__main__":
     main()

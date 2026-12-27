@@ -1,9 +1,7 @@
-
 # MiAIRR class definitions, based on the MiAIRR schema definition with extensions as noted in vdjbase_airr_schema_defs.xls
 # This file is created by vdjbase_create_classes.py. DO NOT UPDATE BY HAND
 
-
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, DateTime, Float
+from sqlalchemy import Column, Integer, String, Boolean, ForeignKey
 from sqlalchemy.orm import relationship
 
 from db.vdjbase_model import Base
@@ -23,8 +21,8 @@ class Sample(MiAIRR_SampleMixin, Base):
     patient_id = Column(ForeignKey('patient.id'), nullable=False, index=True)
     seq_protocol_id = Column(ForeignKey('seq_protocol.id'), nullable=False, index=True)
     study_id = Column(ForeignKey('study.id'), nullable=False, index=True)
-    tissue_pro_id = Column(ForeignKey('tissue_pro.id'), nullable=False, index=True)    
-    data_pro_id = Column(ForeignKey('data_pro.id'), nullable=False, index=True)    
+    tissue_pro_id = Column(ForeignKey('tissue_pro.id'), nullable=False, index=True)
+    data_pro_id = Column(ForeignKey('data_pro.id'), nullable=False, index=True)
     geno_detection = relationship('GenoDetection')
     seq_protocol = relationship('SeqProtocol')
     study = relationship('Study')
@@ -74,4 +72,3 @@ class GenoDetection(MiAIRR_GenoDetectionMixin, Base):
     haplotype_ver = Column(String(100))
     single_assignment = Column(Boolean)
     sample_basis = Column(String(100))
-

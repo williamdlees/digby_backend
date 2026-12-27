@@ -41,9 +41,6 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
             sample_list, wanted_genes = apply_rep_filter_params(params, sample_list, session)
             sample_list = [s[0] for s in sample_list]
 
-            i = 0
-            sample_list_len = len(sample_list)
-
             frequencies = session.query(GenesDistribution.sample_id, Gene.name, GenesDistribution.frequency)\
                 .join(Gene)\
                 .join(Sample)\
@@ -61,8 +58,11 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
     labels = ['GENE', 'FREQ']
 
     genes_frequencies_df = pd.DataFrame(columns=labels)
-    #genes_frequencies_df = pd.concat([genes_frequencies_df, pd.DataFrame([{'GENE': gene, 'FREQ': ",".join([str(x) for x in usages])} for gene, usages in genes_frequencies.items()])], axis=0, ignore_index=True)
-    genes_frequencies_df = pd.DataFrame([{'GENE': gene, 'FREQ': ",".join([str(x) for x in usages])} for gene, usages in genes_frequencies.items()])
+    # genes_frequencies_df = pd.concat([genes_frequencies_df, pd.DataFrame([{'GENE': gene, 'FREQ': ",".join([str(x) for x in usages])} for gene, usages in genes_frequencies.items()])], axis=0, ignore_index=True)
+    genes_frequencies_df = pd.DataFrame([{
+        'GENE': gene,
+        'FREQ': ",".join([str(x) for x in usages])
+    } for gene, usages in genes_frequencies.items()])
 
     input_path = make_output_file('tab')
     genes_frequencies_df.to_csv(input_path, sep='\t', index=False)
@@ -73,15 +73,11 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
     locus_order = ('sort_order' in params and params['sort_order'] == 'Locus')
     gene_order_file = get_multiple_order_file(species, samples_by_dataset.keys(), [], locus_order=locus_order)
 
-    cmd_line = ["-i", input_path,
-                "-o", output_path,
-                "-t", 'T' if format == 'html' else 'F',
-                "-c", chain,
-                "-g", gene_order_file
-                ]
+    cmd_line = [
+        "-i", input_path, "-o", output_path, "-t", 'T' if format == 'html' else 'F', "-c", chain, "-g", gene_order_file
+    ]
 
     if run_rscript(GENE_FREQUENCY_PLOT, cmd_line) and os.path.isfile(output_path) and os.path.getsize(output_path) != 0:
         return send_report(output_path, format, attachment_filename)
     else:
         raise BadRequest('No output from report')
-

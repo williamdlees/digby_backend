@@ -16,6 +16,7 @@ from receptor_utils import simple_bio_seq as simple
 
 SAMPLE_CHUNKS = 400
 
+
 def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_samples, params):
     if format not in ["html", "xls"]:
         raise BadRequest('Invalid format requested')
@@ -33,7 +34,8 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
         allele_recs = []
 
         for sample_chunk in chunk_list(rep_samples_by_dataset[dataset], SAMPLE_CHUNKS):
-            sample_list = session.query(Sample.sample_name, Sample.genotype, Sample.patient_id).filter(Sample.sample_name.in_(sample_chunk)).all()
+            sample_list = session.query(Sample.sample_name, Sample.genotype,
+                                        Sample.patient_id).filter(Sample.sample_name.in_(sample_chunk)).all()
             sample_list, wanted_genes = apply_rep_filter_params(params, sample_list, session)
             sample_list = [s[0] for s in sample_list]
 
@@ -76,7 +78,8 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
         sequence_recs = []
 
         for sample_chunk in chunk_list(gen_samples_by_dataset[dataset], SAMPLE_CHUNKS):
-            sample_list = session.query(GenomicSample.sample_name).filter(GenomicSample.sample_name.in_(sample_chunk)).all()
+            sample_list = session.query(GenomicSample.sample_name).filter(
+                GenomicSample.sample_name.in_(sample_chunk)).all()
             sample_list, wanted_genes = apply_rep_filter_params(params, sample_list, session)
             sample_list = [s[0] for s in sample_list]
 
@@ -123,7 +126,6 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
     if results:
         results = sorted(results, key=lambda x: x['score'], reverse=True)
 
-
     if format == 'html':
         target = params['sequence'].replace('\n', '').replace('\r', '').lower()
 
@@ -131,14 +133,20 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
             target = target[:-1]
 
         doc = '<html><head><title>Sequence Search Results</title></head><body>'
-        doc += f'Target sequence: <pre><code>'
+        doc += 'Target sequence: <pre><code>'
         for line in chunks(target, 80):
             doc += line + '\n'
 
         doc += '</code></pre><br>'
 
         for result in results:
-            alignment = pairwise2.align.globalms(target_seq, result['sequence'], 1, -0.5, -0.5, -0.1, one_alignment_only=True)
+            alignment = pairwise2.align.globalms(target_seq,
+                                                 result['sequence'],
+                                                 1,
+                                                 -0.5,
+                                                 -0.5,
+                                                 -0.1,
+                                                 one_alignment_only=True)
             pretty = pairwise2.format_alignment(*alignment[0])
 
             pretty = pretty.replace('\r', '')

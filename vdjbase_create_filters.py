@@ -9,7 +9,7 @@ filter_file = 'db/vdjbase_api_query_filters.py'
 prelude = '''
 # API filter definitions, based on the SQLAlchemy class definitions
 
-# This file is created programmatically by db/vdjbase_create_filters.py. DO NOT UPDATE BY HAND. 
+# This file is created programmatically by db/vdjbase_create_filters.py. DO NOT UPDATE BY HAND.
 
 from sqlalchemy import func
 from db.vdjbase_airr_model import GenoDetection, Sample, Patient, Study, TissuePro, SeqProtocol, DataPro
@@ -23,7 +23,8 @@ required_classes = {
 }
 
 extras = {
-    'sample_info_filters': """
+    'sample_info_filters':
+    """
     'allele': {'model': None, 'field': None},
 
     'haplotypes': {'model': None, 'field': None},
@@ -31,7 +32,8 @@ extras = {
 
     'dataset': {'model': None, 'field': None, 'fieldname': 'dataset', 'no_uniques': True},
 """,
-    'sequence_filters': """
+    'sequence_filters':
+    """
     'notes': {'model': 'Allele', 'field': func.group_concat(AlleleConfidenceReport.notes, '\\n').label('notes')},
     'notes_count': {'model': 'Allele', 'field': func.count(AlleleConfidenceReport.id).label('notes_count'), 'sort': 'numeric'},
 
@@ -47,19 +49,48 @@ excludes = {
 
 renames = {
     'sample_info_filters': [
-        {'name': 'name', 'class': 'Sample', 'rename': 'sample_name'},
-        {'name': 'aligner_ver', 'class': 'GenoDetection', 'rename': 'aligner_version'},
-        {'name': 'geno_tool', 'class': 'GenoDetection', 'rename': 'Genotyper_Tool'},
-        {'name': 'geno_ver', 'class': 'GenoDetection', 'rename': 'Genotyper_Version'},
-        {'name': 'haplotype_tool', 'class': 'GenoDetection', 'rename': 'Haplotyper_Tool'},
-        {'name': 'haplotype_ver', 'class': 'GenoDetection', 'rename': 'Haplotyper_Version'},
-        {'name': 'single_assignment', 'class': 'GenoDetection', 'rename': 'Single Assignment'},
+        {
+            'name': 'name',
+            'class': 'Sample',
+            'rename': 'sample_name'
+        },
+        {
+            'name': 'aligner_ver',
+            'class': 'GenoDetection',
+            'rename': 'aligner_version'
+        },
+        {
+            'name': 'geno_tool',
+            'class': 'GenoDetection',
+            'rename': 'Genotyper_Tool'
+        },
+        {
+            'name': 'geno_ver',
+            'class': 'GenoDetection',
+            'rename': 'Genotyper_Version'
+        },
+        {
+            'name': 'haplotype_tool',
+            'class': 'GenoDetection',
+            'rename': 'Haplotyper_Tool'
+        },
+        {
+            'name': 'haplotype_ver',
+            'class': 'GenoDetection',
+            'rename': 'Haplotyper_Version'
+        },
+        {
+            'name': 'single_assignment',
+            'class': 'GenoDetection',
+            'rename': 'Single Assignment'
+        },
     ],
-    'sequence_filters': [
-        {'name': 'name', 'class': 'Gene', 'rename': 'gene_name'}
-    ],
+    'sequence_filters': [{
+        'name': 'name',
+        'class': 'Gene',
+        'rename': 'gene_name'
+    }],
 }
-
 
 
 def process_classes(fo, class_defs):
@@ -87,27 +118,40 @@ def process_classes(fo, class_defs):
                         try:
                             renamed = True
 
-                            if required_class.__name__ in class_defs and rename['rename'] in class_defs[required_class.__name__]:
-                                help_text = class_defs[required_class.__name__][rename['rename']]['description'].replace("'", '"').replace('\n', '')
-                                example_text = class_defs[required_class.__name__][rename['rename']]['example'].replace("'", '"').replace('\n', '')
+                            if required_class.__name__ in class_defs and rename['rename'] in class_defs[
+                                    required_class.__name__]:
+                                help_text = class_defs[required_class.__name__][
+                                    rename['rename']]['description'].replace("'", '"').replace('\n', '')
+                                example_text = class_defs[required_class.__name__][rename['rename']]['example'].replace(
+                                    "'", '"').replace('\n', '')
 
                             if column.type.python_type is int:
-                                fo.write(f"    '{rename['rename']}': {{'model': '{required_class.__name__}', 'field': {required_class.__name__}.{column.name}.label('{rename['rename']}'), 'fieldname': '{column.name}', 'sort': 'numeric', 'help': '{help_text}', 'example': '{example_text}'}},\n")
+                                fo.write(
+                                    f"    '{rename['rename']}': {{'model': '{required_class.__name__}', 'field': {required_class.__name__}.{column.name}.label('{rename['rename']}'), 'fieldname': '{column.name}', 'sort': 'numeric', 'help': '{help_text}', 'example': '{example_text}'}},\n"
+                                )
                             else:
-                                fo.write(f"    '{rename['rename']}': {{'model': '{required_class.__name__}', 'field': {required_class.__name__}.{column.name}.label('{rename['rename']}'), 'fieldname': '{column.name}', 'help': '{help_text}', 'example': '{example_text}'}},\n")
+                                fo.write(
+                                    f"    '{rename['rename']}': {{'model': '{required_class.__name__}', 'field': {required_class.__name__}.{column.name}.label('{rename['rename']}'), 'fieldname': '{column.name}', 'help': '{help_text}', 'example': '{example_text}'}},\n"
+                                )
                         except NotImplementedError:
                             continue
 
                 if not renamed:
                     try:
                         if required_class.__name__ in class_defs and column.name in class_defs[required_class.__name__]:
-                            help_text = class_defs[required_class.__name__][column.name]['description'].replace("'", '"').replace('\n', '')
-                            example_text = class_defs[required_class.__name__][column.name]['example'].replace("'", '"').replace('\n', '')
-                            
+                            help_text = class_defs[required_class.__name__][column.name]['description'].replace(
+                                "'", '"').replace('\n', '')
+                            example_text = class_defs[required_class.__name__][column.name]['example'].replace(
+                                "'", '"').replace('\n', '')
+
                         if column.type.python_type is int:
-                            fo.write(f"    '{column.name}': {{'model': '{required_class.__name__}', 'field': {required_class.__name__}.{column.name}, 'sort': 'numeric', 'help': '{help_text}', 'example': '{example_text}'}},\n")
+                            fo.write(
+                                f"    '{column.name}': {{'model': '{required_class.__name__}', 'field': {required_class.__name__}.{column.name}, 'sort': 'numeric', 'help': '{help_text}', 'example': '{example_text}'}},\n"
+                            )
                         else:
-                            fo.write(f"    '{column.name}': {{'model': '{required_class.__name__}', 'field': {required_class.__name__}.{column.name}, 'help': '{help_text}', 'example': '{example_text}'}},\n")
+                            fo.write(
+                                f"    '{column.name}': {{'model': '{required_class.__name__}', 'field': {required_class.__name__}.{column.name}, 'help': '{help_text}', 'example': '{example_text}'}},\n"
+                            )
                     except NotImplementedError:
                         continue
 

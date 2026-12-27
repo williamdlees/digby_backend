@@ -7,9 +7,9 @@ from time import sleep
 
 import yaml
 import urllib.request
-import hashlib
 import json
 from urllib.error import URLError, HTTPError
+
 
 def main(argv):
     parser = argparse.ArgumentParser(description='Run or configure tests')
@@ -69,7 +69,6 @@ def main(argv):
             print('Error: failed to reach the server.')
             print('Reason: ', e.reason)
 
-
         job_id = resp['id']
         status = resp['status']
         status_check_url = test_spec['url'].split('run')[0] + 'status/' + job_id
@@ -102,14 +101,12 @@ def main(argv):
 
         if resp['results']['status'] == 'ok':
             file_url = resp['results']['url']
-            hash_md5 = None
             checksum = None
 
             try:
                 with urllib.request.urlopen(file_url) as response:
                     with open(newfile, 'wb') as fo:
                         content = response.read()
-                        hash_md5 = hashlib.md5(content)
                         checksum = len(content)
                         fo.write(content)
             except HTTPError as e:
@@ -120,7 +117,6 @@ def main(argv):
                 print('Reason: ', e.reason)
                 exit()
             else:
-                # checksum = hash_md5.hexdigest()
                 if test_spec['checksum'] == '':
                     test_specs[test_spec['test_num']]['checksum'] = checksum
                     print('New test, checksum updated')
@@ -133,9 +129,6 @@ def main(argv):
 
     with open('test_def.yaml', 'w') as fo:
         fo.write(yaml.dump(test_specs))
-
-
-
 
 
 if __name__ == "__main__":

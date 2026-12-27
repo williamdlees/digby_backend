@@ -56,7 +56,6 @@ else:
     os.environ['R_LIBS'] = ':'.join(r_libs)
 """
 
-
 mail = Mail(app)
 custom_logging.init_logging(app, mail)
 
@@ -66,27 +65,23 @@ qtl_dbs = study_data_db_init(os.path.join(app.config['STATIC_PATH'], 'study_data
     if os.path.isdir(os.path.join(app.config['STATIC_PATH'], 'study_data/QTL/db')) else {}
 madc_index = madc_init(app)
 
-from api.restx import api
-from api.genomic.genomic import ns as genomic
-from api.vdjbase.vdjbase import ns as vdjbase
-from api.reports.reports import ns as reports
-from api.refbook.refbook import ns as refbook
-from api.refbook.sunburst import ns as refbook_sunburst
-from api.refbook.tree import ns as refbook_tree
-from api.qtl.qtl import ns as qtl
+from api.restx import api  # noqa: E402
+from api.genomic.genomic import ns as genomic  # noqa: E402
+from api.vdjbase.vdjbase import ns as vdjbase  # noqa: E402
+from api.reports.reports import ns as reports  # noqa: E402
+from api.refbook.refbook import ns as refbook  # noqa: E402
+from api.refbook.sunburst import ns as refbook_sunburst  # noqa: E402
+from api.refbook.tree import ns as refbook_tree  # noqa: E402
+from api.qtl.qtl import ns as qtl  # noqa: E402
 # tree and region build their namespace with api.namespace(), which registers it
 # on import, so importing them is all the wiring they need. Bind them under a
 # different name: `import api.refbook.tree` would rebind `api` here to the
 # package, shadowing the Api object imported from api.restx.
-from api.qtl import region as _qtl_region          # noqa: F401
-from api.qtl import pairing as _qtl_pairing        # noqa: F401
-from api.qtl import summary as _qtl_summary        # noqa: F401
-from api.system.system import ns as system, digby_protected
+from api.qtl import region as _qtl_region  # noqa: F401,E402
+from api.qtl import pairing as _qtl_pairing  # noqa: F401,E402
+from api.qtl import summary as _qtl_summary  # noqa: F401,E402
+from api.system.system import ns as system, digby_protected  # noqa: E402
 
-from db.genomic_db import *
-import db.vdjbase_maint
-import db.vdjbase_export
-from db.vdjbase_igsnper import do_igsnper
 
 migrate = Migrate(app, sql_db)
 
@@ -102,7 +97,7 @@ api.add_namespace(refbook_tree)
 api.add_namespace(qtl)
 app.register_blueprint(blueprint)
 
-from api_v1.open_api import api_bp
+from api_v1.open_api import api_bp  # noqa: E402
 
 # PROXY_PREFIX is needed to get around a bug in swagger_ui: https://github.com/PWZER/swagger-ui-py/issues/34
 # When this is fixed, ProxyFix will take care of things and the special location for /admin/api_v1 in nginix confs can be removed
@@ -111,13 +106,7 @@ app.register_blueprint(api_bp, url_prefix="/api/v1")
 
 SWAGGER_URL = "/api/v1"
 API_URL = '/static/vdjbase-api-openapi3.yaml'
-swaggerui_blueprint = get_swaggerui_blueprint(
-    SWAGGER_URL,
-    API_URL,
-    config={
-        'app_name': "VDJbase Open API v1"
-    }
-)
+swaggerui_blueprint = get_swaggerui_blueprint(SWAGGER_URL, API_URL, config={'app_name': "VDJbase Open API v1"})
 
 
 @app.route('/schema/<path:filename>')
@@ -130,13 +119,15 @@ app.register_blueprint(swaggerui_blueprint, url_prefix=SWAGGER_URL)
 with open('schema/vdjbase-api-openapi3.yaml', 'r') as f:
     openapi_schema = yaml.safe_load(f)
 
-from api.reports.reports import load_report_defs
+from api.reports.reports import load_report_defs  # noqa: E402
+
 load_report_defs()
 
-from flask_jwt_extended import JWTManager
+from flask_jwt_extended import JWTManager  # noqa: E402
 
 app.config["JWT_TOKEN_LOCATION"] = ["headers", "cookies"]
 jwt = JWTManager(app)
+
 
 @app.route('/static/<path:path>', methods=['GET', 'POST'])
 def static(path):
@@ -145,7 +136,7 @@ def static(path):
     else:
         return send_from_directory(app.config['STATIC_PATH'], path)
 
+
 @digby_protected()
 def send_from_gff(path):
     return send_from_directory(app.config['STATIC_PATH'], path)
-

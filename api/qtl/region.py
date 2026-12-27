@@ -38,8 +38,7 @@ from db.qtl_model import Asc, UsageAssociation, Variant
 # Its own namespace so it can be registered separately, but mounted on the guQTL
 # path: this is one more question about a guQTL variant, so it belongs beside the
 # endpoints that answer the others rather than on a prefix of its own.
-ns = api.namespace('qtl_region', path='/qtl',
-                   description='The genomic neighbourhood of a guQTL variant')
+ns = api.namespace('qtl_region', path='/qtl', description='The genomic neighbourhood of a guQTL variant')
 
 DEFAULT_WINDOW = 20000
 MAX_WINDOW = 2000000
@@ -72,8 +71,7 @@ def _annotation_dir():
     `secret.cfg` (or the environment) wins; otherwise the deployment is expected
     to place the release beside the databases it annotates.
     """
-    return (app.config.get('QTL_ANNOTATION_PATH')
-            or os.environ.get('QTL_ANNOTATION_PATH')
+    return (app.config.get('QTL_ANNOTATION_PATH') or os.environ.get('QTL_ANNOTATION_PATH')
             or os.path.join(app.config['STATIC_PATH'], 'study_data/QTL/annotation'))
 
 
@@ -90,9 +88,8 @@ def _bed(name):
     if not os.path.isdir(directory):
         # returning nothing here would report every variant as intergenic, which
         # is a wrong answer rather than a missing one
-        raise FileNotFoundError(
-            f'guQTL annotation not found at {directory}. This is the BED release the '
-            'analysis was run against; set QTL_ANNOTATION_PATH to point at it.')
+        raise FileNotFoundError(f'guQTL annotation not found at {directory}. This is the BED release the '
+                                'analysis was run against; set QTL_ANNOTATION_PATH to point at it.')
 
     path = os.path.join(directory, name + '.bed')
     stamp = os.path.getmtime(path) if os.path.exists(path) else None
@@ -131,23 +128,25 @@ def _release(directory):
 
 
 def _overlapping(name, contig, start, end):
-    return [row for row in _bed(name)
-            if row[0] == contig and row[1] <= end and row[2] >= start]
+    return [row for row in _bed(name) if row[0] == contig and row[1] <= end and row[2] >= start]
 
 
 @ns.route('/region/<string:species>/<string:locus>/<path:variant>')
 @api.response(404, 'Species, locus or variant not found')
 class QtlRegionApi(Resource):
-    @api.param('project', 'Project to use. Required when multiple projects have results for this locus.',
-               _in='query', type='string')
-    @api.param('window', 'Width in base pairs, centred on the variant; clamped to 200-2000000.',
-               _in='query', type='integer', default=DEFAULT_WINDOW)
-    @api.param('start', 'Start of an explicit 1-based inclusive range; requires end.',
-               _in='query', type='integer')
-    @api.param('end', 'End of an explicit 1-based inclusive range; requires start.',
-               _in='query', type='integer')
-    @api.param('asc', 'Optional ASC name to use for neighbouring variant signals.',
-               _in='query', type='string')
+
+    @api.param('project',
+               'Project to use. Required when multiple projects have results for this locus.',
+               _in='query',
+               type='string')
+    @api.param('window',
+               'Width in base pairs, centred on the variant; clamped to 200-2000000.',
+               _in='query',
+               type='integer',
+               default=DEFAULT_WINDOW)
+    @api.param('start', 'Start of an explicit 1-based inclusive range; requires end.', _in='query', type='integer')
+    @api.param('end', 'End of an explicit 1-based inclusive range; requires start.', _in='query', type='integer')
+    @api.param('asc', 'Optional ASC name to use for neighbouring variant signals.', _in='query', type='string')
     @digby_protected()
     def get(self, species, locus, variant):
         """ Returns the genes, functional elements and tested variants around a variant
@@ -206,8 +205,7 @@ class QtlRegionApi(Resource):
         if annotated:
             for name, (feature, kind) in BED_KINDS.items():
                 for _, first, last, gene in _overlapping(name, record.contig, start, end):
-                    row = {'name': gene, 'start': first, 'end': last,
-                           'feature': feature, 'kind': kind}
+                    row = {'name': gene, 'start': first, 'end': last, 'feature': feature, 'kind': kind}
                     (genes if kind == 'gene' else features).append(row)
 
         genes.sort(key=lambda g: g['start'])
@@ -217,21 +215,33 @@ class QtlRegionApi(Resource):
             'species': species,
             'locus': locus,
             'contig': record.contig,
-            'window': {'start': start, 'end': end, 'size': end - start,
-                       'centre': record.pos},
+            'window': {
+                'start': start,
+                'end': end,
+                'size': end - start,
+                'centre': record.pos
+            },
             'asc': asc,
-            'variant': {'variant': record.variant, 'contig': record.contig,
-                        'pos': record.pos, 'maf': record.maf, 'gene': record.gene,
-                        'feature': record.feature, 'sub_feature': record.sub_feature,
-                        'distance_to_gene': record.distance_to_gene},
+            'variant': {
+                'variant': record.variant,
+                'contig': record.contig,
+                'pos': record.pos,
+                'maf': record.maf,
+                'gene': record.gene,
+                'feature': record.feature,
+                'sub_feature': record.sub_feature,
+                'distance_to_gene': record.distance_to_gene
+            },
             'genes': genes,
             'features': features,
             'variants': _neighbours(session, record, start, end, asc),
             'thresholds': _thresholds(session),
             # said rather than implied: an unconfigured annotation directory draws
             # an empty track, and an empty track must not read as empty sequence
-            'annotation': {'available': annotated,
-                           'source': _release(directory) if annotated else None},
+            'annotation': {
+                'available': annotated,
+                'source': _release(directory) if annotated else None
+            },
         }
 
 
@@ -242,27 +252,28 @@ def _neighbours(session, record, start, end, asc=None):
     one mark. Without an ASC that is the variant's strongest signal against any of
     them, which is what the Manhattan view shows too.
     """
-    query = (
-        session.query(Variant.variant, Variant.pos, Variant.maf, Variant.gene,
-                      Variant.feature, Variant.sub_feature,
-                      func.max(UsageAssociation.neglog10_p),
-                      cast(UsageAssociation.significant, Integer),
-                      Asc.asc)
-        .join(UsageAssociation, UsageAssociation.variant_id == Variant.id)
-        .join(Asc, Asc.id == UsageAssociation.asc_id)
-        .filter(Variant.contig == record.contig,
-                Variant.pos >= start, Variant.pos <= end)
-        .group_by(Variant.id)
-    )
+    query = (session.query(Variant.variant, Variant.pos, Variant.maf, Variant.gene, Variant.feature,
+                           Variant.sub_feature, func.max(UsageAssociation.neglog10_p),
+                           cast(UsageAssociation.significant, Integer),
+                           Asc.asc).join(UsageAssociation, UsageAssociation.variant_id == Variant.id).join(
+                               Asc, Asc.id == UsageAssociation.asc_id).filter(Variant.contig == record.contig,
+                                                                              Variant.pos >= start,
+                                                                              Variant.pos <= end).group_by(Variant.id))
     if asc:
         query = query.filter(Asc.asc == asc)
 
-    rows = [{'variant': name, 'pos': pos, 'maf': maf, 'gene': gene,
-             'feature': feature, 'sub_feature': sub_feature,
-             'neglog10_p': neglog10_p, 'significant': bool(significant),
-             'asc': best_asc, 'selected': name == record.variant}
-            for name, pos, maf, gene, feature, sub_feature, neglog10_p,
-                significant, best_asc in query.all()]
+    rows = [{
+        'variant': name,
+        'pos': pos,
+        'maf': maf,
+        'gene': gene,
+        'feature': feature,
+        'sub_feature': sub_feature,
+        'neglog10_p': neglog10_p,
+        'significant': bool(significant),
+        'asc': best_asc,
+        'selected': name == record.variant
+    } for name, pos, maf, gene, feature, sub_feature, neglog10_p, significant, best_asc in query.all()]
     rows.sort(key=lambda v: v['pos'])
     return rows
 
@@ -281,10 +292,8 @@ def _self_check():
     #    L-PART2, V-REGION, heptamer, spacer, nonamer, end to end with no gap and
     #    no overlap. Reading the BED as half-open opens a 1 bp gap at every join.
     for gene, contig in (('IGLV3-16', 'chr22'), ('IGKV1-17', 'chr2')):
-        parts = sorted((first, last, kind)
-                       for name, (_, kind) in BED_KINDS.items() if kind != 'gene'
-                       for c, first, last, g in _bed(name)
-                       if g == gene and c == contig)
+        parts = sorted((first, last, kind) for name, (_, kind) in BED_KINDS.items() if kind != 'gene'
+                       for c, first, last, g in _bed(name) if g == gene and c == contig)
         body = [row for row in _bed('gene') if row[3] == gene and row[0] == contig]
         assert len(body) == 1, gene
         assert parts[0][0] == body[0][1] and parts[-1][1] == body[0][2], (gene, parts)
@@ -295,14 +304,16 @@ def _self_check():
     #    sits on the interval's last base under the correct frame and outside it
     #    under the wrong one, which is what makes it a test rather than a sample.
     def feature_at(contig, pos, gene):
-        return {kind for name, (_, kind) in BED_KINDS.items()
-                for c, first, last, g in _bed(name)
-                if c == contig and g == gene and first <= pos <= last}
+        return {
+            kind
+            for name, (_, kind) in BED_KINDS.items() for c, first, last, g in _bed(name)
+            if c == contig and g == gene and first <= pos <= last
+        }
 
     assert 'spacer' in feature_at('chr22', 23170898, 'IGLV3-16')
     assert 'gene' in feature_at('chr22', 23170898, 'IGLV3-16')
-    assert not feature_at('chr22', 22756855, 'IGLV9-49')      # 48 bp upstream, outside
+    assert not feature_at('chr22', 22756855, 'IGLV9-49')  # 48 bp upstream, outside
     body = [r for r in _bed('gene') if r[3] == 'IGLV9-49'][0]
-    assert body[1] - 22756855 == 49, body    # the database says 48: see the docstring
+    assert body[1] - 22756855 == 49, body  # the database says 48: see the docstring
 
     print('coordinate frame OK')

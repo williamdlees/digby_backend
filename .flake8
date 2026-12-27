@@ -10,4 +10,6 @@ extend-exclude =
 extend-ignore =
     E501,
     E203,
-    W503
+    W503,
+    F403,
+    F405

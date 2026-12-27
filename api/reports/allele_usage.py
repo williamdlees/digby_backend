@@ -18,7 +18,6 @@ ALLELE_USAGE_SCRIPT = 'Alleles_Usage.R'
 SAMPLE_CHUNKS = 400
 
 
-
 def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_samples, params):
     if format != 'html':
         raise BadRequest('Invalid format requested')
@@ -45,7 +44,8 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
         allele_recs = []
 
         for sample_chunk in chunk_list(rep_samples_by_dataset[dataset], SAMPLE_CHUNKS):
-            sample_list = session.query(Sample.sample_name, Sample.genotype, Sample.patient_id).filter(Sample.sample_name.in_(sample_chunk)).all()
+            sample_list = session.query(Sample.sample_name, Sample.genotype,
+                                        Sample.patient_id).filter(Sample.sample_name.in_(sample_chunk)).all()
             sample_list, wanted_genes = apply_rep_filter_params(params, sample_list, session)
             sample_list = [s[0] for s in sample_list]
 
@@ -93,13 +93,13 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
             # If we have both an unambiguous allele and an ambiguous allele containing that unambiguous one,
             # drop the unambiguous one because it is already counted
 
-            if(params['ambiguous_alleles'] != 'Exclude'):
+            if (params['ambiguous_alleles'] != 'Exclude'):
                 patterns = session.query(AllelesPattern.pattern_id)\
                     .filter(AllelesPattern.allele_in_p_id.in_(gene_allele_names))\
                     .filter(AllelesPattern.pattern_id.in_(gene_allele_names))\
                     .all()
 
-                if patterns is not None and len(patterns) >0:
+                if patterns is not None and len(patterns) > 0:
                     patterns = set([pattern[0] for pattern in patterns])
                     gene_allele_names = gene_allele_names - patterns
 
@@ -113,7 +113,8 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
         allele_recs = []
 
         for sample_chunk in chunk_list(gen_samples_by_dataset[dataset], SAMPLE_CHUNKS):
-            sample_list = session.query(GenomicSample.sample_name).filter(GenomicSample.sample_name.in_(sample_chunk)).all()
+            sample_list = session.query(GenomicSample.sample_name).filter(
+                GenomicSample.sample_name.in_(sample_chunk)).all()
             sample_list, wanted_genes = apply_rep_filter_params(params, sample_list, session)
             sample_list = [s[0] for s in sample_list]
 
@@ -170,13 +171,9 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
     df.to_csv(input_path, sep='\t', index=False)
     output_path = make_output_file('html')
 
-    cmd_line = ["-i", input_path,
-                "-o", output_path,
-                "-c", chain
-                ]
+    cmd_line = ["-i", input_path, "-o", output_path, "-c", chain]
 
     if run_rscript(ALLELE_USAGE_SCRIPT, cmd_line) and os.path.isfile(output_path) and os.path.getsize(output_path) != 0:
         return send_report(output_path, format)
     else:
         raise BadRequest('No output from report')
-

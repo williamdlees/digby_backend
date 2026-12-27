@@ -7,12 +7,13 @@ from flask_restx import Resource, reqparse
 from api.reports.genotypes import process_genomic_genotype
 from api.restx import api
 from sqlalchemy import inspect, func, distinct
+from sqlalchemy.exc import SQLAlchemyError
 from math import ceil
 from werkzeug.exceptions import BadRequest
 
 from api.system.system import digby_protected
 from db.genomic_db import RefSeq, Feature, Sequence, SampleSequence, Gene, SequenceFeature, AlleleAliasSets
-from db.genomic_airr_model import Sample, Study, Patient, SeqProtocol, TissuePro, DataPro, Base
+from db.genomic_airr_model import Sample, Study, Patient, SeqProtocol, TissuePro, DataPro
 from db.genomic_api_query_filters import genomic_sequence_filters, genomic_sample_filters
 
 import json
@@ -25,8 +26,7 @@ from api.vdjbase.vdjbase import get_vdjbase_species
 
 # Return SqlAlchemy row as a dict, using correct column names
 def object_as_dict(obj):
-    return {c.key: getattr(obj, c.key)
-            for c in inspect(obj).mapper.column_attrs}
+    return {c.key: getattr(obj, c.key) for c in inspect(obj).mapper.column_attrs}
 
 
 GENOMIC_SAMPLE_PATH = os.path.join(app.config['STATIC_PATH'], 'study_data/Genomic/samples')
@@ -41,6 +41,7 @@ def get_genomic_species():
 @ns.route('/species')
 @api.response(404, 'No species available!')
 class SpeciesApi(Resource):
+
     @digby_protected()
     def get(self):
         """ Returns the list of species for which information is held """
@@ -58,7 +59,7 @@ def get_genomic_datasets(species):
         for k, v in genomic_dbs[species].items():
             try:
                 created = v.created.strftime('%Y-%m-%d')
-            except:
+            except (AttributeError, TypeError, ValueError):
                 created = ''
             datasets.append({'dataset': k, 'description': v.description, 'created': created})
         return datasets
@@ -69,6 +70,7 @@ def get_genomic_datasets(species):
 @ns.route('/data_sets/<string:species>')
 @api.response(404, 'No data sets available for that species.')
 class DataSetAPI(Resource):
+
     @digby_protected()
     def get(self, species):
         """ Returns the list of data sets for the selected species """
@@ -84,6 +86,7 @@ def get_genomic_db(species, dataset):
 
 @ns.route('/dataset_info/<string:species>/<string:dataset>')
 class DataSetInfoAPI(Resource):
+
     @digby_protected()
     def get(self, species, dataset):
         """Returns information and statistics on the dataset"""
@@ -96,30 +99,34 @@ class DataSetInfoAPI(Resource):
         stats['description'] = genomic_dbs[species][dataset].description
         stats['total_subjects'] = session.query(Patient.id).count()
         stats['total_samples'] = session.query(Sample.id).count()
-        stats['sex_count'] = session.query(Patient.sex, func.count(Patient.sex)).group_by(Patient.sex).order_by(func.count(Patient.sex).desc()).all()
-        stats['study_count'] = session.query(Study.study_name, func.count(Sample.sample_name)).join(Sample, Sample.study_id == Study.id).group_by(Study.study_name).order_by(func.count(Sample.sample_name).desc()).all()
-        stats['condition_count'] = session.query(Patient.disease_diagnosis_label, func.count(Patient.disease_diagnosis_label)).group_by(Patient.disease_diagnosis_label).order_by(func.count(Patient.disease_diagnosis_label).desc()).all()
+        stats['sex_count'] = session.query(Patient.sex, func.count(Patient.sex)).group_by(Patient.sex).order_by(
+            func.count(Patient.sex).desc()).all()
+        stats['study_count'] = session.query(Study.study_name, func.count(Sample.sample_name)).join(
+            Sample, Sample.study_id == Study.id).group_by(Study.study_name).order_by(
+                func.count(Sample.sample_name).desc()).all()
+        stats['condition_count'] = session.query(Patient.disease_diagnosis_label,
+                                                 func.count(Patient.disease_diagnosis_label)).group_by(
+                                                     Patient.disease_diagnosis_label).order_by(
+                                                         func.count(Patient.disease_diagnosis_label).desc()).all()
         stats['condition_count'] = [x for x in stats['condition_count'] if x[0] is not None]
         total_with_condition = sum([x[1] for x in stats['condition_count']])
         stats['condition_count'].append(('Unreported', stats['total_subjects'] - total_with_condition))
-        stats['ethnicity'] = session.query(Patient.ethnicity,  func.count(Patient.ethnicity)).group_by(Patient.ethnicity).order_by(func.count(Patient.ethnicity).desc()).all()
+        stats['ethnicity'] = session.query(Patient.ethnicity,
+                                           func.count(Patient.ethnicity)).group_by(Patient.ethnicity).order_by(
+                                               func.count(Patient.ethnicity).desc()).all()
         stats['celltype_count'] = 0
-        stats['tissue_count'] = session.query(TissuePro.tissue_label, func.count(TissuePro.tissue_label)).group_by(TissuePro.tissue_label).order_by(func.count(TissuePro.tissue_label).desc()).all()
-        studies = session.query(
-            Study.study_name,
-            Study.study_id,
-            Study.lab_address,
-            Study.num_subjects,
-            Study.num_samples,
-            Study.pub_ids,
-            Study.accession_reference
-        ).all()
+        stats['tissue_count'] = session.query(TissuePro.tissue_label, func.count(TissuePro.tissue_label)).group_by(
+            TissuePro.tissue_label).order_by(func.count(TissuePro.tissue_label).desc()).all()
+        studies = session.query(Study.study_name, Study.study_id, Study.lab_address, Study.num_subjects,
+                                Study.num_samples, Study.pub_ids, Study.accession_reference).all()
         stats['studies'] = []
 
         for row in studies:
             row = row._asdict()
-            row['subjects_in_vdjbase'] = session.query(Study.id).join(Patient, Patient.study_id == Study.id).filter(Study.study_name == row['study_name']).count()
-            row['samples_in_vdjbase'] = session.query(Study.id).join(Sample, Sample.study_id == Study.id).filter(Study.study_name == row['study_name']).count()
+            row['subjects_in_vdjbase'] = session.query(Study.id).join(
+                Patient, Patient.study_id == Study.id).filter(Study.study_name == row['study_name']).count()
+            row['samples_in_vdjbase'] = session.query(Study.id).join(
+                Sample, Sample.study_id == Study.id).filter(Study.study_name == row['study_name']).count()
             row['study_id'] = link_convert(row['study_id'])
             row['pub_ids'] = link_convert(row['pub_ids'])
             stats['studies'].append(row)
@@ -146,7 +153,7 @@ def link_convert(item):
             el = el.replace('PMID:', '')
             el = el.strip()
             el = f'https://pubmed.ncbi.nlm.nih.gov/{el}'
-        elif ' ' not in el:   # general safety measure for things that won't translate
+        elif ' ' not in el:  # general safety measure for things that won't translate
             if 'PRJNA' in el:
                 el = f'https://www.ncbi.nlm.nih.gov/bioproject/?term={el}'
             elif 'PRJEB' in el:
@@ -163,6 +170,7 @@ def link_convert(item):
 
 @ns.route('/subject_info/<string:species>/<string:dataset>/<string:sample_id>')
 class SubjectInfoApi(Resource):
+
     @digby_protected()
     def get(self, species, dataset, sample_id):
         """ Returns information on the selected sample """
@@ -172,6 +180,7 @@ class SubjectInfoApi(Resource):
 
 @ns.route('/all_samples_info/<string:species>/<string:dataset>')
 class AllSamplesInfoApi(Resource):
+
     @digby_protected()
     def get(self, species, dataset):
         """ Returns information on all samples """
@@ -252,7 +261,7 @@ range_arguments.add_argument('end', type=int, required=True, location='args')
 def enumerate_feature(f):
     ret = {
         'type': f.feature,
-#        'name' : f.name,
+        #        'name' : f.name,
         'start': f.start,
         'end': f.end,
         'score': f.score if f.score else 0,
@@ -283,7 +292,6 @@ filter_arguments.add_argument('cols', type=str, location='args')
 
 # borrowed from sqlalchemy-filters
 
-
 OPERATORS = {
     '==': lambda f, a: f == a,
     '!=': lambda f, a: f != a,
@@ -304,6 +312,7 @@ OPERATORS = {
 @ns.route('/sequences/<string:species>/<string:genomic_datasets>')
 @api.response(404, 'Reference sequence not found.')
 class SequencesAPI(Resource):
+
     @digby_protected()
     @api.expect(filter_arguments, validate=True)
     def get(self, species, genomic_datasets):
@@ -315,7 +324,8 @@ class SequencesAPI(Resource):
 
         required_cols = json.loads(args['cols'])
         genomic_datasets = genomic_datasets.split(',')
-        ret, required_cols, _ = find_genomic_sequences(required_cols, genomic_datasets, species, json.loads(args['filter']) if args['filter'] else [])
+        ret, required_cols, _ = find_genomic_sequences(required_cols, genomic_datasets, species,
+                                                       json.loads(args['filter']) if args['filter'] else [])
 
         gene_order = {}
         set_index = 0
@@ -332,7 +342,8 @@ class SequencesAPI(Resource):
 
         for s in ret:
             for f in required_cols:
-                if 'field' in genomic_sequence_filters[f] and genomic_sequence_filters[f]['field'] is not None and 'no_uniques' not in genomic_sequence_filters[f]:
+                if 'field' in genomic_sequence_filters[f] and genomic_sequence_filters[f][
+                        'field'] is not None and 'no_uniques' not in genomic_sequence_filters[f]:
                     el = s[f]
 
                     if f not in s:
@@ -350,7 +361,6 @@ class SequencesAPI(Resource):
                     if el not in uniques[f]:
                         uniques[f].append(el)
 
-
         def allele_sort_key(name):
             if gene_order is None or len(gene_order) == 0:
                 return fallback_allele_sort_key(name)
@@ -360,8 +370,7 @@ class SequencesAPI(Resource):
             else:
                 gene = (name, '')
 
-            return((gene_order[gene[0]] if gene[0] in gene_order else 999, gene[1]))
-
+            return ((gene_order[gene[0]] if gene[0] in gene_order else 999, gene[1]))
 
         def fallback_allele_sort_key(x):
             if x is None or x == '' or 'IG' not in x:
@@ -378,7 +387,6 @@ class SequencesAPI(Resource):
             elif '-' in name:
                 fam, num, = name.split('-', 1)
             else:
-                fam = ''
                 num = name
 
             if '.' in num:
@@ -386,8 +394,7 @@ class SequencesAPI(Resource):
             if '-' in num:
                 num = num.split('-', 1)[0]
             num = num.zfill(8)
-            return seg+num+allele
-
+            return seg + num + allele
 
         def num_sort_key(x):
             if x is None or x == '':
@@ -395,7 +402,7 @@ class SequencesAPI(Resource):
             else:
                 try:
                     return float(x)
-                except:
+                except (TypeError, ValueError, OverflowError):
                     return 0
 
         for f in required_cols:
@@ -406,10 +413,10 @@ class SequencesAPI(Resource):
                     uniques[f].sort(key=allele_sort_key)
                 else:
                     uniques[f].sort(key=lambda x: (x is None or x == '', x))
-            except:
+            except TypeError:
                 pass
 
-        sort_specs = json.loads(args['sort_by']) if ('sort_by' in args and args['sort_by'] != None) else []
+        sort_specs = json.loads(args['sort_by']) if ('sort_by' in args and args['sort_by'] is not None) else []
         if len(sort_specs) == 0:
             sort_specs = [{'field': 'name', 'order': 'asc'}]
 
@@ -419,9 +426,13 @@ class SequencesAPI(Resource):
                 if 'sort' in genomic_sequence_filters[f] and genomic_sequence_filters[f]['sort'] == 'numeric':
                     ret = sorted(ret, key=lambda x: num_sort_key(x[spec['field']]), reverse=(spec['order'] == 'desc'))
                 elif 'sort' in genomic_sequence_filters[f] and genomic_sequence_filters[f]['sort'] == 'gene':
-                    ret = sorted(ret, key=lambda x: allele_sort_key(x[spec['field']]), reverse=(spec['order'] == 'desc'))
+                    ret = sorted(ret,
+                                 key=lambda x: allele_sort_key(x[spec['field']]),
+                                 reverse=(spec['order'] == 'desc'))
                 else:
-                    ret = sorted(ret, key=lambda x : (x[spec['field']] is None,  x[spec['field']]), reverse=(spec['order'] == 'desc'))
+                    ret = sorted(ret,
+                                 key=lambda x: (x[spec['field']] is None, x[spec['field']]),
+                                 reverse=(spec['order'] == 'desc'))
 
         total_size = len(ret)
 
@@ -431,7 +442,7 @@ class SequencesAPI(Resource):
         # alias mapping must be the same for all datasets
         try:
             aliases = db.session.query(AlleleAliasSets.set_name, AlleleAliasSets.alias_number).all()
-        except:
+        except SQLAlchemyError:
             aliases = []
 
         extra_cols = []
@@ -443,14 +454,14 @@ class SequencesAPI(Resource):
                 'type': 'string',
                 'size': 'small-col',
                 'description': f'name in {alias[0]} set, if included in that set'
-                })
+            })
 
         if args['page_size']:
             if 'page_number' not in args or args['page_number'] is None:
                 raise BadRequest('page_number must be specified if page_size is specified')
-            
+
             first = (args['page_number']) * args['page_size']
-            ret = ret[first: first + args['page_size']]
+            ret = ret[first:first + args['page_size']]
 
         foo = {
             'sequences': ret,
@@ -458,7 +469,7 @@ class SequencesAPI(Resource):
             'total_items': total_size,
             'extra_cols': extra_cols,
             'page_size': args['page_size'],
-            'pages': ceil((total_size*1.0)/args['page_size']) if args['page_size'] else 1
+            'pages': ceil((total_size * 1.0) / args['page_size']) if args['page_size'] else 1
         }
 
         return foo, 200
@@ -475,7 +486,7 @@ def find_genomic_sequences(required_cols, genomic_datasets, species, genomic_fil
 
     try:
         aliases = db.session.query(AlleleAliasSets.set_name, AlleleAliasSets.alias_number).all()
-    except:
+    except SQLAlchemyError:
         aliases = []
 
     alias_dict = {f'alias_{alias[1]}': alias[0] for alias in aliases}
@@ -495,11 +506,12 @@ def find_genomic_sequences(required_cols, genomic_datasets, species, genomic_fil
         if 'sequence' in required_cols and 'gapped_sequence' not in required_cols:
             required_cols.append('gapped_sequence')
 
-        attribute_query = [
-            genomic_sequence_filters['name']['field']]  # the query requires the first field to be from Sequence
+        attribute_query = [genomic_sequence_filters['name']['field']
+                           ]  # the query requires the first field to be from Sequence
 
         for col in required_cols:
-            if col != 'name' and 'field' in genomic_sequence_filters[col] and genomic_sequence_filters[col]['field'] is not None:
+            if col != 'name' and 'field' in genomic_sequence_filters[col] and genomic_sequence_filters[col][
+                    'field'] is not None:
                 attribute_query.append(genomic_sequence_filters[col]['field'])
 
         seq_query = db.session.query(*attribute_query)
@@ -515,9 +527,11 @@ def find_genomic_sequences(required_cols, genomic_datasets, species, genomic_fil
         if len(genomic_filters) > 0:
             for f in genomic_filters:
                 try:
-                    if 'fieldname' in genomic_sequence_filters[f['field']] and genomic_sequence_filters[f['field']]['fieldname'] == 'sample_count':
+                    if 'fieldname' in genomic_sequence_filters[f['field']] and genomic_sequence_filters[
+                            f['field']]['fieldname'] == 'sample_count':
                         sample_count_filters.append(f)
-                    elif 'fieldname' in genomic_sequence_filters[f['field']] and genomic_sequence_filters[f['field']]['fieldname'] == 'sample_id':
+                    elif 'fieldname' in genomic_sequence_filters[f['field']] and genomic_sequence_filters[
+                            f['field']]['fieldname'] == 'sample_id':
                         sample_id_filter = f
                     elif f['field'] == 'dataset':
                         if f['op'] == 'in' and dataset not in f['value']:
@@ -533,14 +547,29 @@ def find_genomic_sequences(required_cols, genomic_datasets, species, genomic_fil
                             f['value'] = value
                         elif '(blank)' in f['value']:
                             value_specs = [
-                                {'model': genomic_sequence_filters[f['field']]['model'], 'field': f['field'], 'op': 'is_null', 'value': ''},
-                                {'model': genomic_sequence_filters[f['field']]['model'], 'field': f['field'], 'op': '==', 'value': ''},
+                                {
+                                    'model': genomic_sequence_filters[f['field']]['model'],
+                                    'field': f['field'],
+                                    'op': 'is_null',
+                                    'value': ''
+                                },
+                                {
+                                    'model': genomic_sequence_filters[f['field']]['model'],
+                                    'field': f['field'],
+                                    'op': '==',
+                                    'value': ''
+                                },
                             ]
 
                             for v in f['value']:
                                 if v != '(blank)':
-                                    value_specs.append({'model': genomic_sequence_filters[f['field']]['model'], 'field': f['field'], 'op': '==', 'value': v})
-                            
+                                    value_specs.append({
+                                        'model': genomic_sequence_filters[f['field']]['model'],
+                                        'field': f['field'],
+                                        'op': '==',
+                                        'value': v
+                                    })
+
                             f = {'or': value_specs}
 
                         filter_spec.append(f)
@@ -571,7 +600,7 @@ def find_genomic_sequences(required_cols, genomic_datasets, species, genomic_fil
                 continue
 
             ids_to_names = {}
-            for id, name in  db.session.query(Sequence.id, Sequence.name).all():
+            for id, name in db.session.query(Sequence.id, Sequence.name).all():
                 ids_to_names[id] = name
 
             sequence_id_query = db.session.query(Sequence.id.distinct()) \
@@ -625,6 +654,7 @@ def find_genomic_sequences(required_cols, genomic_datasets, species, genomic_fil
 @ns.route('/feature_pos/<string:species>/<string:dataset>/<string:ref_seq_name>/<string:feature_string>')
 @api.response(404, 'Reference sequence not found.')
 class FeaturePosAPI(Resource):
+
     @digby_protected()
     def get(self, species, dataset, ref_seq_name, feature_string):
         """ Returns the position of the first feature matching the specified string """
@@ -638,11 +668,12 @@ class FeaturePosAPI(Resource):
 
         if ref_seq is None:
             raise BadRequest('Bad ref_seq name')
-        
+
         if feature_string.upper() == ref_seq_name.upper():
             return [{'chromosome': ref_seq_name, 'start': 1, 'end': ref_seq.length}]
 
-        features = db.session.query(Feature).join(RefSeq).filter(RefSeq.id == ref_seq.id).filter(Feature.name.contains(feature_string)).all()
+        features = db.session.query(Feature).join(RefSeq).filter(RefSeq.id == ref_seq.id).filter(
+            Feature.name.contains(feature_string)).all()
 
         if features:
             start = 99999999
@@ -652,7 +683,7 @@ class FeaturePosAPI(Resource):
                 start = min(start, feature.start)
                 end = max(end, feature.end)
 
-            return[{'chromosome': ref_seq_name, 'start': start, 'end': end}]
+            return [{'chromosome': ref_seq_name, 'start': start, 'end': end}]
         else:
             return []
 
@@ -660,6 +691,7 @@ class FeaturePosAPI(Resource):
 @ns.route('/subjects/<string:species>/<string:genomic_datasets>')
 @api.response(404, 'Reference sequence not found.')
 class SubjectsAPI(Resource):
+
     @digby_protected()
     @api.expect(filter_arguments, validate=True)
     def get(self, species, genomic_datasets):
@@ -675,7 +707,7 @@ class SubjectsAPI(Resource):
             for col in required_cols:
                 if col not in genomic_sample_filters.keys():
                     raise BadRequest('Bad filter string %s' % args['filter'])
-        except:
+        except (BadRequest, KeyError, TypeError, ValueError):
             raise BadRequest('Bad request')
 
         if 'study_name' not in required_cols:
@@ -692,7 +724,8 @@ class SubjectsAPI(Resource):
             if 'contig_bam_path' not in required_cols:
                 required_cols.append('contig_bam_path')
 
-        attribute_query = [genomic_sample_filters['sample_id']['field']]        # the query requires the first field to be from Sample
+        attribute_query = [genomic_sample_filters['sample_id']['field']
+                           ]  # the query requires the first field to be from Sample
 
         for col in required_cols:
             if col != 'sample_id' and genomic_sample_filters[col]['field'] is not None:
@@ -721,7 +754,7 @@ class SubjectsAPI(Resource):
             else:
                 try:
                     return float(x)
-                except:
+                except (TypeError, ValueError, OverflowError):
                     return 0
 
         def name_sort_key(name):
@@ -751,10 +784,10 @@ class SubjectsAPI(Resource):
                     uniques[f].sort(key=name_sort_key)
                 else:
                     uniques[f].sort(key=lambda x: (x is None or x == '', x))
-            except:
+            except TypeError:
                 pass
 
-        sort_specs = json.loads(args['sort_by']) if ('sort_by' in args and args['sort_by'] != None) else []
+        sort_specs = json.loads(args['sort_by']) if ('sort_by' in args and args['sort_by'] is not None) else []
         if len(sort_specs) == 0:
             sort_specs = [{'field': 'sample_id', 'order': 'asc'}]
 
@@ -766,23 +799,25 @@ class SubjectsAPI(Resource):
                 elif 'sort' in genomic_sample_filters[f] and genomic_sample_filters[f]['sort'] == 'numeric':
                     ret = sorted(ret, key=lambda x: num_sort_key(x[f]), reverse=(spec['order'] == 'desc'))
                 else:
-                    ret = sorted(ret, key=lambda x: ((x[f] is None or x[f] == ''),  x[f]), reverse=(spec['order'] == 'desc'))
+                    ret = sorted(ret,
+                                 key=lambda x: ((x[f] is None or x[f] == ''), x[f]),
+                                 reverse=(spec['order'] == 'desc'))
 
         total_size = len(ret)
 
         if args['page_size']:
             if 'page_number' not in args or args['page_number'] is None:
                 raise BadRequest('page_number must be specified if page_size is specified')
-                        
+
             first = (args['page_number']) * args['page_size']
-            ret = ret[first : first + args['page_size']]
+            ret = ret[first:first + args['page_size']]
 
         return {
             'samples': ret,
             'uniques': uniques,
             'total_items': total_size,
             'page_size': args['page_size'],
-            'pages': ceil((total_size*1.0)/args['page_size']) if args['page_size'] else 1
+            'pages': ceil((total_size * 1.0) / args['page_size']) if args['page_size'] else 1
         }, 200
 
 
@@ -809,21 +844,36 @@ def find_genomic_samples(attribute_query, species, genomic_datasets, genomic_fil
                     allele_filters = f
                 elif f['field'] == 'dataset':
                     if f['op'] == 'in' and dataset not in f['value']:
-                        continue        # just going to ignore other criteria I'm afraid
+                        continue  # just going to ignore other criteria I'm afraid
                 else:
                     f['model'] = genomic_sample_filters[f['field']]['model']
                     if 'fieldname' in genomic_sample_filters[f['field']]:
                         f['field'] = genomic_sample_filters[f['field']]['fieldname']
                     if '(blank)' in f['value']:
                         value_specs = [
-                            {'model': genomic_sample_filters[f['field']]['model'], 'field': f['field'], 'op': 'is_null', 'value': ''},
-                            {'model': genomic_sample_filters[f['field']]['model'], 'field': f['field'], 'op': '==', 'value': ''},
+                            {
+                                'model': genomic_sample_filters[f['field']]['model'],
+                                'field': f['field'],
+                                'op': 'is_null',
+                                'value': ''
+                            },
+                            {
+                                'model': genomic_sample_filters[f['field']]['model'],
+                                'field': f['field'],
+                                'op': '==',
+                                'value': ''
+                            },
                         ]
 
                         for v in f['value']:
                             if v != '(blank)':
-                                value_specs.append({'model': genomic_sample_filters[f['field']]['model'], 'field': f['field'], 'op': '==', 'value': v})
-                        
+                                value_specs.append({
+                                    'model': genomic_sample_filters[f['field']]['model'],
+                                    'field': f['field'],
+                                    'op': '==',
+                                    'value': v
+                                })
+
                         f = {'or': value_specs}
 
                     filter_spec.append(f)
@@ -856,7 +906,8 @@ def find_genomic_samples(attribute_query, species, genomic_datasets, genomic_fil
                         app.logger.error('No annotation path for sample %s' % r['sample_id'])
                         r[k] = ''
                     elif 'http' not in v:
-                        r[k] = os.path.join(app.config['STATIC_LINK'], 'study_data/Genomic/samples', species, dataset, r[k])
+                        r[k] = os.path.join(app.config['STATIC_LINK'], 'study_data/Genomic/samples', species, dataset,
+                                            r[k])
             r['dataset'] = dataset
             results.append(r)
 
@@ -883,33 +934,30 @@ def find_genomic_filter_params(species, genomic_datasets):
 
     params = [
         {
-          "id": "f_pseudo_genes",
-          "type": "boolean",
-          "label": "Include pseudogenes"
+            "id": "f_pseudo_genes",
+            "type": "boolean",
+            "label": "Include pseudogenes"
         },
     ]
 
-    params.extend([
-        {
-            "id": "f_gene_types",
-            "type": "multi_select",
-            "label": "Only process selected gene types (leave blank for all)",
-            "options": gene_types
-        },
-        {
-            "id": "f_genes",
-            "type": "multi_select",
-            "label": "Only process selected genes (leave blank for all)",
-            "options": genes
-
-        }
-    ])
+    params.extend([{
+        "id": "f_gene_types",
+        "type": "multi_select",
+        "label": "Only process selected gene types (leave blank for all)",
+        "options": gene_types
+    }, {
+        "id": "f_genes",
+        "type": "multi_select",
+        "label": "Only process selected genes (leave blank for all)",
+        "options": genes
+    }])
 
     return params
 
 
 @ns.route('/assemblies/<string:species>/<string:data_sets>')
 class AssemblyAPI(Resource):
+
     @digby_protected()
     def get(self, species, data_sets):
         """ Returns the list of annotated assemblies for the selected species and datasets """
@@ -923,11 +971,12 @@ class AssemblyAPI(Resource):
             assemblies = db.session.query(distinct(RefSeq.name)).all()
             results.extend(assemblies)
 
-        return [{'assembly': row[0]} for row in results if 'dummy' not in row[0] ]
+        return [{'assembly': row[0]} for row in results if 'dummy' not in row[0]]
 
 
 @ns.route('/genotype/<string:species>/<string:patient_name>')
 class GenotypeApi(Resource):
+
     @digby_protected()
     def get(self, species, patient_name):
         """ Returns the inferred genotype (in MiAIRR format) of the specified patient """
@@ -950,7 +999,6 @@ class GenotypeApi(Resource):
                 'receptor_genotype_set_id': 'Genomic_genotype_set_' + patient_name,
                 'genotype_class_list': genotypes
             }
-
         }
 
         return ret, 200
@@ -958,13 +1006,14 @@ class GenotypeApi(Resource):
 
 @ns.route('/all_subjects_genotype/<string:species>')
 class AllSubjectsGenotypeApi(Resource):
+
     @digby_protected()
     def get(self, species):
         """ Return genotypes for all subjects of the specified species in the specified data type """
 
         if species not in genomic_dbs:
             return None, 404
-        
+
         cache_filename = f"{app.config['OUTPUT_PATH']}/genomic_all_subjects_genotype_{species}.pickle"
         if os.path.isfile(cache_filename):
             # check that the file is newer than the last revision dates of the databases
@@ -982,7 +1031,7 @@ class AllSubjectsGenotypeApi(Resource):
         all_subjects = []
         for dataset in genomic_dbs[species].keys():
             if dataset not in ['IGH', 'IGK', 'IGL', 'TRA', 'TRB', 'TRD', 'TRG']:
-                continue        # MiAIRR only supports these loci (ie not IGHC)
+                continue  # MiAIRR only supports these loci (ie not IGHC)
             session = genomic_dbs[species][dataset].get_session()
             subjects = session.query(Patient.patient_name).all()
             all_subjects.extend(subjects)
@@ -1014,6 +1063,7 @@ class AllSubjectsGenotypeApi(Resource):
 
         return genotype_sets, 200
 
+
 def get_gene_type(label):
     gene = label.split('*')[0]
 
@@ -1027,12 +1077,13 @@ def get_gene_type(label):
 
 def single_genotype(species, dataset, patient_name):
     session = genomic_dbs[species][dataset].get_session()
-    samples = session.query(Sample).join(Patient, Sample.patient_id == Patient.id).filter(Patient.patient_name == patient_name).all()
+    samples = session.query(Sample).join(
+        Patient, Sample.patient_id == Patient.id).filter(Patient.patient_name == patient_name).all()
 
     if len(samples) == 0:
         return None
 
-    sample = samples[0]     # TODO more intelligent way to select sample??
+    sample = samples[0]  # TODO more intelligent way to select sample??
 
     reference_set_version = sample.data_pro.germline_database
     genotype = process_genomic_genotype(sample.sample_name, [], session, True, False)
@@ -1057,7 +1108,12 @@ def single_genotype(species, dataset, patient_name):
                 seq, novel = res
 
                 if novel:
-                    undocumented.append({'allele_name': allele_name, 'germline_set_ref': reference_set_version, 'sequence': seq, 'phasing': 0})
+                    undocumented.append({
+                        'allele_name': allele_name,
+                        'germline_set_ref': reference_set_version,
+                        'sequence': seq,
+                        'phasing': 0
+                    })
                 else:
                     documented.append({'label': allele_name, 'germline_set_ref': reference_set_version, 'phasing': 0})
     ret = {

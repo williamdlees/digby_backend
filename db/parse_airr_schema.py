@@ -6,11 +6,14 @@ import csv
 
 schema_file = 'airr-schema-openapi3.yaml'
 output_file = 'airr_schema_defs.csv'
-fieldnames = ['structured_name', 'simple_name', 'airr_object', 'vdjbase_table', 'type', 'list', 'title', 'description', 'example']
+fieldnames = [
+    'structured_name', 'simple_name', 'airr_object', 'vdjbase_table', 'type', 'list', 'title', 'description', 'example'
+]
 
 required_objects = ['Repertoire']
 excluded_objects = ['Genotype']
 schema = None
+
 
 def parse_object(obj, crumb, in_list, passed_parent_title, writer):
     for exc in excluded_objects:
