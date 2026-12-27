@@ -2,7 +2,7 @@ alembic==1.8.1
 amqp==5.2.0
 aniso8601==9.0.1
 annotated-types==0.7.0
-anyio==4.4.0
+anyio==4.14.2
 argcomplete==3.4.0
 async-timeout==4.0.3
 attrs==23.2.0
