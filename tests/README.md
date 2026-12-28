@@ -13,7 +13,10 @@ approved sequence and acceptance gates. This policy describes planned work,
 not additional tests or compatibility already established.
 
 - Reconcile and freeze the known-working Python 3.9 source/dependency reference
-  before accepting a behavioral baseline.
+  before accepting a behavioral baseline. [docs/python-3.9-reference.md](../docs/python-3.9-reference.md)
+  records that frozen manifest, its measured reproduction, warning baseline, and which approval
+  checkpoints remain open; keep it in step with `requirements.txt`, which
+  [test_reference_freeze.py](unit/test_reference_freeze.py) enforces.
 - Prioritize authentication, sample/sequence filtering, genotype computation,
   API v1 metadata, QTL/refbook results, and database-building paths affected by
   dependency upgrades.
