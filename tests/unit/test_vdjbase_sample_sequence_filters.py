@@ -61,7 +61,8 @@ Issue #75 closed the `(blank)` semantics gap left by that fix: `GenoDetection.si
 '(blank)' silently dropped undetermined samples while every non-boolean field expands '(blank)' to
 null-or-empty. apply_boolean_label_filter now rebuilds blank specs as or(IN(booleans), IS NULL) for
 all boolean-label filters; on the non-nullable sequence/patient-synthetic columns this is a no-op,
-pinned as unchanged by test_synthetic_multi_label_filter_covers_all_samples and the sequence tests.
+pinned as unchanged by test_synthetic_multi_label_filter_covers_all_samples and the two
+novel blank-label tests in SequenceFilterTests.
 """
 
 import json
@@ -495,6 +496,23 @@ class SequenceFilterTests(RepertoireProviderFixture):
         body = self.get_sequences('IGH,IGK', **query).get_json()
         # Derived by hand: only IGHV7-4-1*02 in dataset 'IGK' is seeded as low-confidence.
         self.assertEqual(self.names(body), ['IGHV7-4-1*02'])
+
+    def test_novel_blank_label_covers_non_true_rows_on_non_nullable_column(self):
+        # Issue #75 extension pinned as reference behaviour: the sequence boolean columns never
+        # store NULL, so selecting True + '(blank)' adds no membership there — every allele must
+        # still satisfy the spec (the blank expands to IS NULL, which matches nothing here).
+        query = {'filter': json.dumps([{'field': 'novel', 'op': '==',
+                                        'value': ['Novel', '(blank)']}])}
+        self.assertEqual(self.names(self.get_sequences('IGH', **query).get_json()),
+                         ['IGHV3-20*01', 'IGHV3-20*02', 'IGKV3-20*01'])
+
+    def test_novel_blank_only_keeps_explicitly_false_rows(self):
+        # Derived by hand: with no NULL rows to cover, a '(blank)'-only spec matches just the
+        # alleles explicitly stored as False (IGHV3-20*01 and *02); IGKV3-20*01 is True. The
+        # IS NULL branch contributes nothing here.
+        query = {'filter': json.dumps([{'field': 'novel', 'op': '==', 'value': ['(blank)']}])}
+        self.assertEqual(self.names(self.get_sequences('IGH', **query).get_json()),
+                         ['IGHV3-20*01', 'IGHV3-20*02'])
 
     def test_boolean_record_and_unique_labels_use_public_mapping(self):
         body = self.get_sequences('IGH').get_json()
