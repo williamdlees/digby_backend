@@ -98,8 +98,9 @@ def _strip_ds_dir(path, ds_dir):
     """
     normalized_path = path.replace('\\', '/')
     normalized_prefix = (ds_dir + '/').replace('\\', '/').rstrip('/') + '/'
-    return normalized_path[len(normalized_prefix):] if normalized_path.startswith(normalized_prefix) \
-        else normalized_path
+    if normalized_path.startswith(normalized_prefix):
+        return normalized_path[len(normalized_prefix):]
+    return normalized_path
 
 
 def find_genotype_files(ds_dir, sample, result):

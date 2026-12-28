@@ -79,8 +79,9 @@ class RepertoireDatabase:
         # Sample.patient_id is NOT NULL, so the patient row must exist before it.
         study = self._seed(seed_session, Study(study_name=STUDY_NAME))
 
-        joins = {model.__name__: model() for model in type(self).JOIN_MODELS}
-        seed_ids = {name: self._seed(seed_session, row).id for name, row in joins.items()}
+        seed_ids = {}
+        for model in type(self).JOIN_MODELS:
+            seed_ids[model.__name__] = self._seed(seed_session, model()).id
 
         patient = self._seed(seed_session, Patient(patient_name=f'{STUDY_NAME}_S1', study_id=study.id))
 
