@@ -43,14 +43,13 @@ dataset 'IGH' coincidentally matches gene alpha_order. The gene-order sort path 
 sort_by is explicitly an empty list; there, dataset 'IGK''s IGHV7-4-1*02 sorts last because its
 gene has no entry in datasets[0]'s gene order (key 999).
 
-Known defects found while pinning this behaviour, deliberately left uncovered rather than
-asserted as crashes: the label-to-boolean filter conversion leaves f['value'] as a list bound to
-a boolean column, so every samples/sequences boolean-label filter ('synthetic', 'single_assignment',
-'novel', 'is_single_allele', 'low_confidence') fails at query time with an unserializable 500
-regardless of value shape; and the sequences endpoint returns (not raises) a BadRequest object
-when page_size arrives without page_number, giving the same unserializable 500. Both are reported
-against production code as issues #73 and #74. The boolean label mapping itself is still exercised
-through uniques labels on the default request.
+Known defect found while pinning this behaviour, deliberately left uncovered rather than asserted
+as a crash: the sequences endpoint returns (not raises) a BadRequest object when page_size arrives
+without page_number, giving an unserializable 500; that is reported against production code as
+issue #74. The boolean-label filter crash originally reported for issue #73 was fixed by binding
+label-derived Python booleans through 'in' membership (see the rep_*_bool_values handling in
+api/vdjbase/vdjbase.py); positive membership assertions for both endpoints now cover that path, and
+the label mapping itself is still exercised through uniques labels on the default request.
 """
 
 import json
@@ -249,6 +248,21 @@ class RepertoireFilterTests(RepertoireProviderFixture):
         # S002 stores '' and S003 stores NULL; both satisfy the '(blank)' spec.
         self.assertEqual(self.names(body), ['samples_S002', 'samples_S003'])
 
+    def test_synthetic_boolean_filter_returns_exact_membership(self):
+        query = {'filter': json.dumps([{'field': 'synthetic', 'op': '==', 'value': ['Synthetic']}])}
+        body = self.get_samples('IGH', **query).get_json()
+        # Derived by hand: only samples S001 and S003 belong to the synthetic patient P_S1;
+        # S002 belongs to non-synthetic patient P_S2.
+        self.assertEqual(self.names(body), ['samples_S001', 'samples_S003'])
+        self.assertEqual(body['total_items'], 2)
+
+    def test_synthetic_multi_label_filter_covers_all_samples(self):
+        query = {'filter': json.dumps([{'field': 'synthetic', 'op': '==', 'value': ['Synthetic', '(blank)']}])}
+        body = self.get_samples('IGH', **query).get_json()
+        # Derived by hand: the second label maps to False, matching explicitly non-synthetic
+        # patient P_S2's sample, so all three IGH samples satisfy the filter.
+        self.assertEqual(self.names(body), ['samples_S001', 'samples_S002', 'samples_S003'])
+
     def test_allele_selector_returns_only_linked_samples(self):
         query = {'filter': json.dumps([{'field': 'allele', 'op': 'in', 'value': ['IGHV3-20*01']}])}
         # Derived by hand: only samples_S001 is linked to that allele name.
@@ -399,10 +413,29 @@ class SequenceFilterTests(RepertoireProviderFixture):
         self.assertEqual(self.names(self.get_sequences('IGH', **query).get_json()),
                          ['IGHV3-20*01', 'IGHV3-20*02'])
 
+    def test_novel_boolean_filter_returns_exact_membership(self):
+        query = {'filter': json.dumps([{'field': 'novel', 'op': '==', 'value': ['Novel']}])}
+        body = self.get_sequences('IGH', **query).get_json()
+        # Derived by hand: IGKV3-20*01 is the only allele in dataset 'IGH' seeded as novel.
+        self.assertEqual(self.names(body), ['IGKV3-20*01'])
+
+    def test_is_single_allele_boolean_filter_returns_exact_membership(self):
+        query = {'filter': json.dumps([{'field': 'is_single_allele', 'op': '==', 'value': ['Unambiguous']}])}
+        body = self.get_sequences('IGH', **query).get_json()
+        # Derived by hand: IGHV3-20*01 is the only unambiguous allele in dataset 'IGH';
+        # IGHV3-20*02 and IGKV3-20*01 are ambiguous.
+        self.assertEqual(self.names(body), ['IGHV3-20*01'])
+
+    def test_low_confidence_boolean_filter_spans_datasets(self):
+        query = {'filter': json.dumps([{'field': 'low_confidence', 'op': '==', 'value': ['Low Confidence']}])}
+        body = self.get_sequences('IGH,IGK', **query).get_json()
+        # Derived by hand: only IGHV7-4-1*02 in dataset 'IGK' is seeded as low-confidence.
+        self.assertEqual(self.names(body), ['IGHV7-4-1*02'])
+
     def test_boolean_record_and_unique_labels_use_public_mapping(self):
         body = self.get_sequences('IGH').get_json()
         # Records keep the raw booleans; uniques carry the public labels derived by the same
-        # mapping the (currently broken) filter path uses: True->'Unambiguous', else '(blank)'.
+        # label mapping the filter path converts values with: True->'Unambiguous', else '(blank)'.
         single_allele_flags = [record['is_single_allele'] for record in body['samples']]
         self.assertEqual(sorted([label for label in body['uniques']['is_single_allele']]),
                          ['(blank)', 'Unambiguous'])
