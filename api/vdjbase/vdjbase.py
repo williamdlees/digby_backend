@@ -873,6 +873,7 @@ class SequencesApi(Resource):
 
     @digby_protected()
     @api.expect(filter_arguments, validate=True)
+    @api.response(400, 'page_number must be specified if page_size is specified')
     def get(self, species, dataset):
         """ Returns the list of sequences in the selected datasets """
 
@@ -983,7 +984,9 @@ class SequencesApi(Resource):
 
         if args['page_size']:
             if 'page_number' not in args or args['page_number'] is None:
-                return BadRequest('page_number must be specified if page_size is specified')
+                # Raised, not returned: returning a werkzeug HTTPException makes flask-restx try to
+                # JSON-serialise it, so the message never reaches the client (issue #74).
+                raise BadRequest('page_number must be specified if page_size is specified')
 
             first = (args['page_number']) * args['page_size']
             ret = ret[first:first + args['page_size']]

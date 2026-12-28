@@ -43,13 +43,18 @@ dataset 'IGH' coincidentally matches gene alpha_order. The gene-order sort path 
 sort_by is explicitly an empty list; there, dataset 'IGK''s IGHV7-4-1*02 sorts last because its
 gene has no entry in datasets[0]'s gene order (key 999).
 
-Known defect found while pinning this behaviour, deliberately left uncovered rather than asserted
-as a crash: the sequences endpoint returns (not raises) a BadRequest object when page_size arrives
-without page_number, giving an unserializable 500; that is reported against production code as
-issue #74. The boolean-label filter crash originally reported for issue #73 was fixed by binding
-label-derived Python booleans through 'in' membership (see the rep_*_bool_values handling in
-api/vdjbase/vdjbase.py); positive membership assertions for both endpoints now cover that path, and
-the label mapping itself is still exercised through uniques labels on the default request.
+Issue #74 fixed one defect found while pinning this behaviour: the sequences endpoint returned (not
+raised) a werkzeug BadRequest object when page_size arrived without page_number, which flask-restx
+tried to JSON-serialise and turned into an unserializable 500 that never reached the client. The
+path now raises, so the request is answered as a proper 4xx carrying its message
+(test_page_size_without_page_number_is_rejected_with_its_message). The samples endpoint answers the
+same combination with (404, None), pinned as reference behaviour in
+test_page_size_without_page_number_returns_404_body; that asymmetry stays unchanged.
+
+The boolean-label filter crash originally reported for issue #73 was fixed by binding label-derived
+Python booleans through 'in' membership (see the rep_*_bool_values handling in api/vdjbase/vdjbase.py);
+positive membership assertions for both endpoints now cover that path, and the label mapping itself is
+still exercised through uniques labels on the default request.
 """
 
 import json
@@ -481,6 +486,16 @@ class SequenceFilterTests(RepertoireProviderFixture):
         # Pinned reference behaviour: these boundary parameters short-circuit to a bare empty
         # list instead of the normal contract object.
         self.assertEqual(empty_number, [])
+
+    def test_page_size_without_page_number_is_rejected_with_its_message(self):
+        response = self.get_sequences('IGH', page_size=2)
+        # Derived from issue #74: paging requests must name a page index, so an unpaged request is
+        # rejected as bad input. Asserting the whole body rules out the generic failure message that
+        # this path used to fall through to; the validation message has to reach the client intact
+        # instead of being dropped on serialisation.
+        self.assertEqual(response.status_code, 400)
+        body = response.get_json()
+        self.assertEqual(body, {'message': 'page_number must be specified if page_size is specified'})
 
     def test_filter_matching_nothing_returns_empty_membership(self):
         query = {'filter': json.dumps([{'field': 'name', 'op': 'ilike', 'value': 'ZZZ%'}])}
