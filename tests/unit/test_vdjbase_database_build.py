@@ -84,12 +84,13 @@ backend = load_app()
 import db.vdjbase_genotypes as genotypes_module  # noqa: E402 -- module-global new_alleles must be isolated per build
 import db.vdjbase_projects as projects_module    # noqa: E402 -- module-global compound_genes likewise
 
-from db.vdjbase_airr_model import DataPro, GenoDetection, Patient, Sample, SeqProtocol, Study  # noqa: E402
-from db.vdjbase_airr_model import TissuePro  # noqa: E402
+# One import per source module, as PEP 8 expects; the two model modules are split across lines only
+# because their full name lists do not fit on one.
+from db.vdjbase_airr_model import DataPro, GenoDetection, Patient, Sample, SeqProtocol, Study, TissuePro  # noqa: E402
 from db.vdjbase_maint import create_single_database  # noqa: E402
-from db.vdjbase_model import Allele, Gene, GenesDistribution, HaplotypesFile  # noqa: E402
-from db.vdjbase_model import SamplesHaplotype, Details, AllelesPattern  # noqa: E402
-from db.vdjbase_model import AllelesSample, AlleleAliasSets  # noqa: E402
+from db.vdjbase_model import (  # noqa: E402
+    Allele, AlleleAliasSets, AllelesPattern, AllelesSample, Details, Gene, GenesDistribution,
+    HaplotypesFile, SamplesHaplotype)
 
 
 # --------------------------------------------------------------------------- synthetic dataset ---
@@ -594,8 +595,10 @@ class RepertoireBuildFailures(RepertoireBuildCase):
         session = self.open_reader(tree.ds_dir)
         counts = self.data_row_counts(session)
         self.assertEqual((counts['gene'], counts['allele']), (4, 4))  # reference set only: no '*Del' markers
-        for table in ('study', 'patient', 'sample', 'tissue_pro', 'seq_protocol', 'geno_detection', 'data_pro', 'alleles_sample', 'haplotypes_file', 'samples_haplotype', 'genes_distribution', 'allele_aliases'):
-            self.assertEqual(counts[table], 0, '%d rows landed in %s' % (counts[table], table))
+        # Only the reference import landed here, so every table a later stage writes must be empty.
+        # Derived from data_row_counts rather than re-listing them, so a new table cannot slip past.
+        later_stage_tables = sorted(set(counts) - {'gene', 'allele'})
+        self.assert_no_rows_landed({table: counts[table] for table in later_stage_tables})
         self.assertFalse(os.path.exists(os.path.join(tree.work_dir, 'allele_audit_log.csv')))
 
     def test_incomplete_archive_never_reaches_database_creation(self):
@@ -607,11 +610,12 @@ class RepertoireBuildFailures(RepertoireBuildCase):
         with zipfile.ZipFile(os.path.join(ds_dir, 'data.zip'), 'w') as archive:
             archive.writestr('notes.txt', 'a stray file in a broken upload\n')
 
+        # What create_single_database(in_situ=False) treats as upload_path; it derives ds_dir from it.
+        upload_root = os.path.join(self._tmp_root, 'uploads')
         previous_cwd = os.getcwd()
         job = JobStub()
         try:
             os.chdir(self._tmp_root)
-            upload_root = os.path.join(self._tmp_root, 'uploads')
             success, result = create_single_database(job, 'Human', 'IGH', upload_root, in_situ=False)
         finally:
             os.chdir(previous_cwd)
