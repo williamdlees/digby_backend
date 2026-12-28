@@ -748,6 +748,19 @@ class SamplesApi(Resource):
         }, 200
 
 
+def apply_boolean_label_filter(field, boolean_labels):
+    """Rewrite a public boolean-label filter into Python-boolean 'in' membership.
+
+    Label strings cannot bind against a boolean column, and a list value is rejected under '=='
+    regardless of element type; rewriting the spec to 'in' membership with Python booleans binds
+    single- and multi-label values. Mutates `field` in place (`op` and `value` only), so any
+    earlier `model`/`field` mapping set by the caller stays untouched.
+    """
+    true_label = boolean_labels[field['field']][0]
+    field['op'] = 'in'
+    field['value'] = [v == true_label for v in field['value']]
+
+
 def find_vdjbase_samples(attribute_query, species, datasets, filter):
     hap_filters = None
     allele_filters = None
@@ -767,12 +780,7 @@ def find_vdjbase_samples(attribute_query, species, datasets, filter):
                 if 'fieldname' in sample_info_filters[f['field']]:
                     f['field'] = sample_info_filters[f['field']]['fieldname']
                 if f['field'] in rep_sample_bool_values:
-                    true_label = rep_sample_bool_values[f['field']][0]
-                    # Label strings cannot bind against a boolean column, and a list value is
-                    # rejected under '==' regardless of element type; rewriting the spec to 'in'
-                    # membership with Python booleans binds single- and multi-label values.
-                    f['op'] = 'in'
-                    f['value'] = [v == true_label for v in f['value']]
+                    apply_boolean_label_filter(f, rep_sample_bool_values)
                 elif '(blank)' in f['value']:
                     value_specs = [
                         {
@@ -1043,12 +1051,7 @@ def find_vdjbase_sequences(species, datasets, required_cols, seq_filter):
                     if 'fieldname' in sequence_filters[f['field']]:
                         f['field'] = sequence_filters[f['field']]['fieldname']
                     if f['field'] in rep_sequence_bool_values:
-                        true_label = rep_sequence_bool_values[f['field']][0]
-                        # Label strings cannot bind against a boolean column, and a list value is
-                        # rejected under '==' regardless of element type; rewriting the spec to 'in'
-                        # membership with Python booleans binds single- and multi-label values.
-                        f['op'] = 'in'
-                        f['value'] = [v == true_label for v in f['value']]
+                        apply_boolean_label_filter(f, rep_sequence_bool_values)
                     elif '(blank)' in f['value']:
                         value_specs = [
                             {
