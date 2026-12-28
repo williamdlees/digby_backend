@@ -318,15 +318,15 @@ def get_all_samples_metadata(type, species, dataset):
         return error_response.model_dump_json(), 400
 
     if type == "genomic":
-        api_module = genomic
+        api_class = genomic.AllSamplesInfoApi
     elif type == "airrseq":
-        api_module = vdjbase
+        api_class = vdjbase.AllSamplesInfoApi
     else:
         error_response = ErrorResponse(message=str("No such type"))
         return error_response.model_dump_json(), 500
 
     try:
-        sample_info = api_module.AllSamplesInfoApi(Resource).get(species, dataset)
+        sample_info = api_class(Resource).get(species, dataset)
         if not sample_info or not sample_info[0]:
             error_response = ErrorResponse(message="Sample not found")
             return error_response.model_dump_json(), 400

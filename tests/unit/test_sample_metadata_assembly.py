@@ -593,40 +593,39 @@ class GenomicSingleSampleRouteTests(unittest.TestCase):
                                             species_id='NCBITAXON:9606', species_label='Homo sapiens',
                                             receptor_genotype_set_id='GSET9'))
         seq_protocol_row = database.seed(SeqProtocol(template_class='RNA',
-                                                      library_generation_method='RT(oligo-dT)+PCR',
-                                                      pcr_target_locus='IGH, IGK',
-                                                      forward_pcr_primer_target_location='IGHV, +23',
-                                                      reverse_pcr_primer_target_location='IGHG, +57',
-                                                      read_length=150,
-                                                      sequencing_platform='Illumina NovaSeq'))
+                                                     library_generation_method='RT(oligo-dT)+PCR',
+                                                     pcr_target_locus='IGH, IGK',
+                                                     forward_pcr_primer_target_location='IGHV, +23',
+                                                     reverse_pcr_primer_target_location='IGHG, +57',
+                                                     read_length=150,
+                                                     sequencing_platform='Illumina NovaSeq'))
         tissue_pro_row = database.seed(TissuePro(tissue_label='blood'))
         data_pro_row = database.seed(DataPro(data_processing_id='DP9',
                                              software_versions='IgBLAST 1.6',
                                              germline_database='ENSEMBL build 90'))
 
         sample_row = database.seed(Sample(id=None, sample_name=sample_name, study_id=study_row.id,
-                                           patient_id=patient_row.id,
-                                           seq_protocol_id=seq_protocol_row.id,
-                                           tissue_pro_id=tissue_pro_row.id, data_pro_id=data_pro_row.id,
-                                           sample_id='SUP52415', sample_processing_id='SP9',
-                                           sample_type='B-cell memory', tissue_id='EUBRECHT:0003082',
-                                           anatomic_site='spleen', sequencing_run_id='SRR11610494',
-                                           total_reads_passing_qc_filter=12345,
-                                           sequencing_run_date=datetime(2024, 1, 3),
-                                           file_type='fastq', filename='samples_GEN_01_R1_001.fastq',
-                                           read_direction='forward'))
+                                          patient_id=patient_row.id,
+                                          seq_protocol_id=seq_protocol_row.id,
+                                          tissue_pro_id=tissue_pro_row.id, data_pro_id=data_pro_row.id,
+                                          sample_id='SUP52415', sample_processing_id='SP9',
+                                          sample_type='B-cell memory', tissue_id='EUBRECHT:0003082',
+                                          anatomic_site='spleen', sequencing_run_id='SRR11610494',
+                                          total_reads_passing_qc_filter=12345,
+                                          sequencing_run_date=datetime(2024, 1, 3),
+                                          file_type='fastq', filename='samples_GEN_01_R1_001.fastq',
+                                          read_direction='forward'))
         return sample_row
 
     def request(self, sample_name):
-        with contextlib.ExitStack() as stack:
-            stack.enter_context(patch.object(open_api, 'common_lookup', return_value='Example'))
+        with patch.object(open_api, 'common_lookup', return_value='Example'):
             return self.client.get(f'/api/v1/genomic/sample_metadata/Example/IGH/{sample_name}')
 
     def test_seeded_row_assembles_into_the_expected_document(self):
         """Every asserted value below is derived from the seeded rows, not from a run."""
 
         sample_row = self.dataset()
-        response = self.request('samples_GEN_01')
+        response = self.request(sample_row.sample_name)
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.mimetype, 'application/json')
@@ -671,8 +670,7 @@ class GenomicSingleSampleRouteTests(unittest.TestCase):
         # client-side check in SubjectInfoApi is absent, so this arrives as an exception.
         self.dataset()
 
-        with contextlib.ExitStack() as stack:
-            stack.enter_context(patch.object(open_api, 'common_lookup', return_value='Example'))
+        with patch.object(open_api, 'common_lookup', return_value='Example'):
             response = self.client.get('/api/v1/genomic/sample_metadata/Example/NOT_A_LOCUS/samples_GEN_01')
 
         self.assertEqual(response.status_code, 400)
@@ -681,8 +679,7 @@ class GenomicSingleSampleRouteTests(unittest.TestCase):
     def test_unregistered_species_never_reaches_the_client(self):
         # The dataset type and species checks run before any client class is resolved, so
         # a species that no registered database covers cannot reach this branch at all.
-        with contextlib.ExitStack() as stack:
-            stack.enter_context(patch.object(open_api, 'common_lookup', return_value=None))
+        with patch.object(open_api, 'common_lookup', return_value=None):
             response = self.client.get('/api/v1/genomic/sample_metadata/Example/IGH/S1')
 
         self.assertEqual(response.status_code, 400)
