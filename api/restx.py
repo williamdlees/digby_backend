@@ -1,6 +1,6 @@
 import traceback
 
-from flask_jwt_extended.exceptions import NoAuthorizationError, InvalidHeaderError, WrongTokenError
+from flask_jwt_extended.exceptions import InvalidHeaderError, NoAuthorizationError, WrongTokenError
 from flask_restx import Api
 from jwt import DecodeError, ExpiredSignatureError, InvalidSignatureError
 from app import app
