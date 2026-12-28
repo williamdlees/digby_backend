@@ -1101,11 +1101,10 @@ def single_genotype(species, dataset, patient_name):
         if gene_type not in germline_set.keys():
             continue
 
-        # Issue #77 (option 2): mirror the repertoire path's *Del branch so both genotype endpoints
-        # report a deletion consistently — once as a deleted gene, and again below as an allele entry
-        # whenever sequence 'GENE*Del' exists. A row here has alleles == 'Del' because
-        # process_genomic_genotype splits sequence names like 'IGHD3-3*Del' the same way it does for
-        # repertoire alleles.
+        # Issue #77 (option 2): mirror the repertoire path's *Del branch so both genotype endpoints report
+        # deletions the same way — once as a deleted gene, and again below as an allele entry whenever the
+        # 'GENE*Del' sequence exists. row.alleles holds this gene's joined allele names, so only a gene
+        # whose sole genotyped allele is 'Del' matches; api/vdjbase/vdjbase.py uses the same condition.
         if row.alleles == 'Del':
             deleted.append({'label': row.gene, 'germline_set_ref': reference_set_version, 'phasing': 0})
 

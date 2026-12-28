@@ -28,8 +28,8 @@ Hand-derived genomic dataset ('IGH', one study, subject P_GEN):
     IGHG1      -> IGHG1*01        constant gene, skipped by get_gene_type()
     IGHV7-4-1  -> IGHV7-4-1*02    Pseudo; excluded because genomic assembly passes functional=True
 
-Three ambiguities found while deriving these cases are pinned rather than resolved here, because the
-issue forbids inventing contracts and each needs a maintainer decision:
+Three findings surfaced while deriving these cases; the first two remain pinned rather than resolved,
+because the issue forbids inventing contracts and each needs a maintainer decision:
 
   1. Multi-sample subject. single_genotype takes samples[0] (the code carries an explicit TODO) and
      the joining query has no ORDER BY, so which of several samples wins is unspecified; in practice it
