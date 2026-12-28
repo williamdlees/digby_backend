@@ -55,6 +55,13 @@ The boolean-label filter crash originally reported for issue #73 was fixed by bi
 Python booleans through 'in' membership (see the rep_*_bool_values handling in api/vdjbase/vdjbase.py);
 positive membership assertions for both endpoints now cover that path, and the label mapping itself is
 still exercised through uniques labels on the default request.
+
+Issue #75 closed the `(blank)` semantics gap left by that fix: `GenoDetection.single_assignment` (the
+'Single Assignment' samples selector) is nullable, but SQL membership never matches NULL rows, so
+'(blank)' silently dropped undetermined samples while every non-boolean field expands '(blank)' to
+null-or-empty. apply_boolean_label_filter now rebuilds blank specs as or(IN(booleans), IS NULL) for
+all boolean-label filters; on the non-nullable sequence/patient-synthetic columns this is a no-op,
+pinned as unchanged by test_synthetic_multi_label_filter_covers_all_samples and the sequence tests.
 """
 
 import json
@@ -330,6 +337,58 @@ class RepertoireFilterTests(RepertoireProviderFixture):
         # Pinned reference behaviour: an unknown dataset is a 404 whose body is still an empty list.
         self.assertEqual(response.status_code, 404)
         self.assertEqual(response.get_json(), [])
+
+
+class SingleAssignmentBlankFilterTests(RepertoireProviderFixture):
+    """'(blank)' on the nullable 'Single Assignment' label must cover NULL rows (issue #75).
+
+    GenoDetection.single_assignment is the only boolean-label column in the samples registry that
+    can be NULL — a sample with no determination stored. On SQL membership semantics `IN (False)`
+    silently excludes those rows, so '(blank)' there would mean only "explicitly False" while every
+    non-boolean field expands '(blank)' to null-or-empty. Both fixtures below must satisfy the
+    selector: one stores NULL (undetermined), one stores False.
+    """
+
+    def _seed_providers(self):
+        igh = self.providers['IGH']
+        join_ids = igh.join_ids()
+        study_id = igh.seed(Study(study_name='IGH_A')).id
+        patient_id = igh.seed(Patient(synthetic=True, study_id=study_id)).id
+
+        # Undetermined sample: the shared cached geno_detection row stores single_assignment NULL.
+        make_sample(igh, join_ids, study_id, patient_id, 'samples_S_UND')
+        # Explicitly not single-assigned: a private geno_detection row with single_assignment False.
+        false_row = igh.seed(GenoDetection(single_assignment=False))
+        make_sample(igh, {**join_ids, 'geno_detection': false_row.id}, study_id, patient_id,
+                    'samples_S_FALSE')
+
+    def get_samples(self, **query):
+        return self.client.get('/api/repseq/samples/Human/IGH', query_string=query)
+
+    @staticmethod
+    def names(body):
+        return sorted(record['sample_name'] for record in body['samples'])
+
+    def test_blank_filter_covers_null_and_false_rows(self):
+        # Issue #75 reproduction: '(blank)' must return the NULL (undetermined) sample too.
+        query = {'filter': json.dumps([{'field': 'Single Assignment', 'op': '==',
+                                        'value': ['(blank)']}])}
+        # Derived by hand: only samples_S_UND is undetermined and samples_S_FALSE explicitly False;
+        # both are the whole dataset, so every row must satisfy the selector.
+        self.assertEqual(self.names(self.get_samples(**query).get_json()),
+                         ['samples_S_FALSE', 'samples_S_UND'])
+
+    def test_blank_and_true_labels_cover_all_rows(self):
+        query = {'filter': json.dumps([{'field': 'Single Assignment', 'op': '==',
+                                        'value': ['Single', '(blank)']}])}
+        self.assertEqual(self.names(self.get_samples(**query).get_json()),
+                         ['samples_S_FALSE', 'samples_S_UND'])
+
+    def test_true_label_alone_does_not_expand_to_null_rows(self):
+        query = {'filter': json.dumps([{'field': 'Single Assignment', 'op': '==',
+                                        'value': ['Single']}])}
+        # Derived by hand: no sample is single-assigned; the non-null label must not pull NULL rows.
+        self.assertEqual(self.names(self.get_samples(**query).get_json()), [])
 
 
 class SequenceFilterTests(RepertoireProviderFixture):

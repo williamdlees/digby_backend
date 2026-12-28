@@ -749,16 +749,35 @@ class SamplesApi(Resource):
 
 
 def apply_boolean_label_filter(field, boolean_labels):
-    """Rewrite a public boolean-label filter into Python-boolean 'in' membership.
+    """Rewrite a public boolean-label filter into Python-boolean membership.
 
     Label strings cannot bind against a boolean column, and a list value is rejected under '=='
-    regardless of element type; rewriting the spec to 'in' membership with Python booleans binds
-    single- and multi-label values. Mutates `field` in place (`op` and `value` only), so any
-    earlier `model`/`field` mapping set by the caller stays untouched.
+    regardless of element type; rewriting the spec to membership with Python booleans binds
+    single- and multi-label values. Mutates `field` in place: a blank-free value rewrites `op` and
+    `value`, while a selected '(blank)' label rebuilds it as an or composition carrying the
+    caller's `model`/`field` mapping into each branch.
+
+    A selected '(blank)' label means "no determination was made" — on a nullable boolean column
+    that is NULL, and SQL membership silently excludes such rows (issue #75). Every non-boolean
+    field expands '(blank)' with an explicit IS NULL clause, so blank values become
+    or(IN(booleans), IS NULL) here too. sqlalchemy-filters binds boolean composition from an 'or'
+    key rather than `op`, mirroring the non-boolean blank expansion in find_vdjbase_samples and
+    find_vdjbase_sequences.
     """
     true_label = boolean_labels[field['field']][0]
-    field['op'] = 'in'
-    field['value'] = [v == true_label for v in field['value']]
+    booleans = [v == true_label for v in field['value']]
+
+    if '(blank)' not in field['value']:
+        field['op'] = 'in'
+        field['value'] = booleans
+        return
+
+    spec = {'model': field['model'], 'field': field['field']}
+    field.clear()
+    field.update({'or': [
+        {**spec, 'op': 'in', 'value': booleans},
+        {**spec, 'op': 'is_null'},
+    ]})
 
 
 def find_vdjbase_samples(attribute_query, species, datasets, filter):
