@@ -11,30 +11,37 @@ Two groups are separated deliberately:
   model construction or field assembly, so each assertion is about the mapping
   rules that turn one metadata row into nested Pydantic objects.
 * ``SampleMetadataEndpointTests`` makes real Flask requests through ``/api/v1``.
-  Only the database access performed by ``SampleInfoApi`` / ``AllSamplesInfoApi``
-  is mocked, since those are external boundaries; assembly itself runs inside the
-  request, including validation failures and their logging.
+  Only the database access performed by ``SubjectInfoApi`` / ``SampleInfoApi`` /
+  ``AllSamplesInfoApi`` is mocked, since those are external boundaries; assembly
+  itself runs inside the request, including validation failures and their logging.
+* ``GenomicSingleSampleRouteTests`` goes one step further for the genomic
+  single-sample branch: it builds a real in-memory database, so that route runs
+  the production select across Study/Patient/Sample/SeqProtocol/TissuePro/DataPro
+  instead of receiving canned rows from a mock.
 
 Expected values are derived from the rules in ``api_v1/open_api.py`` rather than
 copied from whatever a run produced, so each test names the rule it pins. A few
 behaviours are pinned as *reference* behaviour rather than approved contracts;
-those tests say so and cite the open issue tracking the mismatch (#80, #81). The
+those tests say so and cite the open issue tracking the mismatch (#81). The
 generic handlers no longer echo exception text (issue #79); that change is
 covered by the disclosure tests below.
 """
 
 import contextlib
+from datetime import datetime
 import unittest
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from tests.support import load_app
 
 backend = load_app()
 
+from api.genomic import genomic as genomic_module  # noqa: E402
 from api_v1 import open_api  # noqa: E402
+from db.genomic_airr_model import DataPro, Patient, Sample, SeqProtocol, Study, TissuePro  # noqa: E402
 from db.vdjbase_api_query_filters import sample_info_filters  # noqa: E402
 from schema.models import DataProcessing, NucleicAcidProcessing, Subject  # noqa: E402
+from tests.unit.test_vdjbase_genotype_computation import GenomicDatabase  # noqa: E402
 
 
 def metadata_row(**overrides):
@@ -301,15 +308,10 @@ class SampleMetadataEndpointTests(unittest.TestCase):
         config.start()
         self.addCleanup(config.stop)
 
-    def request_sample_metadata(self, row, type='airrseq', api_module=open_api.vdjbase):
-        """Send one single-sample metadata request with only the DB access mocked.
-
-        Pass ``api_module=None`` when a branch never reaches a client and there is
-        nothing to mock at that boundary.
-        """
-        patches = [patch.object(open_api, 'common_lookup', return_value='Example')]
-        if api_module is not None:
-            patches.append(patch.object(api_module.SampleInfoApi, 'get', return_value=(row, 200)))
+    def request_sample_metadata(self, row, type='airrseq', api_class=open_api.vdjbase.SampleInfoApi):
+        """Send one single-sample metadata request with only the DB access mocked."""
+        patches = [patch.object(open_api, 'common_lookup', return_value='Example'),
+                   patch.object(api_class, 'get', return_value=(row, 200))]
 
         with contextlib.ExitStack() as stack:
             for patcher in patches:
@@ -390,17 +392,17 @@ class SampleMetadataEndpointTests(unittest.TestCase):
         self.assertEqual(all_samples.status_code, 500)
         self.assertEqual(all_samples.get_json(force=True)['message'], 'No such type')
 
-    def test_genomic_single_sample_route_has_no_client_to_call(self):
-        # Reference behaviour, not an approved contract: the genomic branch reaches
-        # for ``SampleInfoApi``, which ``api/genomic/genomic.py`` does not define, so
-        # every single-sample genomic request answers 500 (issue #80). Issue #79's fix
-        # keeps that failure server-side only, and the stable message carries none of it.
-        response = self.request_sample_metadata(metadata_row(), type='genomic', api_module=None)
+    def test_genomic_single_sample_route_builds_the_same_document_as_airrseq(self):
+        # Issue #80: the genomic single-sample branch now reaches for the client that
+        # actually exists on its side of the API (``SubjectInfoApi``). Both branches run
+        # the same assembly helpers, so one metadata row must produce one document.
+        airrseq = self.request_sample_metadata(metadata_row(), type='airrseq')
+        genomic_response = self.request_sample_metadata(
+            metadata_row(), type='genomic', api_class=open_api.genomic.SubjectInfoApi)
 
-        self.assertEqual(response.status_code, 500)
-        payload = response.get_json(force=True)
-        self.assertEqual(list(payload), ['message'])
-        self.assertEqual(payload['message'], 'Unable to assemble sample metadata')
+        self.assertEqual(genomic_response.status_code, 200)
+        self.assertEqual(genomic_response.get_json(force=True)['Repertoire'],
+                         airrseq.get_json(force=True)['Repertoire'])
 
     def test_validation_failure_returns_500_without_the_offending_value(self):
         # A value the model cannot coerce reaches assembly unaltered. The error
@@ -458,11 +460,11 @@ class SampleMetadataEndpointTests(unittest.TestCase):
         log.assert_called_once_with('Error assembling sample metadata')
 
     def test_unexpected_client_failure_is_logged_without_disclosure(self):
-        # Issue #79 fix: each generic handler on both metadata routes logs the
-        # failure server-side and answers with a stable message, so neither source
-        # values nor internal error text reach the response body. The genomic
-        # single-sample branch is exercised even though its client call currently
-        # fails outright (issue #80).
+        # Issue #79 fix: each generic handler on both metadata routes logs the failure
+        # server-side and answers with a stable message, so neither source values nor
+        # internal error text reach the response body. Both dataset types are covered
+        # for single-sample and all-samples, since each route pair branches on the URL's
+        # dataset type and then shares one handler body.
         secret = 'abc'
         error_message = f"invalid literal for int() with base 10: '{secret}'"
 
@@ -480,10 +482,8 @@ class SampleMetadataEndpointTests(unittest.TestCase):
             log = stack.enter_context(patch.object(backend.app.logger, 'exception'))
             stack.enter_context(patch.object(open_api, 'common_lookup', return_value='Example'))
             stack.enter_context(patch.object(open_api.vdjbase.SampleInfoApi, 'get', side_effect=failing_get))
-            # The genomic client for single-sample metadata does not exist yet
-            # (issue #80), so this stands in for it until that is fixed.
-            stack.enter_context(patch.object(open_api.genomic, 'SampleInfoApi', create=True,
-                                             return_value=SimpleNamespace(get=failing_get)))
+            stack.enter_context(
+                patch.object(open_api.genomic.SubjectInfoApi, 'get', side_effect=failing_get))
             stack.enter_context(patch.object(open_api.vdjbase.AllSamplesInfoApi, 'get', side_effect=failing_get))
             stack.enter_context(patch.object(open_api.genomic.AllSamplesInfoApi, 'get', side_effect=failing_get))
 
@@ -530,6 +530,163 @@ class SampleMetadataEndpointTests(unittest.TestCase):
             self.assertNotIn(secret, response.get_data(as_text=True))
 
         self.assertEqual(log.call_count, 2)
+
+
+class QuerySessionDatabase(GenomicDatabase):
+    """A dataset provider matching the contract this route's select relies on.
+
+    ``api.genomic.genomic.get_sample_info`` queries through ``db.session`` rather than
+    calling ``get_session()``; the deployed content provider exposes both, so one long-lived
+    session is added here to make that call a genuine run of the production query.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.session = self._session_factory()
+
+
+class GenomicSingleSampleRouteTests(unittest.TestCase):
+    """The genomic single-sample metadata route exercised against real queries.
+
+    Issue #80: this branch is the one place where the deployed client and the assembled
+    document are only known to agree in principle, so nothing about it is mocked away
+    from the production select. Each case builds an in-memory database through the same
+    provider stand-in tests/unit/test_vdjbase_genotype_computation.py uses, so
+    ``SubjectInfoApi.get`` runs the real query across Study/Patient/Sample/SeqProtocol/
+    TissuePro/DataPro and ``create_repertoire_obj`` receives whatever those joins yield.
+
+    Only the dataset registry is mocked: a unit run has no study data on disk, and both
+    ``common_lookup`` (in api_v1.open_api) and ``get_genomic_db`` (in api.genomic.genomic)
+    read their own module global, so both names are pointed at one map.
+    """
+
+    def setUp(self):
+        self.client = backend.app.test_client()
+        config_patch = patch.dict(backend.app.config, JWT_USER='', JWT_PASSWORD='')
+        config_patch.start()
+        self.addCleanup(config_patch.stop)
+
+        self.databases = {'Example': {}}
+        for module in (open_api, genomic_module):
+            patcher = patch.object(module, 'genomic_dbs', self.databases)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        for datasets in self.databases.values():
+            for database in datasets.values():
+                database.engine.dispose()
+
+    def dataset(self, sample_name='samples_GEN_01'):
+        """Register one genomic dataset holding a single seeded sample."""
+
+        database = QuerySessionDatabase()
+        self.databases['Example']['IGH'] = database
+
+        study_row = database.seed(Study(study_id='PRJNA001',
+                                        study_title='A genomic IGH study',
+                                        study_type_id='EFO:0009135',
+                                        study_type_label='Clinical',
+                                        adc_publish_date=datetime(2024, 1, 2)))
+        patient_row = database.seed(Patient(patient_name='P_GEN', subject_id='SUB856413',
+                                            study_id=study_row.id, synthetic=False, sex='male',
+                                            species_id='NCBITAXON:9606', species_label='Homo sapiens',
+                                            receptor_genotype_set_id='GSET9'))
+        seq_protocol_row = database.seed(SeqProtocol(template_class='RNA',
+                                                      library_generation_method='RT(oligo-dT)+PCR',
+                                                      pcr_target_locus='IGH, IGK',
+                                                      forward_pcr_primer_target_location='IGHV, +23',
+                                                      reverse_pcr_primer_target_location='IGHG, +57',
+                                                      read_length=150,
+                                                      sequencing_platform='Illumina NovaSeq'))
+        tissue_pro_row = database.seed(TissuePro(tissue_label='blood'))
+        data_pro_row = database.seed(DataPro(data_processing_id='DP9',
+                                             software_versions='IgBLAST 1.6',
+                                             germline_database='ENSEMBL build 90'))
+
+        sample_row = database.seed(Sample(id=None, sample_name=sample_name, study_id=study_row.id,
+                                           patient_id=patient_row.id,
+                                           seq_protocol_id=seq_protocol_row.id,
+                                           tissue_pro_id=tissue_pro_row.id, data_pro_id=data_pro_row.id,
+                                           sample_id='SUP52415', sample_processing_id='SP9',
+                                           sample_type='B-cell memory', tissue_id='EUBRECHT:0003082',
+                                           anatomic_site='spleen', sequencing_run_id='SRR11610494',
+                                           total_reads_passing_qc_filter=12345,
+                                           sequencing_run_date=datetime(2024, 1, 3),
+                                           file_type='fastq', filename='samples_GEN_01_R1_001.fastq',
+                                           read_direction='forward'))
+        return sample_row
+
+    def request(self, sample_name):
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(open_api, 'common_lookup', return_value='Example'))
+            return self.client.get(f'/api/v1/genomic/sample_metadata/Example/IGH/{sample_name}')
+
+    def test_seeded_row_assembles_into_the_expected_document(self):
+        """Every asserted value below is derived from the seeded rows, not from a run."""
+
+        sample_row = self.dataset()
+        response = self.request('samples_GEN_01')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, 'application/json')
+        payload = response.get_json(force=True)
+        self.assertEqual(list(payload), ['Repertoire'])
+        repertoire = payload['Repertoire']
+
+        # repertoire_id is a composition of patient, study and locus; the genomic sample
+        # carries no stored identifier, so nothing is appended.
+        self.assertEqual(repertoire['repertoire_id'], 'P_GEN_PRJNA001_IGH, IGK')
+        self.assertEqual(repertoire['study']['study_type'], {'id': 'EFO:0009135', 'label': 'Clinical'})
+        # get_sample_info hands a stored date column over as an ISO date string, so no
+        # fractional seconds arrive to drop; Study's datetime field serializes that date at
+        # midnight when the response is built.
+        self.assertEqual(repertoire['study']['adc_publish_date'], '2024-01-02T00:00:00')
+
+        sample = repertoire['sample'][0]
+        self.assertEqual([t['pcr_target_locus'] for t in sample['pcr_target']], ['IGH', 'IGK'])
+        self.assertEqual({(t['forward_pcr_primer_target_location'], t['reverse_pcr_primer_target_location'])
+                          for t in sample['pcr_target']}, {('IGHV, +23', 'IGHG, +57')})
+        self.assertEqual(sample['sample_processing_id'], 'SP9')
+        self.assertEqual(sample['sequencing_run_date'], '2024-01-03')
+        self.assertEqual(sample['total_reads_passing_qc_filter'], 12345)
+
+        # Genotype assembly is not implemented for this route, so the allele list stays
+        # null rather than claiming that no alleles were found.
+        self.assertEqual(repertoire['subject']['genotype']['receptor_genotype_set'],
+                         {'receptor_genotype_set_id': 'GSET9', 'genotype_class_list': None})
+
+    def test_unknown_sample_answers_400_like_the_airrseq_branch(self):
+        # A genomic sample name that is not in the dataset makes get_sample_info raise
+        # BadRequest, which the route must answer with the same stable message the airrseq
+        # branch returns when its client reports no sample.
+        self.dataset()
+
+        response = self.request('not_a_sample')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.get_json(force=True)['message'], 'Sample not found')
+
+    def test_unknown_dataset_answers_400_like_the_airrseq_branch(self):
+        # The genomic select refuses a species/dataset pair that is not registered; the
+        # client-side check in SubjectInfoApi is absent, so this arrives as an exception.
+        self.dataset()
+
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(open_api, 'common_lookup', return_value='Example'))
+            response = self.client.get('/api/v1/genomic/sample_metadata/Example/NOT_A_LOCUS/samples_GEN_01')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.get_json(force=True)['message'], 'Sample not found')
+
+    def test_unregistered_species_never_reaches_the_client(self):
+        # The dataset type and species checks run before any client class is resolved, so
+        # a species that no registered database covers cannot reach this branch at all.
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(open_api, 'common_lookup', return_value=None))
+            response = self.client.get('/api/v1/genomic/sample_metadata/Example/IGH/S1')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.get_json(force=True)['message'], 'species not found')
 
 
 if __name__ == '__main__':

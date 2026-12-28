@@ -11,6 +11,7 @@ from pydantic.fields import FieldInfo
 from pydantic import BaseModel, ValidationError
 from typing import Any, Union, get_args, get_origin
 from api.system.system import digby_protected
+from werkzeug.exceptions import BadRequest
 from api.genomic import genomic
 from api.vdjbase import vdjbase
 from flask_restx import Resource
@@ -273,17 +274,18 @@ def get_sample_metadata(type, species, dataset, sample):
         return error_response.model_dump_json(), 400
 
     if type == "genomic":
-        # Genomic single-sample metadata has no client class yet, so every request on
-        # this branch fails before it can assemble anything (issue #80).
-        api_module = genomic
+        # The two dataset types name their single-sample clients differently; on the
+        # genomic side it is SubjectInfoApi, which returns one sample row per request
+        # (issue #80).
+        api_class = genomic.SubjectInfoApi
     elif type == "airrseq":
-        api_module = vdjbase
+        api_class = vdjbase.SampleInfoApi
     else:
         error_response = ErrorResponse(message=str("invalid dataset type"))
         return error_response.model_dump_json(), 500
 
     try:
-        sample_info = api_module.SampleInfoApi(Resource).get(species, dataset, sample)
+        sample_info = api_class(Resource).get(species, dataset, sample)
         if not sample_info or not sample_info[0]:
             error_response = ErrorResponse(message="Sample not found")
             return error_response.model_dump_json(), 400
@@ -293,6 +295,11 @@ def get_sample_metadata(type, species, dataset, sample):
 
     except ValidationError:
         raise
+    except BadRequest:
+        # The genomic select raises rather than returning None when the species/dataset
+        # pair or the sample name is unknown. That is "no such sample" for this route,
+        # which the airrseq branch already answers with a 400.
+        return ErrorResponse(message="Sample not found").model_dump_json(), 400
     except Exception:
         current_app.logger.exception('Error assembling sample metadata')
         error_response = ErrorResponse(message='Unable to assemble sample metadata')
