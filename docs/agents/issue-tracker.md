@@ -19,6 +19,9 @@ If authentication unexpectedly appears absent, check whether `GH_CONFIG_DIR` sel
 
 Use the actual shell's syntax for commands; use body files for multiline text.
 
+For issues raised during Sandcastle execution, apply `needs-triage`; do not
+apply `ready-for-agent` or `ready-for-human`.
+
 ## Ticket relationships
 
 Publish approved tickets in dependency order. Use native blocking relationships: `gh issue create --blocked-by <n>,<n>` or `gh issue edit <child> --add-blocked-by <blocker>`.

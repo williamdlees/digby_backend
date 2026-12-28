@@ -14,6 +14,13 @@
 
 - Check that tests' fixtures and assertions exercise the behavior named by each
   scenario, including failure scenarios.
+- Run the repository's complete unit-test command, `python tests/run_tests.py`,
+  rather than substituting a narrower pytest invocation. Report the exact command
+  and its result in the completion summary.
+- When a changed behavior requires real-data integration or another unavailable
+  external prerequisite, explicitly report the integration command that was not
+  run, the prerequisite that prevented it, and any integration surface that remains
+  unverified.
 - Check changed behavior for boundary cases and interactions with existing
   behavior, as well as the happy path.
 - Classify a failure as pre-existing only after reproducing it on the baseline.
