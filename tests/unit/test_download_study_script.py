@@ -36,7 +36,7 @@ class StudyScriptTests(unittest.TestCase):
                 patch.object(vdjbase, 'madc_index', madc_index):
             return self.client.get('/api/repseq/download_study_script/Human/P0/IGH')
 
-    def assertScriptResponseIsUnchanged(self, response, expected_filename, expected_line):
+    def assert_script_response_unchanged(self, response, expected_filename, expected_line):
         """Assert status 200, attachment disposition with the given filename and script body."""
         self.assertEqual(response.status_code, 200)
         disposition = response.headers.get('Content-Disposition', '')
@@ -49,21 +49,19 @@ class StudyScriptTests(unittest.TestCase):
     def test_endpoint_response_contract(self):
         """The endpoint still serves the same status, filename and curl line."""
         response = self.script_response()
-        self.assertScriptResponseIsUnchanged(
+        self.assert_script_response_unchanged(
             response, 'P0_IGH_download.sh',
             'curl -w "HTTP code: %{response_code}" '
             'https://madc.vdjbase.org/airr/v1/rearrangement/R01 > P0_IGH_R01.tsv.gz')
 
     def test_endpoint_emits_no_attachment_filename_deprecation(self):
         """The renamed parameter must not surface as a Flask deprecation warning."""
-        with patch.object(vdjbase, 'vdjbase_dbs', {'Human': {'IGH': SimpleNamespace(taxid=1)}}), \
-                patch.object(vdjbase, 'madc_index', {1: {'IGH': {'R01': {'study_id': 'P0'}}}}):
-            with warnings.catch_warnings(record=True) as captured:
-                warnings.simplefilter('always')
-                response = self.client.get('/api/repseq/download_study_script/Human/P0/IGH')
+        with warnings.catch_warnings(record=True) as captured:
+            warnings.simplefilter('always')
+            response = self.script_response()
         self.assertEqual(response.status_code, 200)
-        renamed = [w for w in captured if 'attachment_filename' in str(w.message)]
-        self.assertFalse(renamed, 'still passes the removed attachment_filename parameter')
+        deprecated = [w for w in captured if 'attachment_filename' in str(w.message)]
+        self.assertFalse(deprecated, f'still passes the deprecated attachment_filename parameter: {deprecated}')
 
     def test_study_file_script_endpoint_contract(self):
         """The genotype-file download endpoint returns unchanged content and filename.
@@ -81,7 +79,7 @@ class StudyScriptTests(unittest.TestCase):
                     patch.object(vdjbase, 'VDJBASE_SAMPLE_PATH', sample_dir), \
                     patch.object(vdjbase, 'study_genotype_files', lambda _, __: ['samples/genotypes/S01.tsv']):
                 response = self.client.get('/api/repseq/download_study_genotypes/Human/P0/IGH')
-        self.assertScriptResponseIsUnchanged(
+        self.assert_script_response_unchanged(
             response, 'P0_IGH_genotypes_download.sh',
             '/static/study_data/VDJbase/samples/Human/IGH/genotypes/S01.tsv > S01.tsv')
 

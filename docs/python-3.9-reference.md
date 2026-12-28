@@ -226,10 +226,9 @@ leaves no repository state behind.
 A clean self-contained run produced six copies of one `flask-restx` deprecation and two per-suite
 coverage notices. The application-site Flask deprecation this baseline originally recorded — the
 `attachment_filename`/`download_name` rename in `study_script` — was fixed in issue #70, so it no
-longer appears in a current run. The remaining entries, recorded here with their disposition,
-follow [the plan](python-3.14-migration.md)'s Phase 1 ask to identify relevant existing
-deprecations and any
-temporary exceptions together with the reason and removal condition.
+longer appears in a current run. The remaining entries follow [the plan](python-3.14-migration.md)'s
+Phase 1 ask: identify relevant existing deprecations and temporary exceptions, each with its reason
+for appearing and the condition for removing it.
 
 | Warning | Origin | Why it appears | Disposition and removal condition |
 | --- | --- | --- | --- |
