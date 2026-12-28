@@ -1101,6 +1101,14 @@ def single_genotype(species, dataset, patient_name):
         if gene_type not in germline_set.keys():
             continue
 
+        # Issue #77 (option 2): mirror the repertoire path's *Del branch so both genotype endpoints
+        # report a deletion consistently — once as a deleted gene, and again below as an allele entry
+        # whenever sequence 'GENE*Del' exists. A row here has alleles == 'Del' because
+        # process_genomic_genotype splits sequence names like 'IGHD3-3*Del' the same way it does for
+        # repertoire alleles.
+        if row.alleles == 'Del':
+            deleted.append({'label': row.gene, 'germline_set_ref': reference_set_version, 'phasing': 0})
+
         for allele in row.GENOTYPED_ALLELES.split(','):
             allele_name = row.gene + '*' + allele
             res = session.query(Sequence.sequence, Sequence.novel).filter(Sequence.name == allele_name).one_or_none()

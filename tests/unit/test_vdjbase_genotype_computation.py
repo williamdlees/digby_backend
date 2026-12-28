@@ -40,10 +40,13 @@ issue forbids inventing contracts and each needs a maintainer decision:
      gene label) *and* in documented_alleles (the '*Del' name), because single_genotype appends the
      deletion and then still loops row.GENOTYPED_ALLELES.split(','). Classified as a pre-existing
      ambiguous contract: test_deletion_is_reported_as_both_a_deleted_gene_and_an_allele pins it.
-  3. The genomic path has no *Del branch at all, so deleted_genes is always empty there and a sequence
-     literally named '*Del' arrives as an ordinary documented allele. Pinned by
-     test_genomic_deletion_named_sequence_is_not_reported_as_deleted_gene; which of the two paths should
-     win is a maintainer decision and no merging contract was invented for it here.
+  3. Deletions used to be inconsistent between paths: the genomic path had no *Del branch at all, so
+     deleted_genes was always empty there while the repertoire path reported both. Resolved by issue
+     #77 (option 2, maintainer decision): the genomic path now mirrors the repertoire branch, so both
+     paths double-report a *Del allele — once in deleted_genes and again in documented/undocumented
+     alleles when the sequence exists. Pinned by
+     test_genomic_deletion_is_reported_as_both_a_deleted_gene_and_an_allele; the repertoire
+     double-report itself remains pinned at reference behaviour above.
 
 A fourth finding was a crash rather than a contract, and is now resolved (issue #76):
 process_genomic_genotype used to call haplotype.split(',') on SampleSequence.haplotype unguarded,
@@ -587,7 +590,7 @@ class GenomicGenotypeTests(GenomicGenotypeFixture):
         self.assertEqual([], entry['documented_alleles'])
         self.assertEqual([], entry['undocumented_alleles'])
 
-    def test_genomic_deletion_named_sequence_is_not_reported_as_deleted_gene(self):
+    def test_genomic_deletion_is_reported_as_both_a_deleted_gene_and_an_allele(self):
         db = self.dataset(germline_database='IMGT_reference_2024')
         sample_row = seed_genomic_subject(db, 'P_DEL_GEN', ['samples_DG001'])['samples_DG001']
         d_gene = make_genomic_gene(db, 'IGHD3-3', 'IGHD', 'IGHD')
@@ -596,13 +599,13 @@ class GenomicGenotypeTests(GenomicGenotypeFixture):
         response = self.client.get('/api/genomic/genotype/Human/P_DEL_GEN')
         entry = response.get_json()['GenotypeSet']['genotype_class_list'][0]
 
-        # Pinned at reference behaviour and classified as an undocumented ambiguous contract: the genomic
-        # path has no *Del branch, so a deletion arrives as an ordinary documented allele and deleted_genes
-        # stays empty, while the repertoire path reports both. No merging contract was invented for it:
-        # which of the two paths should win is a maintainer decision.
+        # Issue #77 (option 2): the genomic path mirrors the repertoire *Del branch, so a deletion is
+        # reported twice on this path too — once as a deleted gene (germline_set_ref from the data_pro
+        # wiring), and again in documented_alleles because sequence 'IGHD3-3*Del' exists as documented.
         self.assertEqual(200, response.status_code)
+        self.assertEqual([{'label': 'IGHD3-3', 'germline_set_ref': 'IMGT_reference_2024', 'phasing': 0}],
+                         entry['deleted_genes'])
         self.assertCountEqual(['IGHD3-3*Del'], [item['label'] for item in entry['documented_alleles']])
-        self.assertEqual([], entry['deleted_genes'])
 
     def test_unwired_germline_database_yields_null_references(self):
         db = self.dataset()  # No germline_database on data_pro.
