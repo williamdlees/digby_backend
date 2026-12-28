@@ -1078,12 +1078,13 @@ def get_gene_type(label):
 def single_genotype(species, dataset, patient_name):
     session = genomic_dbs[species][dataset].get_session()
     samples = session.query(Sample).join(
-        Patient, Sample.patient_id == Patient.id).filter(Patient.patient_name == patient_name).all()
+        Patient, Sample.patient_id == Patient.id).filter(Patient.patient_name == patient_name) \
+        .order_by(Sample.id.desc()).all()
 
     if len(samples) == 0:
         return None
 
-    sample = samples[0]  # TODO more intelligent way to select sample??
+    sample = samples[0]
 
     reference_set_version = sample.data_pro.germline_database
     genotype = process_genomic_genotype(sample.sample_name, [], session, True, False)
@@ -1132,4 +1133,6 @@ def single_genotype(species, dataset, patient_name):
         'inference_process': 'genomic_sequencing',
         'genotyping_tool': 'IGenotyper',
     }
+    if len(samples) > 1:
+        ret['excluded_samples'] = [s.sample_name for s in samples[1:]]
     return ret

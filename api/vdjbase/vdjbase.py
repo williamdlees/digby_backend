@@ -1315,12 +1315,13 @@ class GenotypeApi(Resource):
 def single_genotype(species, dataset, subject_name):
     session = vdjbase_dbs[species][dataset].get_session()
     samples = session.query(Sample).join(
-        Patient, Sample.patient_id == Patient.id).filter(Patient.patient_name == subject_name).all()
+        Patient, Sample.patient_id == Patient.id).filter(Patient.patient_name == subject_name) \
+        .order_by(Sample.id.desc()).all()
 
     if len(samples) == 0:
         return None
 
-    sample = samples[0]  # TODO more intelligent way to select sample??
+    sample = samples[0]
 
     genotype = process_repseq_genotype(sample.sample_name, [], session, False)
     germline_set = {
@@ -1364,6 +1365,8 @@ def single_genotype(species, dataset, subject_name):
         'genotyping_tool': sample.geno_detection.geno_tool,
         'genotyping_tool_version': sample.geno_detection.geno_ver,
     }
+    if len(samples) > 1:
+        ret['excluded_samples'] = [s.sample_name for s in samples[1:]]
     return ret
 
 

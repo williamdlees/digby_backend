@@ -479,7 +479,6 @@ class RepertoireGenotypeTests(RepertoireGenotypeFixture):
         samples = seed_repertoire_subject(db, 'P_MULTI', ['samples_M001', 'samples_M002'])
         v_gene = make_gene(db, 'IGHV3-20', 'IGHV', 'IGHV3')
         j_gene = make_gene(db, 'IGHJ4', 'IGHJ', 'IGHJ')
-        # The second sample is linked first; which one wins is not specified by SQL.
         link_allele(db, make_allele(db, j_gene, 'IGHJ4*NOVEL', novel=True, sequence='TTTT'), samples['samples_M002'])
         link_allele(db, make_allele(db, v_gene, 'IGHV3-20*01'), samples['samples_M001'])
 
@@ -487,17 +486,17 @@ class RepertoireGenotypeTests(RepertoireGenotypeFixture):
         genotype_set = response.get_json()['GenotypeSet']
         class_list = genotype_set['genotype_class_list']
 
-        # Pinned at reference behaviour: exactly one entry per dataset from samples[0], and the other
-        # sample's alleles are silently dropped. Classified as an undocumented ambiguous contract; no
-        # merging contract is invented here (the source carries an explicit TODO for it).
+        # Deterministic: ORDER BY Sample.id DESC picks the most recently inserted sample (M002).
+        # The other sample's alleles are excluded, and the exclusion is now visible via excluded_samples.
         self.assertEqual(200, response.status_code)
         self.assertEqual('Tigger_genotype_set_P_MULTI', genotype_set['receptor_genotype_set_id'])
         self.assertEqual(1, len(class_list))
         entry = class_list[0]
-        self.assertEqual('Tigger_genotype_samples_M001_IGH', entry['receptor_genotype_id'])
+        self.assertEqual('Tigger_genotype_samples_M002_IGH', entry['receptor_genotype_id'])
         self.assertEqual('IGH', entry['locus'])
-        self.assertCountEqual(['IGHV3-20*01'], [item['label'] for item in entry['documented_alleles']])
-        self.assertEqual([], entry['undocumented_alleles'])
+        self.assertCountEqual(['IGHJ4*NOVEL'], [item['allele_name'] for item in entry['undocumented_alleles']])
+        self.assertEqual([], entry['documented_alleles'])
+        self.assertEqual(['samples_M001'], entry['excluded_samples'])
 
     def test_subject_without_allele_links_returns_empty_genotype_entry(self):
         seed_repertoire_subject(self.dataset(), 'P_EMPTY', ['samples_E001'])  # no allele links at all
