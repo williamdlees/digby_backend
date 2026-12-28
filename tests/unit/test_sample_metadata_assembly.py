@@ -20,11 +20,10 @@ Two groups are separated deliberately:
   instead of receiving canned rows from a mock.
 
 Expected values are derived from the rules in ``api_v1/open_api.py`` rather than
-copied from whatever a run produced, so each test names the rule it pins. A few
-behaviours are pinned as *reference* behaviour rather than approved contracts;
-those tests say so and cite the open issue tracking the mismatch (#81). The
-generic handlers no longer echo exception text (issue #79); that change is
-covered by the disclosure tests below.
+copied from whatever a run produced, so each test names the rule it pins. A behaviour
+that is not an approved contract yet is pinned as *reference* behaviour and says so in
+its comment. The metadata helpers now do what they document (issue #81), and the generic
+handlers no longer echo exception text (issue #79); both changes are covered below.
 """
 
 import contextlib
@@ -40,7 +39,7 @@ from api.genomic import genomic as genomic_module  # noqa: E402
 from api_v1 import open_api  # noqa: E402
 from db.genomic_airr_model import DataPro, Patient, Sample, SeqProtocol, Study, TissuePro  # noqa: E402
 from db.vdjbase_api_query_filters import sample_info_filters  # noqa: E402
-from schema.models import DataProcessing, NucleicAcidProcessing, Subject  # noqa: E402
+from schema.models import DataProcessing, NucleicAcidProcessing, SampleProcessing, Subject  # noqa: E402
 from tests.unit.test_vdjbase_genotype_computation import GenomicDatabase  # noqa: E402
 
 
@@ -257,41 +256,75 @@ class AssemblyTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertIsNone(open_api.create_date({'d': value}, 'd'))
 
-    def test_create_date_keeps_a_timezone_despite_the_timezone_comment(self):
-        # Issue #81: the comment above the function says a timezone is removed; it
-        # is not. Any parseable string comes back verbatim, and the model rejects
-        # offsets later -- see the endpoint suite for that response.
-        value = '2024-01-02T00:00:00+02:00'
-        self.assertEqual(open_api.create_date({'d': value}, 'd'), value)
+    def test_create_date_strips_timezone_offsets(self):
+        # Issue #81: the function promises that a timezone is removed. Offsets are dropped
+        # in ISO 8601 extended and basic form, with or without seconds, plus the 'Z'
+        # designator -- all of them reach models whose date fields reject aware values.
+        cases = (('2024-01-02T00:00:00+02:00', '2024-01-02T00:00:00'),
+                 ('2024-01-02T00:00:00-0530', '2024-01-02T00:00:00'),
+                 ('2024-01-02T00:00:00Z', '2024-01-02T00:00:00'),
+                 ('2024-01-03 09:00:00+02:00', '2024-01-03 09:00:00'))
+        for value, expected in cases:
+            with self.subTest(value=value):
+                self.assertEqual(open_api.create_date({'d': value}, 'd'), expected)
 
-    def test_fill_missing_required_fields_only_substitutes_present_falsy_values(self):
-        # Issue #81: despite the docstring, absent required fields are never added;
-        # only values that are present and falsy can be replaced.
-        self.assertEqual(open_api.fill_missing_required_fields(Subject, {}), {})
+    def test_create_date_strips_timezone_forms_without_seconds(self):
+        # A hours-only offset and a named zone are both recognized as timezones, so they
+        # cannot slip through to the model either. The output keeps seconds because the
+        # date fields need them, while microseconds are dropped as for plain fractions.
+        cases = (('2024-01-02T00:00:00+02', '2024-01-02T00:00:00'),
+                 ('2024-01-03T09:00:00.5+02:00', '2024-01-03T09:00:00'))
+        for value, expected in cases:
+            with self.subTest(value=value):
+                self.assertEqual(open_api.create_date({'d': value}, 'd'), expected)
 
-        filled = open_api.fill_missing_required_fields(
+    def test_create_date_keeps_the_source_separator_for_a_named_zone(self):
+        # A space-separated source stays space separated. Matching a bare 'T' for the
+        # ISO delimiter would also pick up the T in 'UTC', which turns this into 'T'
+        # separated output and breaks that expectation.
+        self.assertEqual(open_api.create_date({'d': '2024-01-02 09:00 UTC'}, 'd'),
+                         '2024-01-02 09:00:00')
+        self.assertEqual(open_api.create_date({'d': '2024-01-02T09:00:00Z'}, 'd'),
+                         '2024-01-02T09:00:00')
+
+    def test_substitute_defaults_for_falsy_values_only_substitutes_present_falsy_values(self):
+        # Issue #81: despite the original docstring, absent required fields are never
+        # added; only values that are present and falsy can be replaced.
+        self.assertEqual(open_api.substitute_defaults_for_falsy_values(Subject, {}), {})
+
+        filled = open_api.substitute_defaults_for_falsy_values(
             NucleicAcidProcessing, {'library_generation_method': '', 'complete_sequences': ''})
         self.assertEqual(filled['library_generation_method'], 'PCR')
         self.assertEqual(filled['complete_sequences'], 'partial')
 
         # Only the first value of the enum is offered, so a row that leaves an enum
         # column empty silently becomes that value before validation.
-        filled = open_api.fill_missing_required_fields(
+        filled = open_api.substitute_defaults_for_falsy_values(
             NucleicAcidProcessing, {'template_class': '', 'physical_linkage': ''})
         self.assertEqual(filled['template_class'], 'DNA')
         self.assertEqual(filled['physical_linkage'], 'none')
 
-        filled = open_api.fill_missing_required_fields(
+        filled = open_api.substitute_defaults_for_falsy_values(
             Subject, {'synthetic': '', 'subject_id': ''})
         self.assertIs(filled['synthetic'], False)
         self.assertEqual(filled['subject_id'], '')
 
         # A non-empty value is left alone even when the field is required, and an
         # optional annotation never resolves to a substitute.
-        filled = open_api.fill_missing_required_fields(
+        filled = open_api.substitute_defaults_for_falsy_values(
             DataProcessing, {'software_versions': 'IgBLAST 1.6', 'germline_database': ''})
         self.assertEqual(filled['software_versions'], 'IgBLAST 1.6')
         self.assertEqual(filled['germline_database'], '')
+
+        # Types come from model_fields rather than __annotations__: models declared under
+        # `from __future__ import annotations` keep those mappings sparse (SampleProcessing
+        # has 38 fields and a single annotation entry), which made any present required
+        # field a KeyError on this path. An annotated generic still offers no substitute,
+        # so substitution stays limited to plain enum and primitive columns.
+        self.assertEqual(
+            open_api.substitute_defaults_for_falsy_values(
+                SampleProcessing, {'template_class': '', 'collection_time_point_relative': None}),
+            {'template_class': 'DNA', 'collection_time_point_relative': None})
 
     def test_str_to_bool_only_matches_the_string_true(self):
         self.assertIs(open_api.str_to_bool('true'), True)
@@ -418,16 +451,18 @@ class SampleMetadataEndpointTests(unittest.TestCase):
 
         log.assert_called_once_with('%s: %s', 'SampleProcessing', message)
 
-    def test_timezone_aware_source_date_is_rejected(self):
+    def test_timezone_aware_source_date_is_normalized(self):
+        # Issue #81: an offset-bearing column used to reach the model intact and be
+        # rejected with a validation error. The offset is now stripped during assembly,
+        # so the row is accepted and the naive timestamp is what gets serialized.
         with patch.object(backend.app.logger, 'error') as log:
             response = self.request_sample_metadata(
                 metadata_row(adc_publish_date='2024-01-02T00:00:00+02:00'))
 
-        self.assertEqual(response.status_code, 500)
-        message = response.get_json(force=True)['message']
-        self.assertEqual(message, 'Invalid response data: adc_publish_date: '
-                         'Input should not have timezone info')
-        log.assert_called_once_with('%s: %s', 'Study', message)
+        self.assertEqual(response.status_code, 200)
+        repertoire = response.get_json(force=True)['Repertoire']
+        self.assertEqual(repertoire['study']['adc_publish_date'], '2024-01-02T00:00:00')
+        log.assert_not_called()
 
     def test_missing_sample_returns_400(self):
         for source in (None, [], {}):

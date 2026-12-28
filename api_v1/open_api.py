@@ -1,6 +1,6 @@
 import json
-from datetime import datetime
 from functools import wraps
+import re
 import dateutil
 from flask import Blueprint, current_app, request, Response
 from schema.models import Enum, date, Ontology, ErrorResponse, SpeciesResponse, Dataset, DatasetsResponse, SubjectDataset, SubjectDatasetResponse, Sample, \
@@ -9,13 +9,17 @@ from schema.models import Enum, date, Ontology, ErrorResponse, SpeciesResponse, 
     Study, KeywordsStudyEnum, GenotypeClassListItem, AllSubjectsGenotypeResponse, AllSamplesMetadataResponse, PCRTarget
 from pydantic.fields import FieldInfo
 from pydantic import BaseModel, ValidationError
-from typing import Any, Union, get_args, get_origin
+from typing import Any, get_origin
 from api.system.system import digby_protected
 from werkzeug.exceptions import BadRequest
 from api.genomic import genomic
 from api.vdjbase import vdjbase
 from flask_restx import Resource
 from app import vdjbase_dbs, genomic_dbs
+
+# Substitute values for the plain (non-annotated, non-generic) types a source row can
+# leave empty. Anything else is left as-is rather than guessing.
+PRIMITIVE_DEFAULTS = {bool: False, int: 0, float: 0.0, str: '', list: [], dict: {}}
 
 api_bp = Blueprint('api_v1', __name__)
 
@@ -345,7 +349,7 @@ def get_all_samples_metadata(type, species, dataset):
 
 def create_repertoire_obj(subject_info):
     """Create a Repertoire object from subject information."""
-    subject_info = fill_missing_required_fields(Repertoire, subject_info)
+    subject_info = substitute_defaults_for_falsy_values(Repertoire, subject_info)
 
     repertoire_id = f"{subject_info['patient_name']}_{subject_info['study_id']}_{subject_info['pcr_target_locus']}"
     if subject_info['repertoire_id']:
@@ -363,7 +367,7 @@ def create_repertoire_obj(subject_info):
 
 def create_data_processing_list(subject_info):
     """Create a list of DataProcessing objects from subject information."""
-    subject_info = fill_missing_required_fields(DataProcessing, subject_info)
+    subject_info = substitute_defaults_for_falsy_values(DataProcessing, subject_info)
 
     data_processing_list = []
     data_processing_obj = DataProcessing(
@@ -388,10 +392,10 @@ def create_data_processing_list(subject_info):
 
 def create_sample_processing_list(subject_info):
     """Create a list of SampleProcessing objects from subject information."""
-    subject_info = fill_missing_required_fields(Sample, subject_info)
-    subject_info = fill_missing_required_fields(CellProcessing, subject_info)
-    subject_info = fill_missing_required_fields(NucleicAcidProcessing, subject_info)
-    subject_info = fill_missing_required_fields(SequencingRun, subject_info)
+    subject_info = substitute_defaults_for_falsy_values(Sample, subject_info)
+    subject_info = substitute_defaults_for_falsy_values(CellProcessing, subject_info)
+    subject_info = substitute_defaults_for_falsy_values(NucleicAcidProcessing, subject_info)
+    subject_info = substitute_defaults_for_falsy_values(SequencingRun, subject_info)
 
     try:
         library_generation_method = LibraryGenerationMethod(subject_info["library_generation_method"])
@@ -474,7 +478,7 @@ def create_complete_sequences_enum(subject_info):
 
 def create_sequencing_data_object(subject_info):
     """Create a SequencingData object from subject information."""
-    subject_info = fill_missing_required_fields(SequencingData, subject_info)
+    subject_info = substitute_defaults_for_falsy_values(SequencingData, subject_info)
 
     sequencing_data_obj = SequencingData(
         sequencing_data_id=None,
@@ -502,7 +506,7 @@ def str_to_bool(value):
 
 def create_subject_objects(subject_info):
     """Create Subject objects from subject information."""
-    subject_info = fill_missing_required_fields(Subject, subject_info)
+    subject_info = substitute_defaults_for_falsy_values(Subject, subject_info)
 
     subject_object = Subject(subject_id=subject_info["subject_id"],
                              synthetic=subject_info["synthetic"],
@@ -552,7 +556,7 @@ def create_genotype_model_list(subject_info):
 
 def create_diagnosis_list(subject_info):
     """Create a list of Diagnosis objects from subject information."""
-    subject_info = fill_missing_required_fields(Diagnosis, subject_info)
+    subject_info = substitute_defaults_for_falsy_values(Diagnosis, subject_info)
 
     diagnosis_list = []
     diagnosis_object = Diagnosis(study_group_description=subject_info["study_group_description"],
@@ -570,7 +574,7 @@ def create_diagnosis_list(subject_info):
 
 def create_study_object(subject_info):
     """Create a Study object from subject information."""
-    subject_info = fill_missing_required_fields(Study, subject_info)
+    subject_info = substitute_defaults_for_falsy_values(Study, subject_info)
 
     study_object = Study(
         study_id=subject_info["study_id"],
@@ -598,89 +602,86 @@ def create_keyword_study_list(subject_info):
 
 
 def create_date(subject_info, field):
-    """Create a datetime object from subject information and field."""
-    if not subject_info[field]:
+    """Return a naive source timestamp as text, or None when it cannot be parsed."""
+    value = subject_info[field]
+    if not value:
         return None
-    else:
-        try:
-            dateutil.parser.parse(subject_info[field])
-        except (ValueError, TypeError):
-            return None
 
-        # check for timezone and remove if present
+    try:
+        parsed = dateutil.parser.parse(value)
+    except (ValueError, TypeError):
+        return None
 
-        if '.' in subject_info[field]:
-            return subject_info[field].split('.')[0]
+    # The models these values land on hold naive datetimes, so a timezone has to go: an
+    # offset-bearing column would otherwise be rejected at validation instead of being
+    # accepted. Values carrying no timezone pass through unchanged, keeping whatever
+    # precision the source had; fraction and offset are both dropped for those that do.
+    if parsed.tzinfo is not None:
+        # Keep the source separator so a space-separated timestamp stays space separated.
+        # The ISO 'T' is matched only after a date -- a bare 'T' would also match the one
+        # in a zone name such as 'UTC'.
+        return parsed.replace(tzinfo=None, microsecond=0).isoformat(
+            sep='T' if re.search(r'\d{4}-\d{2}-\d{2}[Tt]', value) else ' ')
 
-        return subject_info[field]
+    if '.' in value:
+        return value.split('.')[0]
+
+    return value
 
 
 def get_default_value(field_type: Any) -> Any:
-    """
-    Get the default value for a given field type.
+    """Return the substitute used for an empty source value, if this type has one.
 
     Args:
-        field_type: The type of the field.
+        field_type: The resolved annotation of the field; None when unknown.
 
     Returns:
-        The default value for the field type.
+        The default value, or None when nothing can be offered safely.
     """
-    try:
-        if get_origin(field_type) is Union:
-            args = get_args(field_type)
-            field_type = args[0] if args[1] is type(None) else args[1]
+    # The caller passes a resolved annotation, which pydantic hands back as a real type.
+    # Anything that is not a plain type offers no substitute -- ``Optional[...]``,
+    # ``List[...]`` and model types included -- so an empty column keeps its value unless
+    # it can be defaulted safely.
+    if get_origin(field_type) is not None:
+        return None
 
-        if field_type == 'int':
-            return 0
-        elif field_type == 'float':
-            return 0.0
-        elif field_type == 'str':
-            return ""
-        elif field_type == 'bool':
-            return False
-        elif field_type == 'list':
-            return []
-        elif field_type == 'dict':
-            return {}
-        elif field_type == 'datetime':
-            return datetime.now()
-        elif field_type == 'date':
-            return datetime.now()
-        elif 'Optional' in field_type:
-            pass
-        else:
-            if issubclass(globals()[field_type], Enum):
-                # Get the first value of the Enum
-                return next(iter(globals()[field_type])).value
-
-    except Exception:
-        pass
+    if isinstance(field_type, type):
+        if issubclass(field_type, Enum):
+            # Use the first value of the Enum; an empty enum offers no default either.
+            return next(iter(field_type), None).value
+        return PRIMITIVE_DEFAULTS.get(field_type)
 
     return None
 
 
-def fill_missing_required_fields(model_cls: BaseModel, data: dict) -> dict:
-    """
-    Fill missing required fields in the given data with default values.
+def substitute_defaults_for_falsy_values(model_cls: BaseModel, data: dict) -> dict:
+    """Replace present falsy required-field values with type-appropriate defaults.
+
+    This is a default-substitution step for source rows, not validation. Keys absent
+    from ``data`` are never added, so a field the metadata table does not supply stays
+    missing. Among keys that are present and belong to a required field, a value of
+    ``None`` or an empty non-string value is replaced by the default
+    :func:`get_default_value` offers for its type; anything else is left untouched.
 
     Args:
         model_cls: The Pydantic model class.
         data: The data dictionary.
 
     Returns:
-        The data dictionary with missing required fields filled.
+        A copy of ``data`` with falsy required-field values substituted.
     """
     filled_data = data.copy()
 
-    for field_name, field_info in model_cls.__fields__.items():
-        if field_name in data:
-            if is_required(field_info):
-                field_type = model_cls.__annotations__[field_name]
-                if data[field_name] is None or (field_type != 'str' and data[field_name] == ''):
-                    if field_type != 'List[KeywordsStudyEnum]':
-                        default_value = get_default_value(field_type)
-                    if default_value is not None:
-                        filled_data[field_name] = default_value
+    for field_name, field_info in model_cls.model_fields.items():
+        if field_name in data and is_required(field_info):
+            # ``field_info.annotation`` is already resolved. A class-level
+            # __annotations__ mapping can be sparse for models declared under deferred
+            # annotations, which is what made the previous lookup a KeyError on them.
+            field_type = field_info.annotation
+            if data[field_name] is None or data[field_name] == '':
+                default_value = get_default_value(field_type)
+                if default_value is not None:
+                    filled_data[field_name] = default_value
 
     return filled_data
 
