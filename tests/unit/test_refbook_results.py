@@ -95,21 +95,18 @@ import re
 import unittest
 from contextlib import ExitStack
 from datetime import datetime
+from unittest.mock import patch
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from tests.support import load_app
-from unittest.mock import patch
 
+# `load_app()` patches config and imports app, so it has to run before the modules below:
+# importing api.refbook registers those routes against that app instance.
 backend = load_app()
 
-# The routes register against the app, so importing api.refbook has to happen after load_app() patches config.
-
-backend = load_app()
-
-# The routes register against the app, so importing api.refbook has to happen after load_app() patches config.
 from api.genomic import genomic  # noqa: E402
 from api.refbook import refbook  # noqa: E402
 from api.vdjbase import vdjbase  # noqa: E402

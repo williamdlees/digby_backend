@@ -1896,32 +1896,30 @@ class PairingTests(QtlCase):
         self.assertEqual(body['message'], TWO_PROJECT_REFUSAL)
 
 
-"""The neighbourhood a variant sits in, and the rsID the map has for it.
-
-Both read files that live outside the repository: the BED release beside the databases,
-and the dbSNP table for `igh`. So each test points `QTL_ANNOTATION_PATH` /
-`QTL_DBSNP_PATH` at a temporary directory it writes itself, and every expected number
-below was derived by hand from those fixture rows rather than read back out of a
-response - which is what lets the tests say something about the *frame* rather than about
-whichever bytes happened to be on disk.
-
-The BED frame is the one thing worth deriving twice. A release file stores 0-based
-half-open intervals, `qtl_variant.pos` is 1-based inclusive, and the module converts
-between them by taking `[start + 1, end]`. The fixture rows therefore begin at a raw
-coordinate whose converted value is not one of them (`88869999` becomes `88870000`), so
-a reader that assumed either frame untouched would see different coordinates - and the
-assertions compare against those derived values, not against whatever the code emitted.
-
-Two boundaries matter more than the rest and are pinned explicitly rather than left to
-implication: an unconfigured annotation directory is an empty track, never a 500; and a
-missing dbSNP map is `dbsnp: null`, distinct from a configured map that has no entry for
-this variant. The first is what makes the panel loadable on a fresh deployment, the second
-is what stops "not in dbSNP" and "no dbSNP here" being reported the same way.
-
-`region._cache` and `dbsnp._cache` are module caches keyed on file path and mtime, so each
-test gets its own directory and clears them; a stale key would answer one release's
-question from another's file.
-"""
+# The neighbourhood a variant sits in, and the rsID the map has for it. This notes RegionTests
+# and DbsnpMapTests together rather than being attached to either, because both read files that
+# live outside the repository: the BED release beside the databases, and the dbSNP table for
+# `igh`. So each test points `QTL_ANNOTATION_PATH` / `QTL_DBSNP_PATH` at a temporary directory it
+# writes itself, and every expected number below was derived by hand from those fixture rows
+# rather than read back out of a response - which is what lets the tests say something about the
+# frame rather than about whichever bytes happened to be on disk.
+#
+# The BED frame is the one thing worth deriving twice. A release file stores 0-based half-open
+# intervals, `qtl_variant.pos` is 1-based inclusive, and the module converts between them by
+# taking `[start + 1, end]`. The fixture rows therefore begin at a raw coordinate whose converted
+# value is not one of them (`88869999` becomes `88870000`), so a reader that assumed either frame
+# untouched would see different coordinates - and the assertions compare against those derived
+# values, not against whatever the code emitted.
+#
+# Two boundaries matter more than the rest and are pinned explicitly rather than left to
+# implication: an unconfigured annotation directory is an empty track, never a 500; and a missing
+# dbSNP map is `dbsnp: null`, distinct from a configured map that has no entry for this variant.
+# The first is what makes the panel loadable on a fresh deployment, the second is what stops "not
+# in dbSNP" and "no dbSNP here" being reported the same way.
+#
+# `region._cache` and `dbsnp._cache` are module caches keyed on file path and mtime, so each test
+# gets its own directory and clears them; a stale key would answer one release's question from
+# another's file.
 
 
 class AnnotationFixture(QtlCase):
