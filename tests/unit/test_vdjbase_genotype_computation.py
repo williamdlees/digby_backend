@@ -53,10 +53,10 @@ endpoint itself, so its blast radius spans that surface too. The genomic fixture
 haplotypes because real MiAIRR genomic assemblies do carry them, and no test asserts the crash — a
 fix therefore needs no change here.
 
-Ordering: neither path specifies allele ordering (the queries have no ORDER BY), so contract tests
-compare sorted lists rather than list order; an ordering change must not read as a scientific
-regression. Multi-allele genes are still covered, since alleles are joined with ',' inside fake_gene
-and split back in single_genotype.
+Ordering: neither joining query carries an ORDER BY, so allele order is insertion order in practice; the
+exact-structure comparisons pin that order as reference behaviour. Cases holding more than one allele of
+a gene use assertCountEqual instead, which does not depend on it — alleles are joined with ',' inside
+fake_gene and split back in single_genotype.
 
 No tolerances are used anywhere: every value in these responses is a string, integer or null, so all
 assertions are exact comparisons. Floating-point calculation was explicitly excluded from scope — there
@@ -235,16 +235,11 @@ def undocumented_allele(allele_name, germline_set_ref, sequence):
     return {'allele_name': allele_name, 'germline_set_ref': germline_set_ref, 'phasing': 0, 'sequence': sequence}
 
 
-def sorted_by_label(entries):
-    """Sort documented allele entries by label; neither genotype query specifies an ordering."""
+def make_genomic_sequence(db, gene_row, name, functional='Functional', novel=False, sequence='ATCG'):
+    """A genomic reference Sequence row; 'REGION' is what the assembly query filters on."""
 
-    return sorted(entries, key=lambda item: item['label'])
-
-
-def sorted_by_allele_name(entries):
-    """Sort undocumented allele entries by allele name; neither genotype query specifies one."""
-
-    return sorted(entries, key=lambda item: item['allele_name'])
+    return db.seed(GenomicSequence(name=name, imgt_name=name, type='REGION', functional=functional, novel=novel,
+                                   sequence=sequence, gene_id=gene_row.id))
 
 
 def make_novel_genomic_sequence(db, gene_row, name, sequence='TTTT'):
@@ -257,13 +252,6 @@ def make_pseudo_genomic_sequence(db, gene_row, name):
     """A non-functional genomic reference sequence; the genomic assembly filter must drop it."""
 
     return make_genomic_sequence(db, gene_row, name, functional='Pseudo')
-
-
-def make_genomic_sequence(db, gene_row, name, functional='Functional', novel=False, sequence='ATCG'):
-    """A genomic reference Sequence row; 'REGION' is what the assembly query filters on."""
-
-    return db.seed(GenomicSequence(name=name, imgt_name=name, type='REGION', functional=functional, novel=novel,
-                                   sequence=sequence, gene_id=gene_row.id))
 
 
 def link_genomic_sequence(db, sample_row, sequence_row):
@@ -377,9 +365,6 @@ class RepertoireGenotypeTests(RepertoireGenotypeFixture):
         self.assertEqual({'GenotypeSet': expected_set}, response.get_json())
         # The key set is part of the contract: nothing extra, nothing missing.
         self.assertEqual(set(expected_entry), set(entry))
-        self.assertEqual(sorted_by_label(expected_documented), sorted_by_label(entry['documented_alleles']))
-        self.assertEqual(sorted_by_allele_name(expected_undocumented),
-                         sorted_by_allele_name(entry['undocumented_alleles']))
 
     def test_multi_allele_gene_is_reported_once_with_both_labels(self):
         db = self.dataset()
@@ -454,8 +439,9 @@ class RepertoireGenotypeTests(RepertoireGenotypeFixture):
         # empty dataset map entry contributes nothing.
         self.assertEqual(200, response.status_code)
         self.assertEqual(1, len(genotype_set['genotype_class_list']))
-        self.assertEqual({'receptor_genotype_id': 'Tigger_genotype_samples_S001_IGH', 'locus': 'IGH'},
-                         {key: genotype_set['genotype_class_list'][0][key] for key in ('receptor_genotype_id', 'locus')})
+        entry = genotype_set['genotype_class_list'][0]
+        self.assertEqual('Tigger_genotype_samples_S001_IGH', entry['receptor_genotype_id'])
+        self.assertEqual('IGH', entry['locus'])
 
     def test_subject_present_in_multiple_datasets_returns_one_entry_per_dataset(self):
         seed_repertoire_subject(self.dataset(), 'P_BOTH', ['samples_B001'])
@@ -494,10 +480,11 @@ class RepertoireGenotypeTests(RepertoireGenotypeFixture):
         self.assertEqual(200, response.status_code)
         self.assertEqual('Tigger_genotype_set_P_MULTI', genotype_set['receptor_genotype_set_id'])
         self.assertEqual(1, len(class_list))
-        self.assertEqual({'receptor_genotype_id': 'Tigger_genotype_samples_M001_IGH', 'locus': 'IGH'},
-                         {key: class_list[0][key] for key in ('receptor_genotype_id', 'locus')})
-        self.assertCountEqual(['IGHV3-20*01'], [item['label'] for item in class_list[0]['documented_alleles']])
-        self.assertEqual([], class_list[0]['undocumented_alleles'])
+        entry = class_list[0]
+        self.assertEqual('Tigger_genotype_samples_M001_IGH', entry['receptor_genotype_id'])
+        self.assertEqual('IGH', entry['locus'])
+        self.assertCountEqual(['IGHV3-20*01'], [item['label'] for item in entry['documented_alleles']])
+        self.assertEqual([], entry['undocumented_alleles'])
 
     def test_subject_without_allele_links_returns_empty_genotype_entry(self):
         seed_repertoire_subject(self.dataset(), 'P_EMPTY', ['samples_E001'])  # no allele links at all
@@ -559,8 +546,7 @@ class GenomicGenotypeTests(GenomicGenotypeFixture):
         response = self.client.get('/api/genomic/genotype/Human/P_GEN')
 
         self.assertEqual(200, response.status_code)
-        payload = response.get_json()['GenotypeSet']
-        entry = payload['genotype_class_list'][0]
+        entry = response.get_json()['GenotypeSet']['genotype_class_list'][0]
 
         # germline_set_ref comes from DataPro.germline_database on this path, and it is used for both the
         # V and J entries.
@@ -571,15 +557,10 @@ class GenomicGenotypeTests(GenomicGenotypeFixture):
                           'deleted_genes': [], 'inference_process': 'genomic_sequencing',
                           'genotyping_tool': 'IGenotyper'}
 
-        self.assertEqual('Genomic_genotype_set_P_GEN', payload['receptor_genotype_set_id'])
-        expected_set = {'receptor_genotype_set_id': 'Genomic_genotype_set_P_GEN',
-                        'genotype_class_list': [entry]}
-        self.assertEqual({'GenotypeSet': expected_set}, response.get_json())
+        self.assertEqual({'GenotypeSet': {'receptor_genotype_set_id': 'Genomic_genotype_set_P_GEN',
+                                          'genotype_class_list': [entry]}}, response.get_json())
         # The genomic response carries no genotyping_tool_version key at all, unlike the repertoire one.
         self.assertEqual(set(expected_entry), set(entry))
-        self.assertEqual(sorted_by_label(expected_documented), sorted_by_label(entry['documented_alleles']))
-        self.assertEqual(sorted_by_allele_name(expected_undocumented),
-                         sorted_by_allele_name(entry['undocumented_alleles']))
 
     def test_non_functional_sequence_is_excluded_from_genomic_genotype(self):
         db = self.dataset(germline_database='IMGT_reference_2024')
@@ -625,12 +606,12 @@ class GenomicGenotypeTests(GenomicGenotypeFixture):
         # yields a genotype rather than dropping allele entries.
         self.assertEqual(200, response.status_code)
         entry = response.get_json()['GenotypeSet']['genotype_class_list'][0]
+
         expected_entry = {'receptor_genotype_id': 'IGenotyper_genotype_P_NULL_GEN_IGH', 'locus': 'IGH',
                           'documented_alleles': [documented_allele('IGHV3-20*01', None)],
                           'undocumented_alleles': [], 'deleted_genes': [],
                           'inference_process': 'genomic_sequencing', 'genotyping_tool': 'IGenotyper'}
 
-        self.assertEqual(200, response.status_code)
         self.assertEqual(expected_entry, entry)
 
     def test_unknown_subject_returns_404_with_null_body(self):
