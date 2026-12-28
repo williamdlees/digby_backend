@@ -18,7 +18,7 @@ Two groups are separated deliberately:
 Expected values are derived from the rules in ``api_v1/open_api.py`` rather than
 copied from whatever a run produced, so each test names the rule it pins. A few
 behaviours are pinned as *reference* behaviour rather than approved contracts;
-those docstrings say so explicitly.
+those tests say so and cite the open issue tracking the mismatch (#79, #80, #81).
 """
 
 import contextlib
@@ -113,9 +113,9 @@ def metadata_row(**overrides):
     return row
 
 
-# Source values that are present but empty rather than populated. Numeric fields
-# must stay null here: an empty string in a numeric column is rejected by the model
-# instead of defaulting, which is covered separately at endpoint level.
+# Source values that are present but empty rather than populated. Numeric columns
+# get real numbers or null here, never an empty string: pydantic rejects '' in a
+# numeric column instead of the assembly defaulting it.
 EMPTY_SOURCE_VALUES = {
     'age_min': 0.0,
     'age_max': 0.0,
@@ -224,17 +224,15 @@ class AssemblyTests(unittest.TestCase):
     def test_unrecognized_loci_collapse_to_a_single_entry(self):
         # Only loci in the enum survive the comma split; anything else leaves one
         # target with no locus rather than dropping the sample's PCR data.
-        for locus in ('FOXP1', '', None):
-            with self.subTest(locus=locus):
-                if locus is None:
-                    # A null locus column is not a supported shape: the split that
-                    # builds the target list needs a string.
-                    with self.assertRaises(AttributeError):
-                        open_api.create_repertoire_obj(metadata_row(pcr_target_locus=None))
-                    continue
-                sample = open_api.create_repertoire_obj(metadata_row(pcr_target_locus=locus)).sample[0]
-                targets = [t.model_dump() for t in sample.pcr_target]
-                self.assertEqual([t['pcr_target_locus'] for t in targets], [None])
+        for locus in ('FOXP1', ''):
+            sample = open_api.create_repertoire_obj(metadata_row(pcr_target_locus=locus)).sample[0]
+            targets = [t.model_dump() for t in sample.pcr_target]
+            self.assertEqual([t['pcr_target_locus'] for t in targets], [None])
+
+        # A null locus column is not a supported shape: the split that builds the
+        # target list needs a string.
+        with self.assertRaises(AttributeError):
+            open_api.create_repertoire_obj(metadata_row(pcr_target_locus=None))
 
     def test_create_date_strips_fractional_seconds(self):
         # Fractional seconds are dropped; the rest of the timestamp is kept.
@@ -250,15 +248,15 @@ class AssemblyTests(unittest.TestCase):
                 self.assertIsNone(open_api.create_date({'d': value}, 'd'))
 
     def test_create_date_keeps_a_timezone_despite_the_timezone_comment(self):
-        # The comment above the function says a timezone is removed; it is not. Any
-        # parseable string comes back verbatim, and the model rejects offsets later
-        # -- see the endpoint suite for that response.
+        # Issue #81: the comment above the function says a timezone is removed; it
+        # is not. Any parseable string comes back verbatim, and the model rejects
+        # offsets later -- see the endpoint suite for that response.
         value = '2024-01-02T00:00:00+02:00'
         self.assertEqual(open_api.create_date({'d': value}, 'd'), value)
 
     def test_fill_missing_required_fields_only_substitutes_present_falsy_values(self):
-        # Despite the docstring, absent required fields are never added; only values
-        # that are present and falsy can be replaced.
+        # Issue #81: despite the docstring, absent required fields are never added;
+        # only values that are present and falsy can be replaced.
         self.assertEqual(open_api.fill_missing_required_fields(Subject, {}), {})
 
         filled = open_api.fill_missing_required_fields(
@@ -364,8 +362,10 @@ class SampleMetadataEndpointTests(unittest.TestCase):
                 metadata_row(patient_name='SubjectB', sample_name='SubjectB_Sample')]
         payloads = []
         for dataset_type, module in (('genomic', open_api.genomic), ('airrseq', open_api.vdjbase)):
-            with patch.object(open_api, 'common_lookup', return_value='Example'), \
-                    patch.object(module.AllSamplesInfoApi, 'get', return_value=(rows, 200)):
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(patch.object(open_api, 'common_lookup', return_value='Example'))
+                stack.enter_context(
+                    patch.object(module.AllSamplesInfoApi, 'get', return_value=(rows, 200)))
                 response = self.client.get(
                     f'/api/v1/{dataset_type}/all_samples_metadata/Example/IGH')
 
@@ -390,7 +390,7 @@ class SampleMetadataEndpointTests(unittest.TestCase):
     def test_genomic_single_sample_route_has_no_client_to_call(self):
         # Reference behaviour, not an approved contract: the genomic branch reaches
         # for ``SampleInfoApi``, which ``api/genomic/genomic.py`` does not define, so
-        # every single-sample genomic request answers 500. Tracked as a follow-up.
+        # every single-sample genomic request answers 500 (issue #80).
         response = self.request_sample_metadata(metadata_row(), type='genomic', api_module=None)
 
         self.assertEqual(response.status_code, 500)
@@ -424,8 +424,10 @@ class SampleMetadataEndpointTests(unittest.TestCase):
     def test_missing_sample_returns_400(self):
         for source in (None, [], {}):
             with self.subTest(source=source):
-                with patch.object(open_api, 'common_lookup', return_value='Example'), \
-                        patch.object(open_api.vdjbase.SampleInfoApi, 'get', return_value=(source, 200)):
+                with contextlib.ExitStack() as stack:
+                    stack.enter_context(patch.object(open_api, 'common_lookup', return_value='Example'))
+                    stack.enter_context(patch.object(
+                        open_api.vdjbase.SampleInfoApi, 'get', return_value=(source, 200)))
                     response = self.client.get('/api/v1/airrseq/sample_metadata/Example/IGH/S1')
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(response.get_json(force=True)['message'], 'Sample not found')
@@ -433,10 +435,12 @@ class SampleMetadataEndpointTests(unittest.TestCase):
     def test_unexpected_failure_answers_500_as_an_error_response(self):
         # Reference behaviour: a failure that is not validation-driven goes through
         # the generic handler, which returns ``str(error)``. That can echo the
-        # offending source value back to the caller, so only the envelope and status
-        # are pinned here; the payload leak is tracked separately.
-        with patch.object(open_api, 'common_lookup', return_value='Example'), \
-                patch.object(open_api.vdjbase.SampleInfoApi, 'get', side_effect=RuntimeError('boom')):
+        # offending source value back to the caller (issue #79), so only the envelope
+        # and status are pinned here.
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(open_api, 'common_lookup', return_value='Example'))
+            stack.enter_context(patch.object(
+                open_api.vdjbase.SampleInfoApi, 'get', side_effect=RuntimeError('boom')))
             response = self.client.get('/api/v1/airrseq/sample_metadata/Example/IGH/S1')
 
         self.assertEqual(response.status_code, 500)
