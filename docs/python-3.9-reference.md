@@ -193,15 +193,20 @@ The eight distributions in each environment that the manifest does not pin are e
 than unaccounted for: `coverage`, `flake8`, `mccabe`, `pycodestyle` and `pyflakes` come from
 `requirements-test.txt`; `pydantic_core` is an unpinned transitive of `pydantic==2.8.2`; and the
 one environment-specific entry is either `pip` or `wheel`, depending on how that environment was
-bootstrapped. No pin resolved to a different version in either environment.
+bootstrapped. Bootstrap tooling is also what makes the total itself vary between environments —
+the reference checkout used for this ticket reports 118 because its environment carries `pip`,
+`setuptools` and `wheel`. What must not be read as drift either way: no pin resolved to a different
+version in either environment, and none is missing.
 
 Running the self-contained suite in each environment produced identical results: exit 0, 46 tests
 passed, 0 skipped, overall line coverage 16.2% (1596/9872 statements) and branch coverage 2.0%
 (82/4184 branches), with registry-scoped report code at 17.5% (1596/9108) line and 2.2% (82/3792)
 branch. Those counts are a measured baseline, not an approval of scientific correctness — see
-[the testing README](../tests/README.md) for what they do and do not cover. Adding a test module to
-this reference work did not move any of them: `.coveragerc` omits `tests/`, so the denominator is
-unchanged and 16.2% / 17.5% still refer to application code, not to this ticket's contribution.
+[the testing README](../tests/README.md) for what they do and do not cover. The test count was
+measured at the frozen revision `c258641` before this ticket added its drift guard, which is three
+more: reproducing from this branch reports 49. Neither figure moved coverage, because `.coveragerc`
+omits `tests/`, so 16.2% / 17.5% still refer to application code and not to this ticket's
+contribution.
 
 Reproducing that on your own machine, from the repository root:
 
@@ -226,7 +231,7 @@ temporary exceptions together with the reason and removal condition.
 | Warning | Origin | Why it appears | Disposition and removal condition |
 | --- | --- | --- | --- |
 | `DeprecationWarning`: `jsonschema.RefResolver` is deprecated as of v4.18.0 | [flask-restx](https://github.com/flask-restx/flask-restx) `api.py:23`, imported by every suite | Pinned interaction between `flask-restx==1.0.3` and `jsonschema==4.22.0`; the library still uses the removed-for-deprecation API | Not suppressible without changing one of those two pins, so leave it as an accepted baseline warning. Revisit when the web stack moves (Phase 3, group 1). |
-| `DeprecationWarning`: `attachment_filename` has been renamed to `download_name` and "will be removed in Flask 2.2" | [api/vdjbase/vdjbase.py:381](../api/vdjbase/vdjbase.py) (`study_script`) | The application still passes the pre-Flask-2.2 parameter name, which only works because `Flask==2.1.2` is pinned | Temporary exception: keep as-is through Phase 2 so a failure here means migration rather than incidental churn. Must be adapted before any Flask >= 2.2 upgrade lands. |
+| `DeprecationWarning`: `attachment_filename` has been renamed to `download_name` and "will be removed in Flask 2.2" | [api/vdjbase/vdjbase.py:384](../api/vdjbase/vdjbase.py), the `attachment_filename` argument of `study_script`) | The application still passes the pre-Flask-2.2 parameter name, which only works because `Flask==2.1.2` is pinned | Temporary exception: keep as-is through Phase 2 so a failure here means migration rather than incidental churn. Must be adapted before any Flask >= 2.2 upgrade lands. |
 | `CoverageWarning`: no data was collected (`no-data-collected`) | `coverage/control.py`, one per suite that contributes nothing to the measured set | Artifact noise from running suites in separate processes; not a runtime warning and not an application problem | Accept. Do not turn it into a failure, do not confuse it with missing test coverage of real code, and do not treat its count as a metric — it moves with how many suite modules import nothing from the measured set (adding [test_reference_freeze.py](../tests/unit/test_reference_freeze.py) raised it from one to two). |
 
 Two further classes of warning are **not** observable from this baseline and must not be treated as
@@ -236,7 +241,8 @@ absent:
   processing reach RabbitMQ, Redis, R and external scientific programs. The self-contained suite
   mocks `db.vdjbase_db.study_data_db_init`, `db.madc.madc_init` and outbound HTTP, so no warning from
   those paths can appear here. Their baseline is unverified.
-- Roughly 350 lines under `db/` and `api/` use the legacy `.query(...)` API on SQLAlchemy 1.3.19.
+- Roughly 300 lines under `db/` and `api/` use the legacy `.query(...)` API on SQLAlchemy 1.3.19.
+  The figure is a measurement, so it can be re-taken after any edit: `grep -rn "\.query(" --include=*.py db api | wc -l`.
   Deprecation warnings for those surface only when queries actually execute against a database,
   which needs the integration suite or a deployment copy (Phase 3 group 1 is why that transition
   exists).

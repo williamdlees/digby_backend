@@ -15,9 +15,9 @@ committed files only; they do not install anything or depend on which environmen
 """
 
 import re
+import unittest
 from collections import Counter
 from pathlib import Path
-from unittest import TestCase
 
 from packaging import version
 
@@ -33,7 +33,9 @@ PUBLISH_NAME = re.compile(r'^[A-Za-z0-9_.\-]+(?:\[[^\]]*\])?$')
 NORMALIZED_NAME = re.compile(r'[^a-z0-9_.\-]+')
 
 #: ``==`` must be the only separator and the version may not contain whitespace, which pip
-#: treats as an error rather than ignoring.
+#: treats as an error rather than ignoring. One deliberate difference from pip: it also rejects
+#: whitespace around ``==``, so both sides of the comparison keep one canonical form. Accepting
+#: a spaced pin would let the recorded list and the manifest drift apart in shape alone.
 PIN_LINE = re.compile(r'^([A-Za-z0-9_.\-\[\]]+)(?:\[[^\]]*\])?==(?!.*==)([^\s][^\s]*)$')
 
 #: The documented pin list is machine-extractable, so a prose edit cannot quietly diverge.
@@ -83,37 +85,42 @@ def parse_manifest(text, path=MANIFEST_PATH):
 
 
 def documented_pins(doc_text):
-    """Return the ``(display_name, version)`` pairs listed in the reference document."""
+    """Return the ``(display_name, version)`` pairs listed in the reference document.
+
+    Both sides of the comparison are parsed with ``PIN_LINE``, so a prose edit cannot move one list
+    without the other changing meaning too.
+    """
 
     match = PIN_BLOCK.search(doc_text)
     if match is None:
         raise ManifestError(f'{REFERENCE_DOC_PATH.name} contains no "```pins" block')
-    lines = [line for line in match.group(1).splitlines() if line.strip()]
-    parsed = [PIN_LINE.match(line.strip()) for line in lines]
-    invalid = [(line, found) for line, found in zip(lines, parsed) if found is None]
-    if invalid:
+    pins, malformed = [], []
+    for line in [line.strip() for line in match.group(1).splitlines() if line.strip()]:
+        found = PIN_LINE.match(line)
+        if found is None:
+            malformed.append(line)
+        else:
+            pins.append(found.groups())
+    if malformed:
         raise ManifestError(
-            f'{REFERENCE_DOC_PATH.name} pin block has {len(invalid)} malformed lines, '
-            f'for example {invalid[0][0]!r}')
-    return [(found.group(1), found.group(2)) for found in parsed]
+            f'{REFERENCE_DOC_PATH.name} pin block has {len(malformed)} malformed lines, '
+            f'for example {malformed[0]!r}')
+    return pins
 
 
 def describe_difference(expected, actual):
     """Render the first few mismatched pins so a failure says what to fix."""
 
-    names = {normalized_name(name) for name, _ in expected} | {normalized_name(name) for name, _ in actual}
     expected_by_name = {normalized_name(name): (name, release) for name, release in expected}
     actual_by_name = {normalized_name(name): (name, release) for name, release in actual}
-    differences = []
-    for key in sorted(names):
-        if expected_by_name.get(key) != actual_by_name.get(key):
-            differences.append((key, expected_by_name.get(key), actual_by_name.get(key)))
+    differences = [key for key in sorted(set(expected_by_name) | set(actual_by_name))
+                   if expected_by_name.get(key) != actual_by_name.get(key)]
     return '\n'.join(
-        f'  {key}: {expected_pair or "(absent)"} vs {actual_pair or "(absent)"}'
-        for key, expected_pair, actual_pair in differences[:5])
+        f'  {key}: {expected_by_name.get(key) or "(absent)"} vs '
+        f'{actual_by_name.get(key) or "(absent)"}' for key in differences[:5])
 
 
-class TestReferenceFreeze(TestCase):
+class ReferenceFreezeTests(unittest.TestCase):
     """The committed freeze is readable by pip and matches requirements.txt."""
 
     def test_manifest_is_utf8_without_byte_order_mark(self):
@@ -157,3 +164,7 @@ class TestReferenceFreeze(TestCase):
         self.assertEqual(sorted(expected), sorted(actual),
                          'the pinned list in the reference document does not match requirements.txt:\n'
                          + describe_difference(expected, actual))
+
+
+if __name__ == '__main__':
+    unittest.main()
