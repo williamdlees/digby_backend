@@ -59,12 +59,12 @@ def process_genotypes(ds_dir, species, dataset, session):
             print('Error: no genotype file for sample %s - removing from sample list' % sample.sample_name)
             session.delete(sample)
 
-        # fix up filenames for the live database: strip the dataset directory
-        # prefix so paths are relative to ds_dir (already under samples/)
+        # fix up filenames for the live database: strip the dataset directory prefix so paths are
+        # relative to ds_dir (already under samples/)
         if sample.genotype:
-            sample.genotype = sample.genotype.replace('\\', '/').replace(ds_dir + '/', '')
+            sample.genotype = _strip_ds_dir(sample.genotype, ds_dir)
         if sample.asc_genotype:
-            sample.asc_genotype = sample.asc_genotype.replace('\\', '/').replace(ds_dir + '/', '')
+            sample.asc_genotype = _strip_ds_dir(sample.asc_genotype, ds_dir)
 
     session.commit()
 
@@ -79,6 +79,27 @@ def process_genotypes(ds_dir, species, dataset, session):
             )
 
     return result
+
+
+def _strip_ds_dir(path, ds_dir):
+    """Strip the dataset directory prefix from a genotype path found under ``ds_dir``.
+
+    Both sides are normalized first, because they can each carry separators of either form: a
+    backslash-using ``ds_dir`` (a Windows upload_path) makes the prefix never appear in a stored
+    value that was already rewritten to forward slashes, and a trailing separator on either side
+    leaves an empty segment that only the rstrip removes.
+
+    :param path: The absolute genotype file path returned by find_genotype_files.
+    :type path: str
+    :param ds_dir: The dataset directory the path lives under.
+    :type ds_dir: str
+    :return: The path relative to ``ds_dir``, or ``path`` unchanged when it does not start with it.
+    :rtype: str
+    """
+    normalized_path = path.replace('\\', '/')
+    normalized_prefix = (ds_dir + '/').replace('\\', '/').rstrip('/') + '/'
+    return normalized_path[len(normalized_prefix):] if normalized_path.startswith(normalized_prefix) \
+        else normalized_path
 
 
 def find_genotype_files(ds_dir, sample, result):
