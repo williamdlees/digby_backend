@@ -1,21 +1,25 @@
 import json
-from functools import wraps
 import re
+from functools import wraps
+from typing import Any, get_origin
+
 import dateutil
 from flask import Blueprint, current_app, request, Response
-from schema.models import Enum, date, Ontology, ErrorResponse, SpeciesResponse, Dataset, DatasetsResponse, SubjectDataset, SubjectDatasetResponse, Sample, \
-    SampleMetadataResponse, Repertoire, DataProcessing, SampleProcessing, CellProcessing, NucleicAcidProcessing, SequencingRun, LibraryGenerationMethod, TemplateClass, \
-    CompleteSequences, PhysicalLinkage, SequencingData, FileTypeEnum, ReadDirectionEnum, PairedReadDirectionEnum, Subject, SexEnum, SubjectGenotype, GenotypeSet, Diagnosis, \
-    Study, KeywordsStudyEnum, GenotypeClassListItem, AllSubjectsGenotypeResponse, AllSamplesMetadataResponse, PCRTarget
-from pydantic.fields import FieldInfo
-from pydantic import BaseModel, ValidationError
-from typing import Any, get_origin
-from api.system.system import digby_protected
-from werkzeug.exceptions import BadRequest
-from api.genomic import genomic
-from api.vdjbase import vdjbase
 from flask_restx import Resource
+from pydantic import BaseModel, ValidationError
+from pydantic.fields import FieldInfo
+from werkzeug.exceptions import BadRequest
+
+from api.genomic import genomic
+from api.system.system import digby_protected
+from api.vdjbase import vdjbase
 from app import vdjbase_dbs, genomic_dbs
+from schema.models import Enum, date, Ontology, ErrorResponse, SpeciesResponse, Dataset, DatasetsResponse, SubjectDataset, \
+    SubjectDatasetResponse, Sample, SampleMetadataResponse, Repertoire, DataProcessing, SampleProcessing, CellProcessing, \
+    NucleicAcidProcessing, SequencingRun, LibraryGenerationMethod, TemplateClass, CompleteSequences, PhysicalLinkage, \
+    SequencingData, FileTypeEnum, ReadDirectionEnum, PairedReadDirectionEnum, Subject, SexEnum, SubjectGenotype, \
+    GenotypeSet, Diagnosis, Study, KeywordsStudyEnum, GenotypeClassListItem, AllSubjectsGenotypeResponse, \
+    AllSamplesMetadataResponse, PCRTarget
 
 # Substitute values for the plain (non-annotated, non-generic) types a source row can
 # leave empty. Anything else is left as-is rather than guessing.
@@ -601,6 +605,19 @@ def create_keyword_study_list(subject_info):
     return [KeywordsStudyEnum('contains_ig')]
 
 
+def is_required(field_info: FieldInfo) -> bool:
+    """Check whether a pydantic field has to be supplied by the caller.
+
+    Args:
+        field_info: A ``FieldInfo`` from a model's ``model_fields``; required fields are
+        exactly those that carry no default.
+
+    Returns:
+        True when the field is required, as reported by the field's own repr.
+    """
+    return 'required=True' in str(field_info)
+
+
 def create_date(subject_info, field):
     """Return a naive source timestamp as text, or None when it cannot be parsed."""
     value = subject_info[field]
@@ -617,16 +634,16 @@ def create_date(subject_info, field):
     # accepted. Values carrying no timezone pass through unchanged, keeping whatever
     # precision the source had; fraction and offset are both dropped for those that do.
     if parsed.tzinfo is not None:
+        naive = parsed.replace(tzinfo=None, microsecond=0)
+
         # Keep the source separator so a space-separated timestamp stays space separated.
         # The ISO 'T' is matched only after a date -- a bare 'T' would also match the one
         # in a zone name such as 'UTC'.
-        return parsed.replace(tzinfo=None, microsecond=0).isoformat(
-            sep='T' if re.search(r'\d{4}-\d{2}-\d{2}[Tt]', value) else ' ')
+        separator = 'T' if re.search(r'\d{4}-\d{2}-\d{2}[Tt]', value) else ' '
 
-    if '.' in value:
-        return value.split('.')[0]
+        return naive.isoformat(sep=separator)
 
-    return value
+    return value.split('.')[0] if '.' in value else value
 
 
 def get_default_value(field_type: Any) -> Any:
@@ -673,30 +690,16 @@ def substitute_defaults_for_falsy_values(model_cls: BaseModel, data: dict) -> di
     filled_data = data.copy()
 
     for field_name, field_info in model_cls.model_fields.items():
-        if field_name in data and is_required(field_info):
-            # ``field_info.annotation`` is already resolved. A class-level
-            # __annotations__ mapping can be sparse for models declared under deferred
-            # annotations, which is what made the previous lookup a KeyError on them.
-            field_type = field_info.annotation
-            if data[field_name] is None or data[field_name] == '':
-                default_value = get_default_value(field_type)
-                if default_value is not None:
-                    filled_data[field_name] = default_value
+        if field_name not in data or not is_required(field_info):
+            continue
+
+        # ``field_info.annotation`` is already resolved. A class-level __annotations__
+        # mapping can be sparse for models declared under deferred annotations, which is
+        # what made the previous lookup a KeyError on them.
+        value = data[field_name]
+        if value is None or value == '':
+            default_value = get_default_value(field_info.annotation)
+            if default_value is not None:
+                filled_data[field_name] = default_value
 
     return filled_data
-
-
-def is_required(field_info: FieldInfo) -> bool:
-    """
-    Check if a field is required.
-
-    Args:
-        field_info: The field information.
-
-    Returns:
-        Boolean indicating if the field is required.
-    """
-    if 'required=True' in str(field_info):
-        return True
-
-    return False
