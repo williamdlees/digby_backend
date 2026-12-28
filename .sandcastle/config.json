@@ -1,1 +1,4 @@
-{ "mainBranch": "master" }
+{ 
+    "mainBranch": "master",
+    "maxIterations": 1
+}

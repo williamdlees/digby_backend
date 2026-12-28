@@ -1,3 +1,4 @@
 -r requirements.txt
 coverage==7.10.7
 flake8==7.3.0
+pytest
