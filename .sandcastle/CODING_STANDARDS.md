@@ -8,6 +8,7 @@
 - Use descriptive names for variables, functions, and classes, avoiding abbreviations unless widely understood.
 - Keep functions and methods short and focused on a single responsibility.
 - Use consistent naming conventions for constants, variables, and functions throughout the codebase.
+- Ensure that line-endings in edited files are consistent and follow the Unix-style LF convention (the repo is LF-pinned)
 
 ## Review
 

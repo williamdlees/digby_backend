@@ -1,0 +1,6 @@
+*
+!requirements.txt
+!requirements-test.txt
+!.sandcastle/
+.sandcastle/*
+!.sandcastle/Dockerfile
