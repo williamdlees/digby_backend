@@ -1287,7 +1287,7 @@ class GenotypeApi(Resource):
 
     @digby_protected()
     def get(self, species, subject_name):
-        """ Returns the inferred genotype (in MiAIRR format) of the specified sample """
+        """ Returns the inferred genotype (in MiAIRR format) of the specified subject """
 
         if species not in vdjbase_dbs:
             return None, 404
@@ -1313,6 +1313,13 @@ class GenotypeApi(Resource):
 
 
 def single_genotype(species, dataset, subject_name):
+    """The repertoire genotype of one subject in one dataset.
+
+    A subject can hold several samples; Sample.id DESC selects the most recently inserted one, and any
+    others are named under excluded_samples so that their alleles going unreported is visible to the
+    client rather than lost silently (issue #78). Returns None when this dataset holds no such sample.
+    """
+
     session = vdjbase_dbs[species][dataset].get_session()
     samples = session.query(Sample).join(
         Patient, Sample.patient_id == Patient.id).filter(Patient.patient_name == subject_name) \

@@ -28,14 +28,17 @@ Hand-derived genomic dataset ('IGH', one study, subject P_GEN):
     IGHG1      -> IGHG1*01        constant gene, skipped by get_gene_type()
     IGHV7-4-1  -> IGHV7-4-1*02    Pseudo; excluded because genomic assembly passes functional=True
 
-Three findings surfaced while deriving these cases; the first two remain pinned rather than resolved,
-because the issue forbids inventing contracts and each needs a maintainer decision:
+Three findings surfaced while deriving these cases; item 1 is resolved, and items 2 and 3 remain pinned
+at reference behaviour because no contract may be invented for them here:
 
-  1. Multi-sample subject. single_genotype takes samples[0] (the code carries an explicit TODO) and
-     the joining query has no ORDER BY, so which of several samples wins is unspecified; in practice it
-     is insertion order. Both genotype paths behave identically. Classified as an undocumented
-     ambiguous contract: test_multi_sample_subject_uses_one_sample_and_drops_the_other pins reference
-     behaviour and states that no merging contract was invented for it.
+  1. Multi-sample subject. single_genotype took samples[0] from a joining query carrying no ORDER BY, so
+     which of several samples won was unspecified; in practice insertion order decided it. Resolved by
+     issue #78 (option 1, maintainer decision): both paths now order that query by Sample.id DESC, so the
+     most recently inserted sample always wins, and the samples left behind are listed as excluded_samples
+     rather than dropped silently. No merging contract was invented — exclusion still loses data, but it
+     is now visible to the client. Both paths behave identically and are pinned identically:
+     test_multi_sample_subject_uses_newest_sample_and_lists_excluded_samples (repertoire) and
+     test_genomic_multi_sample_subject_uses_newest_sample_and_lists_excluded_samples (genomic).
   2. Deletions are double-reported by the repertoire path. A *Del allele appears in deleted_genes (the
      gene label) *and* in documented_alleles (the '*Del' name), because single_genotype appends the
      deletion and then still loops row.GENOTYPED_ALLELES.split(','). Classified as a pre-existing
@@ -61,10 +64,11 @@ GenomicHaplotypeEvidenceTests at helper level, and
 test_null_haplotype_link_still_assembles_the_genotype at endpoint level. The fixtures below still
 set haplotypes because real MiAIRR genomic assemblies do carry them.
 
-Ordering: neither joining query carries an ORDER BY, so allele order is insertion order in practice; the
-exact-structure comparisons pin that order as reference behaviour. Cases holding more than one allele of
-a gene use assertCountEqual instead, which does not depend on it — alleles are joined with ',' inside
-fake_gene and split back in single_genotype.
+Ordering: the allele joins carry no ORDER BY, so allele order is insertion order in practice; the
+exact-structure comparisons pin that order as reference behaviour. The one ordering exception is the
+sample selection described under finding 1, which needs an explicit ORDER BY to be deterministic. Cases
+holding more than one allele of a gene use assertCountEqual instead, which does not depend on it —
+alleles are joined with ',' inside fake_gene and split back in single_genotype.
 
 No tolerances are used anywhere: every value in these responses is a string, integer or null, so all
 assertions are exact comparisons. Floating-point calculation was explicitly excluded from scope — there
@@ -474,7 +478,7 @@ class RepertoireGenotypeTests(RepertoireGenotypeFixture):
                                {'locus': 'IGK', 'receptor_genotype_id': 'Tigger_genotype_samples_B002_IGK'}],
                               reported)
 
-    def test_multi_sample_subject_uses_one_sample_and_drops_the_other(self):
+    def test_multi_sample_subject_uses_newest_sample_and_lists_excluded_samples(self):
         db = self.dataset(geno_tool='Tigger', geno_ver='3.1.7')
         samples = seed_repertoire_subject(db, 'P_MULTI', ['samples_M001', 'samples_M002'])
         v_gene = make_gene(db, 'IGHV3-20', 'IGHV', 'IGHV3')
@@ -573,6 +577,36 @@ class GenomicGenotypeTests(GenomicGenotypeFixture):
                                           'genotype_class_list': [entry]}}, response.get_json())
         # The genomic response carries no genotyping_tool_version key at all, unlike the repertoire one.
         self.assertEqual(set(expected_entry), set(entry))
+
+    def test_genomic_multi_sample_subject_uses_newest_sample_and_lists_excluded_samples(self):
+        db = self.dataset(germline_database='IMGT_reference_2024')
+        samples = seed_genomic_subject(db, 'P_MULTI_GEN', ['samples_MG001', 'samples_MG002'])
+        v_gene = make_genomic_gene(db, 'IGHV3-20', 'IGHV', 'IGHV3')
+        j_gene = make_genomic_gene(db, 'IGHJ4', 'IGHJ', 'IGHJ')
+        documented_v_allele = make_genomic_sequence(db, v_gene, 'IGHV3-20*01')
+        novel_j_allele = make_novel_genomic_sequence(db, j_gene, 'IGHJ4*NOVEL', sequence='TTTT')
+        link_genomic_sequence(db, samples['samples_MG001'], documented_v_allele)
+        link_genomic_sequence(db, samples['samples_MG002'], novel_j_allele)
+
+        response = self.client.get('/api/genomic/genotype/Human/P_MULTI_GEN')
+        genotype_set = response.get_json()['GenotypeSet']
+        class_list = genotype_set['genotype_class_list']
+
+        # Mirror of the repertoire multi-sample case, so both genotype paths are pinned to issue #78's
+        # decision: ORDER BY Sample.id DESC picks the most recently inserted sample (samples_MG002), and
+        # samples_MG001's allele is excluded but visible. The ordinary case above pins that excluded_samples
+        # is absent when a subject holds one sample; no merging contract was invented for this case.
+        self.assertEqual(200, response.status_code)
+        self.assertEqual('Genomic_genotype_set_P_MULTI_GEN', genotype_set['receptor_genotype_set_id'])
+        self.assertEqual(1, len(class_list))
+        entry = class_list[0]
+        self.assertEqual('IGenotyper_genotype_P_MULTI_GEN_IGH', entry['receptor_genotype_id'])
+        self.assertEqual('IGH', entry['locus'])
+        self.assertEqual([], entry['documented_alleles'])
+        self.assertEqual([undocumented_allele('IGHJ4*NOVEL', 'IMGT_reference_2024', 'TTTT')],
+                         entry['undocumented_alleles'])
+        self.assertEqual([], entry['deleted_genes'])
+        self.assertEqual(['samples_MG001'], entry['excluded_samples'])
 
     def test_non_functional_sequence_is_excluded_from_genomic_genotype(self):
         db = self.dataset(germline_database='IMGT_reference_2024')

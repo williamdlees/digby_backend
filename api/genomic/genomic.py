@@ -1076,6 +1076,13 @@ def get_gene_type(label):
 
 
 def single_genotype(species, dataset, patient_name):
+    """The genomic genotype of one patient in one dataset.
+
+    A patient can hold several samples; Sample.id DESC selects the most recently inserted one, and any
+    others are named under excluded_samples so that their alleles going unreported is visible to the
+    client rather than lost silently (issue #78). Returns None when this dataset holds no such sample.
+    """
+
     session = genomic_dbs[species][dataset].get_session()
     samples = session.query(Sample).join(
         Patient, Sample.patient_id == Patient.id).filter(Patient.patient_name == patient_name) \
