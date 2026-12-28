@@ -74,7 +74,12 @@ def process_genomic_genotype(sample_name, wanted_genes, session, functional, ful
 
         if allele_name not in genes[gene]['alleles']:
             genes[gene]['alleles'].append(allele_name)
-            genes[gene]['haplotypes'].extend(haplotype.split(','))
+            # A NULL or empty haplotype means no haplotypes were recorded for this sample-sequence pair
+            # (issue #76): it contributes no evidence to the gene's haplotypes, never a fabricated
+            # label, so a gene built only from such links cannot satisfy the fully-haplotyped filter
+            # below. Allele assembly itself is unaffected.
+            if haplotype:
+                genes[gene]['haplotypes'].extend(haplotype.split(','))
             genes[gene]['count'].append('1')
             genes[gene]['fc'].append('1')
             genes[gene]['fs'].append('1')

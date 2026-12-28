@@ -45,13 +45,18 @@ issue forbids inventing contracts and each needs a maintainer decision:
      test_genomic_deletion_named_sequence_is_not_reported_as_deleted_gene; which of the two paths should
      win is a maintainer decision and no merging contract was invented for it here.
 
-A fourth finding is not pinned because it is a crash rather than a contract: process_genomic_
-genotype calls haplotype.split(',') on SampleSequence.haplotype, so a genomic sample linked to a
-sequence whose haplotype column is NULL raises AttributeError and answers HTTP 500 (issue #76). The
-same helper is used by the registered rep_single_genotype report and by the /api/genomic/genotype
-endpoint itself, so its blast radius spans that surface too. The genomic fixtures below set
-haplotypes because real MiAIRR genomic assemblies do carry them, and no test asserts the crash — a
-fix therefore needs no change here.
+A fourth finding was a crash rather than a contract, and is now resolved (issue #76):
+process_genomic_genotype used to call haplotype.split(',') on SampleSequence.haplotype unguarded,
+so a sample linked to a sequence whose haplotype column was NULL answered HTTP 500. The same helper
+backs single_genotype (/api/genomic/genotype) and the rep genotype reports, so its blast radius
+spans all three surfaces. A fix had to decide what a missing haplotype means, not merely tolerate
+it: now a NULL or empty value means no haplotypes were recorded for that sample-sequence pair, and
+it contributes nothing to the gene's haplotype bookkeeping — never a fabricated label. A gene whose
+links carry no haplotype evidence can therefore never be certified fully haplotyped by the rep
+reports' 'Only if fully haplotyped' filter; allele assembly is unaffected. Both halves are pinned:
+GenomicHaplotypeEvidenceTests at helper level, and
+test_null_haplotype_link_still_assembles_the_genotype at endpoint level. The fixtures below still
+set haplotypes because real MiAIRR genomic assemblies do carry them.
 
 Ordering: neither joining query carries an ORDER BY, so allele order is insertion order in practice; the
 exact-structure comparisons pin that order as reference behaviour. Cases holding more than one allele of
@@ -75,6 +80,7 @@ from tests.support import load_app
 backend = load_app()
 
 from api.genomic import genomic  # noqa: E402
+from api.reports.genotypes import process_genomic_genotype  # noqa: E402
 from api.vdjbase import vdjbase  # noqa: E402
 from db.genomic_airr_model import DataPro as GenomicDataPro  # noqa: E402
 from db.genomic_airr_model import Patient as GenomicPatient, SeqProtocol as GenomicSeqProtocol  # noqa: E402
@@ -254,10 +260,14 @@ def make_pseudo_genomic_sequence(db, gene_row, name):
     return make_genomic_sequence(db, gene_row, name, functional='Pseudo')
 
 
-def link_genomic_sequence(db, sample_row, sequence_row):
-    """Attach a genomic reference sequence to a sample through SampleSequence."""
+def link_genomic_sequence(db, sample_row, sequence_row, haplotype='h0,h1'):
+    """Attach a genomic reference sequence to a sample through SampleSequence.
 
-    db.seed(GenomicSampleSequence(sample_id=sample_row.id, sequence_id=sequence_row.id, haplotype='h0,h1'))
+    Pass haplotype=None when the link carries no recorded haplotypes; GenomicHaplotypeEvidenceTests
+    pins what that state means for assembly and the fully-haplotyped filter.
+    """
+
+    db.seed(GenomicSampleSequence(sample_id=sample_row.id, sequence_id=sequence_row.id, haplotype=haplotype))
 
 
 class GenotypeRequestFixture(unittest.TestCase):
@@ -634,6 +644,62 @@ class GenomicGenotypeTests(GenomicGenotypeFixture):
         self.assertIsNone(empty_datasets.get_json())
         self.assertEqual(404, unknown_species.status_code)
         self.assertIsNone(unknown_species.get_json())
+
+    def test_null_haplotype_link_still_assembles_the_genotype(self):
+        db = self.dataset(germline_database='IMGT_reference_2024')
+        sample_row = seed_genomic_subject(db, 'P_GEN_NH', ['samples_GN001'])['samples_GN001']
+        v_gene = make_genomic_gene(db, 'IGHV3-20', 'IGHV', 'IGHV3')
+        link_genomic_sequence(db, sample_row, make_genomic_sequence(db, v_gene, 'IGHV3-20*01'), haplotype=None)
+
+        response = self.client.get('/api/genomic/genotype/Human/P_GEN_NH')
+
+        # A NULL sample_sequence.haplotype means no haplotypes were recorded for that link (issue
+        # #76): the allele is still assembled and reported, with no fabricated haplotype evidence.
+        self.assertEqual(200, response.status_code)
+        entry = response.get_json()['GenotypeSet']['genotype_class_list'][0]
+
+        self.assertEqual([documented_allele('IGHV3-20*01', 'IMGT_reference_2024')], entry['documented_alleles'])
+
+
+class GenomicHaplotypeEvidenceTests(GenomicGenotypeFixture):
+    """What missing haplotype records do to assembly, via process_genomic_genotype directly.
+
+    The fully_haplotyped filter in the rep genotype and heatmap reports is the only consumer of the
+    haplotype bookkeeping, and those reports also need an external R renderer, which no
+    self-contained test can provide; that leaves exactly one surface left to pin, and it is pinned
+    at helper level here. The allele-level endpoint behaviour is covered separately by
+    GenomicGenotypeTests.test_null_haplotype_link_still_assembles_the_genotype.
+    """
+
+    def linked_dataset(self, subject, sample_name, haplotype):
+        """One study, one subject, one functional documented sequence linked with this haplotype."""
+
+        db = self.dataset()
+        sample_row = seed_genomic_subject(db, subject, [sample_name])[sample_name]
+        v_gene = make_genomic_gene(db, 'IGHV3-20', 'IGHV', 'IGHV3')
+        link_genomic_sequence(db, sample_row, make_genomic_sequence(db, v_gene, 'IGHV3-20*01'), haplotype=haplotype)
+        return db
+
+    def test_missing_haplotype_evidence_is_not_certified_fully_haplotyped(self):
+        db = self.linked_dataset('P_GEN_H1', 'samples_GNH01', None)
+        genotype = process_genomic_genotype('samples_GNH01', [], db.get_session(), True, True)
+
+        # The only link carries no haplotype evidence, so the gene has zero recorded haplotypes and
+        # fails the >=2 rule: 'Only if fully haplotyped' output must never claim it was. Recorded
+        # haplotypes ('h0,h1') take the ordinary path and are exercised by every other case here.
+        self.assertTrue(genotype.empty)
+
+    def test_missing_haplotype_evidence_still_assembles_the_allele(self):
+        db = self.linked_dataset('P_GEN_H2', 'samples_GNH02', None)
+        genotype = process_genomic_genotype('samples_GNH02', [], db.get_session(), True, False)
+
+        # Haplotype gaps must not hide alleles: the assembly that feeds single_genotype and the rep
+        # reports still sees every functional sequence. fake_gene splits the allele suffix off the
+        # sequence label; single_genotype rejoins them later as gene + '*' + allele.
+        self.assertEqual(1, len(genotype))
+        row = genotype.iloc[0]
+        self.assertEqual('IGHV3-20', row.gene)
+        self.assertEqual('01', row.GENOTYPED_ALLELES)
 
 
 class GenomicAlleleSelectionTests(GenotypeRequestFixture):
