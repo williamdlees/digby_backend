@@ -285,8 +285,9 @@ def get_sample_metadata(type, species, dataset, sample):
 
         except ValidationError:
             raise
-        except Exception as e:
-            error_response = ErrorResponse(message=str(e))
+        except Exception:
+            current_app.logger.exception('Error assembling sample metadata')
+            error_response = ErrorResponse(message='Unable to assemble sample metadata')
             return error_response.model_dump_json(), 500
 
     elif type == "airrseq":
@@ -302,8 +303,9 @@ def get_sample_metadata(type, species, dataset, sample):
 
         except ValidationError:
             raise
-        except Exception as e:
-            error_response = ErrorResponse(message=str(e))
+        except Exception:
+            current_app.logger.exception('Error assembling sample metadata')
+            error_response = ErrorResponse(message='Unable to assemble sample metadata')
             return error_response.model_dump_json(), 500
     else:
         error_response = ErrorResponse(message=str("invalid dataset type"))
@@ -331,8 +333,9 @@ def get_all_samples_metadata(type, species, dataset):
 
         except ValidationError:
             raise
-        except Exception as e:
-            error_response = ErrorResponse(message=str(e))
+        except Exception:
+            current_app.logger.exception('Error assembling samples metadata')
+            error_response = ErrorResponse(message='Unable to assemble samples metadata')
             return error_response.model_dump_json(), 500
 
     elif type == "airrseq":
@@ -345,15 +348,24 @@ def get_all_samples_metadata(type, species, dataset):
 
         except ValidationError:
             raise
-        except Exception as e:
-            error_response = ErrorResponse(message=str(e))
+        except Exception:
+            current_app.logger.exception('Error assembling samples metadata')
+            error_response = ErrorResponse(message='Unable to assemble samples metadata')
             return error_response.model_dump_json(), 500
     else:
         error_response = ErrorResponse(message=str("No such type"))
         return error_response.model_dump_json(), 500
 
-    repertoires = [create_repertoire_obj(s) for s in sample_info[0]]
-    rep_obj = AllSamplesMetadataResponse(Repertoire=repertoires)
+    try:
+        repertoires = [create_repertoire_obj(s) for s in sample_info[0]]
+        rep_obj = AllSamplesMetadataResponse(Repertoire=repertoires)
+    except ValidationError:
+        raise
+    except Exception:
+        current_app.logger.exception('Error assembling samples metadata')
+        error_response = ErrorResponse(message='Unable to assemble samples metadata')
+        return error_response.model_dump_json(), 500
+
     return custom_jsonify(rep_obj.model_dump(by_alias=True)), 200
 
 
