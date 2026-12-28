@@ -381,7 +381,7 @@ def study_script(study_id, files, script_name):
 
     return send_file(BytesIO(script.encode('utf-8')),
                      as_attachment=True,
-                     attachment_filename=script_name,
+                     download_name=script_name,
                      mimetype='text/plain')
 
 

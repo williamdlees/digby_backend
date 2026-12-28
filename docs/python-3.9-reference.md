@@ -223,15 +223,17 @@ leaves no repository state behind.
 
 ## Warning baseline
 
-A clean self-contained run produced six copies of one `flask-restx` deprecation, one application-site
-Flask deprecation, and two per-suite coverage notices. Recorded here with their disposition, because
-[the plan](python-3.14-migration.md) asks Phase 1 to identify relevant existing deprecations and any
+A clean self-contained run produced six copies of one `flask-restx` deprecation and two per-suite
+coverage notices. The application-site Flask deprecation this baseline originally recorded — the
+`attachment_filename`/`download_name` rename in `study_script` — was fixed in issue #70, so it no
+longer appears in a current run. The remaining entries, recorded here with their disposition,
+follow [the plan](python-3.14-migration.md)'s Phase 1 ask to identify relevant existing
+deprecations and any
 temporary exceptions together with the reason and removal condition.
 
 | Warning | Origin | Why it appears | Disposition and removal condition |
 | --- | --- | --- | --- |
 | `DeprecationWarning`: `jsonschema.RefResolver` is deprecated as of v4.18.0 | [flask-restx](https://github.com/flask-restx/flask-restx) `api.py:23`, imported by every suite | Pinned interaction between `flask-restx==1.0.3` and `jsonschema==4.22.0`; the library still uses the removed-for-deprecation API | Not suppressible without changing one of those two pins, so leave it as an accepted baseline warning. Revisit when the web stack moves (Phase 3, group 1). |
-| `DeprecationWarning`: `attachment_filename` has been renamed to `download_name` and "will be removed in Flask 2.2" | [api/vdjbase/vdjbase.py:384](../api/vdjbase/vdjbase.py), the `attachment_filename` argument of `study_script`) | The application still passes the pre-Flask-2.2 parameter name, which only works because `Flask==2.1.2` is pinned | Temporary exception: keep as-is through Phase 2 so a failure here means migration rather than incidental churn. Must be adapted before any Flask >= 2.2 upgrade lands. |
 | `CoverageWarning`: no data was collected (`no-data-collected`) | `coverage/control.py`, one per suite that contributes nothing to the measured set | Artifact noise from running suites in separate processes; not a runtime warning and not an application problem | Accept. Do not turn it into a failure, do not confuse it with missing test coverage of real code, and do not treat its count as a metric — it moves with how many suite modules import nothing from the measured set (adding [test_reference_freeze.py](../tests/unit/test_reference_freeze.py) raised it from one to two). |
 
 Two further classes of warning are **not** observable from this baseline and must not be treated as
