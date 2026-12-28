@@ -273,42 +273,29 @@ def get_sample_metadata(type, species, dataset, sample):
         return error_response.model_dump_json(), 400
 
     if type == "genomic":
-        try:
-            sample_info = genomic.SampleInfoApi(Resource)
-            sample_info = sample_info.get(species, dataset, sample)
-            if not sample_info or not sample_info[0]:
-                error_response = ErrorResponse(message="Sample not found")
-                return error_response.model_dump_json(), 400
-
-            rep_obj = SampleMetadataResponse(Repertoire=create_repertoire_obj(sample_info[0]))
-            return custom_jsonify(rep_obj.model_dump(by_alias=True)), 200
-
-        except ValidationError:
-            raise
-        except Exception:
-            current_app.logger.exception('Error assembling sample metadata')
-            error_response = ErrorResponse(message='Unable to assemble sample metadata')
-            return error_response.model_dump_json(), 500
-
+        # Genomic single-sample metadata has no client class yet, so every request on
+        # this branch fails before it can assemble anything (issue #80).
+        api_module = genomic
     elif type == "airrseq":
-        try:
-            sample_info = vdjbase.SampleInfoApi(Resource)
-            sample_info = sample_info.get(species, dataset, sample)
-            if not sample_info or not sample_info[0]:
-                error_response = ErrorResponse(message="Sample not found")
-                return error_response.model_dump_json(), 400
-
-            rep_obj = SampleMetadataResponse(Repertoire=create_repertoire_obj(sample_info[0]))
-            return custom_jsonify(rep_obj.model_dump(by_alias=True)), 200
-
-        except ValidationError:
-            raise
-        except Exception:
-            current_app.logger.exception('Error assembling sample metadata')
-            error_response = ErrorResponse(message='Unable to assemble sample metadata')
-            return error_response.model_dump_json(), 500
+        api_module = vdjbase
     else:
         error_response = ErrorResponse(message=str("invalid dataset type"))
+        return error_response.model_dump_json(), 500
+
+    try:
+        sample_info = api_module.SampleInfoApi(Resource).get(species, dataset, sample)
+        if not sample_info or not sample_info[0]:
+            error_response = ErrorResponse(message="Sample not found")
+            return error_response.model_dump_json(), 400
+
+        rep_obj = SampleMetadataResponse(Repertoire=create_repertoire_obj(sample_info[0]))
+        return custom_jsonify(rep_obj.model_dump(by_alias=True)), 200
+
+    except ValidationError:
+        raise
+    except Exception:
+        current_app.logger.exception('Error assembling sample metadata')
+        error_response = ErrorResponse(message='Unable to assemble sample metadata')
         return error_response.model_dump_json(), 500
 
 
@@ -324,39 +311,19 @@ def get_all_samples_metadata(type, species, dataset):
         return error_response.model_dump_json(), 400
 
     if type == "genomic":
-        try:
-            sample_info = genomic.AllSamplesInfoApi(Resource)
-            sample_info = sample_info.get(species, dataset)
-            if not sample_info or not sample_info[0]:
-                error_response = ErrorResponse(message="Sample not found")
-                return error_response.model_dump_json(), 400
-
-        except ValidationError:
-            raise
-        except Exception:
-            current_app.logger.exception('Error assembling samples metadata')
-            error_response = ErrorResponse(message='Unable to assemble samples metadata')
-            return error_response.model_dump_json(), 500
-
+        api_module = genomic
     elif type == "airrseq":
-        try:
-            sample_info = vdjbase.AllSamplesInfoApi(Resource)
-            sample_info = sample_info.get(species, dataset)
-            if not sample_info or not sample_info[0]:
-                error_response = ErrorResponse(message="Sample not found")
-                return error_response.model_dump_json(), 400
-
-        except ValidationError:
-            raise
-        except Exception:
-            current_app.logger.exception('Error assembling samples metadata')
-            error_response = ErrorResponse(message='Unable to assemble samples metadata')
-            return error_response.model_dump_json(), 500
+        api_module = vdjbase
     else:
         error_response = ErrorResponse(message=str("No such type"))
         return error_response.model_dump_json(), 500
 
     try:
+        sample_info = api_module.AllSamplesInfoApi(Resource).get(species, dataset)
+        if not sample_info or not sample_info[0]:
+            error_response = ErrorResponse(message="Sample not found")
+            return error_response.model_dump_json(), 400
+
         repertoires = [create_repertoire_obj(s) for s in sample_info[0]]
         rep_obj = AllSamplesMetadataResponse(Repertoire=repertoires)
     except ValidationError:

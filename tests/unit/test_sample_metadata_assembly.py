@@ -393,15 +393,14 @@ class SampleMetadataEndpointTests(unittest.TestCase):
     def test_genomic_single_sample_route_has_no_client_to_call(self):
         # Reference behaviour, not an approved contract: the genomic branch reaches
         # for ``SampleInfoApi``, which ``api/genomic/genomic.py`` does not define, so
-        # every single-sample genomic request answers 500 (issue #80). Since issue
-        # #79's fix that failure is only logged; it no longer reaches the response
-        # body.
+        # every single-sample genomic request answers 500 (issue #80). Issue #79's fix
+        # keeps that failure server-side only, and the stable message carries none of it.
         response = self.request_sample_metadata(metadata_row(), type='genomic', api_module=None)
 
-        payload = response.get_json(force=True)
         self.assertEqual(response.status_code, 500)
+        payload = response.get_json(force=True)
         self.assertEqual(list(payload), ['message'])
-        self.assertNotIn('SampleInfoApi', payload['message'])
+        self.assertEqual(payload['message'], 'Unable to assemble sample metadata')
 
     def test_validation_failure_returns_500_without_the_offending_value(self):
         # A value the model cannot coerce reaches assembly unaltered. The error
@@ -442,8 +441,8 @@ class SampleMetadataEndpointTests(unittest.TestCase):
     def test_unexpected_failure_answers_500_as_an_error_response(self):
         # Issue #79 fix: a failure that is not validation-driven now goes through the
         # generic handler, which logs server-side and answers with a stable message.
-        # The offending source value no longer reaches the response body; only the
-        # envelope and status remain as the stable part of the contract here.
+        # This pins that pairing end to end for one route; the disclosure test below
+        # exercises all four routes with source values that would otherwise leak.
         with contextlib.ExitStack() as stack:
             log = stack.enter_context(patch.object(backend.app.logger, 'exception'))
             stack.enter_context(patch.object(open_api, 'common_lookup', return_value='Example'))
@@ -451,8 +450,8 @@ class SampleMetadataEndpointTests(unittest.TestCase):
                 open_api.vdjbase.SampleInfoApi, 'get', side_effect=RuntimeError('boom')))
             response = self.client.get('/api/v1/airrseq/sample_metadata/Example/IGH/S1')
 
-        payload = response.get_json(force=True)
         self.assertEqual(response.status_code, 500)
+        payload = response.get_json(force=True)
         self.assertEqual(list(payload), ['message'])
         self.assertNotIn('Repertoire', payload)
         self.assertEqual(payload['message'], 'Unable to assemble sample metadata')
@@ -491,8 +490,8 @@ class SampleMetadataEndpointTests(unittest.TestCase):
             for path, stable_message in stable_messages.items():
                 with self.subTest(path=path):
                     response = self.client.get(path)
-                    payload = response.get_json(force=True)
                     self.assertEqual(response.status_code, 500)
+                    payload = response.get_json(force=True)
                     self.assertEqual(list(payload), ['message'])
                     self.assertEqual(payload['message'], stable_message)
                     self.assertNotIn(secret, response.get_data(as_text=True))
@@ -524,8 +523,8 @@ class SampleMetadataEndpointTests(unittest.TestCase):
         for response, stable_message in [
                 (single_sample, 'Unable to assemble sample metadata'),
                 (all_samples, 'Unable to assemble samples metadata')]:
-            payload = response.get_json(force=True)
             self.assertEqual(response.status_code, 500)
+            payload = response.get_json(force=True)
             self.assertEqual(list(payload), ['message'])
             self.assertEqual(payload['message'], stable_message)
             self.assertNotIn(secret, response.get_data(as_text=True))
