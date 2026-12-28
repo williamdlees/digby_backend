@@ -5,7 +5,7 @@ intended membership for individual and combined selectors, using real schemas an
 mocked filtering or query execution. Expected membership is derived by hand from each synthetic
 dataset rather than blessed from whatever a run happens to return; where current behaviour looks
 like an existing quirk, the test pins it at reference behaviour and says so (the treatment
-[test_system_auth.py] uses for unfixed baseline quirks).
+tests/unit/test_system_auth.py uses for unfixed baseline quirks).
 
 Fixtures: two in-memory databases — one provider per dataset ('IGH' and 'IGK') — built from the
 real model metadata. Every case gets its own providers, sessions and engines, which are disposed
@@ -48,17 +48,18 @@ asserted as crashes: the label-to-boolean filter conversion leaves f['value'] as
 a boolean column, so every samples/sequences boolean-label filter ('synthetic', 'single_assignment',
 'novel', 'is_single_allele', 'low_confidence') fails at query time with an unserializable 500
 regardless of value shape; and the sequences endpoint returns (not raises) a BadRequest object
-when page_size arrives without page_number, giving the same unserializable 500. The boolean label
-mapping itself is still exercised through uniques labels on the default request.
+when page_size arrives without page_number, giving the same unserializable 500. Both are reported
+against production code as issues #73 and #74. The boolean label mapping itself is still exercised
+through uniques labels on the default request.
 """
 
 import json
+import unittest
 from decimal import Decimal
 from unittest.mock import patch
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-import unittest
 
 from tests.support import load_app
 
@@ -128,12 +129,16 @@ def make_sample(db, join_ids, study_id, patient_id, sample_name, group=None, rea
                           data_pro_id=join_ids['data_pro'], sample_group=group, reads=reads))
 
 
-class RepertoireFilterTests(unittest.TestCase):
-    """SamplesApi GET /api/repseq/samples/<species>/<datasets> contracts."""
+class RepertoireProviderFixture(unittest.TestCase):
+    """Shared case fixture: isolated provider databases, config patches and test client.
+
+    Each case gets a fresh pair of providers; subclasses override _seed_providers() with their
+    own dataset contents before any request is made.
+    """
 
     def setUp(self):
         self.providers = {'IGH': FilterDatabase(), 'IGK': FilterDatabase()}
-        self._seed_repertoires()
+        self._seed_providers()
         config_patch = patch.dict(backend.app.config, JWT_USER='', JWT_PASSWORD='')
         config_patch.start()
         self.addCleanup(config_patch.stop)
@@ -146,7 +151,15 @@ class RepertoireFilterTests(unittest.TestCase):
         for provider in self.providers.values():
             provider.engine.dispose()
 
-    def _seed_repertoires(self):
+    def _seed_providers(self):
+        """Seed the 'IGH' and 'IGK' providers; subclasses define their dataset contents."""
+        raise NotImplementedError
+
+
+class RepertoireFilterTests(RepertoireProviderFixture):
+    """SamplesApi GET /api/repseq/samples/<species>/<datasets> contracts."""
+
+    def _seed_providers(self):
         igh = self.providers['IGH']
         igh_ids = igh.join_ids()
         studies = {name: igh.seed(Study(study_name=name)).id for name in ('IGH_A', 'IGH_B')}
@@ -155,8 +168,7 @@ class RepertoireFilterTests(unittest.TestCase):
 
         self.s_igh_1 = make_sample(igh, igh_ids, studies['IGH_A'], p_s1.id,
                                    'samples_S001', group='PB', reads=10)
-        self.s_igh_2 = make_sample(igh, igh_ids, studies['IGH_B'], p_s2.id,
-                                   'samples_S002', group='')
+        make_sample(igh, igh_ids, studies['IGH_B'], p_s2.id, 'samples_S002', group='')
         # reads drives the numeric-sort ordering check; S003 stays NULL.
         make_sample(igh, igh_ids, studies['IGH_A'], p_s1.id, 'samples_S003', group=None)
 
@@ -301,25 +313,10 @@ class RepertoireFilterTests(unittest.TestCase):
         self.assertEqual(response.get_json(), [])
 
 
-class SequenceFilterTests(unittest.TestCase):
+class SequenceFilterTests(RepertoireProviderFixture):
     """SequencesApi GET /api/repseq/sequences/<species>/<datasets> contracts."""
 
-    def setUp(self):
-        self.providers = {'IGH': FilterDatabase(), 'IGK': FilterDatabase()}
-        self._seed_alleles()
-        config_patch = patch.dict(backend.app.config, JWT_USER='', JWT_PASSWORD='')
-        config_patch.start()
-        self.addCleanup(config_patch.stop)
-        dbs_patch = patch.object(vdjbase, 'vdjbase_dbs', {'Human': self.providers})
-        dbs_patch.start()
-        self.addCleanup(dbs_patch.stop)
-        self.client = backend.app.test_client()
-
-    def tearDown(self):
-        for provider in self.providers.values():
-            provider.engine.dispose()
-
-    def _seed_alleles(self):
+    def _seed_providers(self):
         igh = self.providers['IGH']
         join_ids = igh.join_ids()
         genes = {'IGHV3-20': make_gene(igh, 'IGHV3-20', 'IGHV', 'IGHV3', alpha_order=5),
