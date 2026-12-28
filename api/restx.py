@@ -1,12 +1,26 @@
 import traceback
 
-from flask_jwt_extended.exceptions import NoAuthorizationError
+from flask_jwt_extended.exceptions import NoAuthorizationError, InvalidHeaderError, WrongTokenError
 from flask_restx import Api
+from jwt import DecodeError, ExpiredSignatureError, InvalidSignatureError
 from app import app
 from sqlalchemy.orm.exc import NoResultFound
 from werkzeug.utils import cached_property
 
 # Template modelled after https://github.com/postrational/rest_api_demo by Michał Karzyński
+
+#: Public response contract for a credential whose configured lifetime has elapsed.
+EXPIRED_TOKEN_MESSAGE = 'Token has expired'
+
+#: Public response contract for a credential that cannot be read or trusted: PyJWT echoes bytes from
+#: the supplied token back in its decode errors, so ``str(e)`` is deliberately not used here and every
+#: unreadable token gets the same body.
+INVALID_TOKEN_MESSAGE = 'Invalid authentication token'
+
+#: Token failures raised by flask-jwt-extended and PyJWT before any credential is accepted: a refresh
+#: token presented for an access-token request (and vice versa), headers that do not parse, and
+#: signatures the configured key cannot verify.
+INVALID_TOKEN_EXCEPTIONS = (WrongTokenError, InvalidHeaderError, DecodeError, InvalidSignatureError)
 
 RESPONSE_TYPES = {
     'genomic': {
@@ -91,6 +105,23 @@ def default_error_handler(e):
 @api.errorhandler(NoAuthorizationError)
 def missing_token_error_handler(e):
     return {'message': 'Authentication required'}, 401
+
+
+@api.errorhandler(ExpiredSignatureError)
+def expired_token_error_handler(e):
+    """Ask for a refreshed credential rather than reporting an application failure."""
+    return {'message': EXPIRED_TOKEN_MESSAGE}, 401
+
+
+def invalid_token_error_handler(e):
+    """Report an unreadable credential as invalid without echoing anything about it."""
+    return {'message': INVALID_TOKEN_MESSAGE}, 422
+
+
+# flask-restx consults its own error handlers before flask's generic handler, and only accepts one
+# exception class per registration, so the unreadable-token family is registered explicitly.
+for invalid_token_exception in INVALID_TOKEN_EXCEPTIONS:
+    api.errorhandler(invalid_token_exception)(invalid_token_error_handler)
 
 
 @api.errorhandler(NoResultFound)

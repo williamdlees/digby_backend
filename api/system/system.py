@@ -7,7 +7,7 @@ from flask_jwt_extended import create_access_token, set_access_cookies, jwt_requ
     verify_jwt_in_request, decode_token, create_refresh_token
 from flask_jwt_extended.exceptions import JWTExtendedException
 from flask_restx import Resource
-from api.restx import api
+from api.restx import api, EXPIRED_TOKEN_MESSAGE, INVALID_TOKEN_MESSAGE
 import json
 from app import app
 import time
@@ -73,7 +73,8 @@ class LoginApi(Resource):
 
 
 @ns.route("/refresh")
-@ns.response(401, 'Authentication required')
+@ns.response(401, f"Authentication required, or '{EXPIRED_TOKEN_MESSAGE}' for an expired refresh token")
+@ns.response(422, f"'{INVALID_TOKEN_MESSAGE}' for a token that cannot be read")
 class RefreshApi(Resource):
 
     @jwt_required(refresh=True)

@@ -11,10 +11,10 @@ patched configuration inside an application context because flask-jwt-extended r
 and lifetimes from the current application. Cases for a missing token stay in
 `RefreshAuthenticationTests`, which already covers that path, so they are not repeated here.
 
-`InvalidRefreshTokenContractTests` is pinned at *reference* behavior instead of approved
-contracts and says so: it records what the frozen runtime answers, so changing it later shows up
-as a deliberate contract change rather than a test silently updated to match. Issue #71 covers
-those invalid-token responses, which should be 401/422 rather than a generic failure.
+`InvalidRefreshTokenContractTests` records the approved contract for tokens that cannot authorize
+a refresh (issue #71). It replaced the pinned *reference* behavior of issue #29, where those
+requests answered HTTP 500 with a generic message; each case below is now an explicit response
+contract rather than a description of what the older runtime happened to emit.
 """
 
 import datetime
@@ -33,8 +33,9 @@ TEST_USER = 'ref-user'
 TEST_PASSWORD = 'ref-pass'
 REJECTED_CREDENTIALS_MESSAGE = 'Unrecognised user name or password'
 AUTH_REQUIRED_BODY = {'message': 'Authentication required'}
+EXPIRED_TOKEN_MESSAGE = 'Token has expired'
+INVALID_TOKEN_MESSAGE = 'Invalid authentication token'
 GENERIC_FAILURE_MESSAGE = 'An unhandled exception occurred.'
-GENERIC_FAILURE_BODY = {'message': GENERIC_FAILURE_MESSAGE}
 TOKEN_CREATORS = {'access': create_access_token, 'refresh': create_refresh_token}
 
 
@@ -218,35 +219,40 @@ class RefreshContractTests(AuthenticatedApiTestCase):
 
 
 class InvalidRefreshTokenContractTests(AuthenticatedApiTestCase):
-    """Reference behavior for tokens that must not authorize a refresh (issue #29).
+    """Approved responses for tokens that must not authorize a refresh (issue #71).
 
-    Every case below asserts what the frozen Python 3.9 reference answers rather than an approved
-    contract, except `test_other_authorization_schemes_are_treated_as_no_credentials`: flask-restx's
-    generic error handler catches token failures before flask-jwt-extended's JSON callbacks can run,
-    so malformed, expired and wrong-purpose tokens answer HTTP 500 with a generic message instead of
-    the library's 401/422. Pinning them here keeps the baseline honest; changing that is a public
-    response change recorded in issue #71.
+    The frozen Python 3.9 reference answered every one of these with HTTP 500 and the generic
+    message, because flask-restx's generic error handler ran first and there were no token-specific
+    handlers registered above it. Token failures now answer client-appropriate statuses: expired
+    tokens ask for a refreshed credential, while malformed, wrong-purpose and foreign-signature
+    tokens are reported as invalid authentication. None of them may echo anything about the
+    supplied token back to the client.
+
+    `test_other_authorization_schemes_are_treated_as_no_credentials` is unchanged by that: a value
+    that is not a `Bearer` credential never reaches token parsing, so it stays at the application's
+    existing 401 contract.
     """
 
     def setUp(self):
         super().setUp()
-        # These requests answer through flask-restx's generic handler, which logs what it could
-        # not classify. Capturing the logger keeps the failure record assertable and stops a real
-        # application traceback from interrupting test output.
+        # Rejected tokens must not be recorded as application failures. Capturing the logger keeps
+        # that assertion explicit and stops a real traceback from interrupting test output if one
+        # ever escapes to flask's generic handler.
         logged = patch.object(backend.app.logger, 'error')
         self.application_error_log = logged.start()
         self.addCleanup(logged.stop)
 
-    def assert_generic_failure(self, response):
-        self.assertEqual(response.status_code, 500)
-        self.assertEqual(response.get_json(), GENERIC_FAILURE_BODY)
+    def assert_token_rejected(self, response, status, message):
+        """Assert a token was refused with the declared public response."""
+        self.assertEqual(response.status_code, status)
+        self.assertEqual(response.get_json(), {'message': message})
         messages = [call.args[0] for call in self.application_error_log.mock_calls if call.args]
-        self.assertIn(GENERIC_FAILURE_MESSAGE, messages)
+        self.assertNotIn(GENERIC_FAILURE_MESSAGE, messages)
 
-    def test_access_token_used_for_a_refresh_is_rejected(self):
+    def test_access_token_used_for_a_refresh_is_invalid(self):
         response = self.client.get(REFRESH_URL, headers=bearer(self.create_token('access')))
 
-        self.assert_generic_failure(response)
+        self.assert_token_rejected(response, 422, INVALID_TOKEN_MESSAGE)
 
     def test_access_token_issued_by_a_refresh_is_still_wrong_purpose(self):
         refreshed = self.client.get(REFRESH_URL, headers=bearer(self.create_token('refresh')))
@@ -255,25 +261,25 @@ class InvalidRefreshTokenContractTests(AuthenticatedApiTestCase):
 
         # Chained tokens keep the same type, so refreshing a refreshed access token fails the
         # same way as presenting any other access token.
-        self.assert_generic_failure(response)
+        self.assert_token_rejected(response, 422, INVALID_TOKEN_MESSAGE)
 
     def test_expired_refresh_token_is_rejected(self):
         response = self.client.get(REFRESH_URL, headers=bearer(self.expired_token('refresh')))
 
-        self.assert_generic_failure(response)
+        self.assert_token_rejected(response, 401, EXPIRED_TOKEN_MESSAGE)
 
-    def test_malformed_authorization_value_is_rejected(self):
+    def test_malformed_authorization_value_is_invalid(self):
         response = self.client.get(REFRESH_URL, headers={'Authorization': 'Bearer not.a.jwt'})
 
-        self.assert_generic_failure(response)
+        self.assert_token_rejected(response, 422, INVALID_TOKEN_MESSAGE)
 
-    def test_token_signed_with_a_different_secret_is_rejected(self):
+    def test_token_signed_with_a_different_secret_is_invalid(self):
         with patch.dict(backend.app.config, JWT_SECRET_KEY='a-different-secret'):
             other_secret_token = self.create_token('refresh', identity='someone-else')
 
         response = self.client.get(REFRESH_URL, headers=bearer(other_secret_token))
 
-        self.assert_generic_failure(response)
+        self.assert_token_rejected(response, 422, INVALID_TOKEN_MESSAGE)
 
     def test_other_authorization_schemes_are_treated_as_no_credentials(self):
         # A non-`Bearer` value never reaches token parsing, so this stays at the application's
@@ -284,6 +290,21 @@ class InvalidRefreshTokenContractTests(AuthenticatedApiTestCase):
 
                 self.assertEqual(response.status_code, 401)
                 self.assertEqual(response.get_json(), AUTH_REQUIRED_BODY)
+
+
+class RefreshResponseDocumentationTests(unittest.TestCase):
+    """The refresh endpoint declares its rejection responses in the generated OpenAPI spec."""
+
+    def test_rejection_responses_are_declared_for_the_refresh_endpoint(self):
+        from api.restx import EXPIRED_TOKEN_MESSAGE, INVALID_TOKEN_MESSAGE
+
+        response = backend.app.test_client().get('/api/swagger.json')
+        self.assertEqual(response.status_code, 200)
+        responses = response.get_json()['paths']['/system/refresh']['get']['responses']
+
+        self.assertEqual(sorted(responses), ['200', '401', '422'])
+        self.assertIn(EXPIRED_TOKEN_MESSAGE, responses['401']['description'])
+        self.assertIn(INVALID_TOKEN_MESSAGE, responses['422']['description'])
 
 
 if __name__ == '__main__':
