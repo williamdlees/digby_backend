@@ -75,6 +75,15 @@ class AuthenticatedApiTestCase(unittest.TestCase):
         return {'sub': claims['sub'], 'type': claims['type'], 'fresh': claims['fresh'],
                 'window': claims['exp'] - claims['iat']}
 
+    def assert_declared_lifetime(self, reported, window_seconds):
+        """Assert a lifetime the endpoint reports stays inside the token's configured window.
+
+        The endpoints report remaining lifetime as ``exp - now`` rather than as the token's own
+        issued-at/expiry pair, so only the configured window can bound the value.
+        """
+        self.assertGreaterEqual(reported, 1)
+        self.assertLessEqual(reported, window_seconds)
+
     def assert_access_token_contract(self, body, identity=TEST_USER):
         """Assert the token in ``body`` and its declared lifetime match the app configuration."""
         claims = self.decoded_claims(body['access_token'])
@@ -84,10 +93,7 @@ class AuthenticatedApiTestCase(unittest.TestCase):
         self.assertFalse(claims['fresh'])
         self.assertEqual(claims['sub'], identity)
         self.assertEqual(claims['window'], window_seconds)
-        # The endpoint reports the remaining lifetime as a second count, not the token's own
-        # issued-at/expiry pair, so it can only be checked against the configured window.
-        self.assertGreaterEqual(body['access_token_lifetime'], 1)
-        self.assertLessEqual(body['access_token_lifetime'], window_seconds)
+        self.assert_declared_lifetime(body['access_token_lifetime'], window_seconds)
 
 
 class RefreshAuthenticationTests(unittest.TestCase):
@@ -142,6 +148,10 @@ class LoginContractTests(AuthenticatedApiTestCase):
         refresh_claims = self.decoded_claims(body['refresh_token'])
         self.assertEqual(refresh_claims['type'], 'refresh')
         self.assertEqual(refresh_claims['sub'], TEST_USER)
+        self.assert_declared_lifetime(
+            body['refresh_token_lifetime'],
+            int(backend.app.config['JWT_REFRESH_TOKEN_EXPIRES'].total_seconds()),
+        )
         self.assert_access_token_contract(body)
 
     def test_successful_login_sets_an_access_cookie_and_no_refresh_cookie(self):
@@ -210,11 +220,12 @@ class RefreshContractTests(AuthenticatedApiTestCase):
 class InvalidRefreshTokenContractTests(AuthenticatedApiTestCase):
     """Reference behavior for tokens that must not authorize a refresh (issue #29).
 
-    Every case below asserts what the frozen Python 3.9 reference answers, not an approved
-    contract: flask-restx's generic error handler catches these exceptions before
-    flask-jwt-extended's JSON callbacks can run, so malformed, expired and wrong-purpose tokens
-    answer HTTP 500 with a generic message instead of the library's 401/422. Pinning them here
-    keeps the baseline honest; changing that is a public response change recorded separately.
+    Every case below asserts what the frozen Python 3.9 reference answers rather than an approved
+    contract, except `test_other_authorization_schemes_are_treated_as_no_credentials`: flask-restx's
+    generic error handler catches token failures before flask-jwt-extended's JSON callbacks can run,
+    so malformed, expired and wrong-purpose tokens answer HTTP 500 with a generic message instead of
+    the library's 401/422. Pinning them here keeps the baseline honest; changing that is a public
+    response change recorded in issue #71.
     """
 
     def setUp(self):
@@ -265,6 +276,8 @@ class InvalidRefreshTokenContractTests(AuthenticatedApiTestCase):
         self.assert_generic_failure(response)
 
     def test_other_authorization_schemes_are_treated_as_no_credentials(self):
+        # A non-`Bearer` value never reaches token parsing, so this stays at the application's
+        # intended 401 rather than the reference 500 (see `missing_token_error_handler`).
         for authorization in ('Token abc', 'abc'):
             with self.subTest(authorization=authorization):
                 response = self.client.get(REFRESH_URL, headers={'Authorization': authorization})

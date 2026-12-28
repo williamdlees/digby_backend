@@ -93,7 +93,9 @@ and missing, malformed, expired, wrong-purpose and cross-secret tokens. The last
 at *reference* behavior rather than approved contracts — the frozen Python 3.9 runtime answers
 those with HTTP 500 and a generic message because flask-restx's generic error handler wins over
 flask-jwt-extended's JSON callbacks. Their docstrings say so, and issue #71 tracks the change that
-should make them 401/422 rather than bundling it into this baseline.
+should make them 401/422 rather than bundling it into this baseline. Non-`Bearer` `Authorization`
+values sit outside that pinning: they never reach token parsing, so they already answer the
+intended 401.
 
 [support.py](support.py) loads the application with [test_config.cfg](test_config.cfg),
 not your local `secret.cfg` or `config.cfg`. Database discovery and MADC startup
