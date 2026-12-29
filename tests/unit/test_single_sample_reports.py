@@ -174,6 +174,12 @@ class InMemoryDatabase:
         self._seed_session.commit()
         return obj
 
+    def close(self):
+        """Release the provider at the end of a case: seeding session first, then the engine."""
+
+        self._seed_session.close()
+        self.engine.dispose()
+
 
 class RepertoireDatabase(InMemoryDatabase):
     """A repertoire dataset provider; samples wire only to the join rows Sample requires."""
@@ -352,7 +358,7 @@ class SingleSampleReportFixture(unittest.TestCase):
 
     def tearDown(self):
         for database in self._databases:
-            database.engine.dispose()
+            database.close()
         backend.vdjbase_dbs.clear()
         backend.vdjbase_dbs.update(self._original_vdjbase_dbs)
         backend.genomic_dbs.clear()
@@ -560,7 +566,7 @@ class SingleGenotypeContentTests(SingleSampleReportFixture):
         # duplicate path the primary keys allow) contribute nothing but a log line — not a count,
         # not a k_diff, not a frequency. Assembly keeps the first measurement it sees.
         db = self.repertoire_dataset()
-        samples = self.seed_igh_dataset(db)  # seeds both IGHV3-20*01 and the colliding IGHV3-20X*01
+        self.seed_igh_dataset(db)  # seeds both IGHV3-20*01 and the colliding IGHV3-20X*01
         rscript = self.rscript()
         rep_single_genotype.run('html', 'Human', None, [], ['IGH'], [sample_dict()], {})
 
@@ -617,7 +623,7 @@ class SingleGenotypeContentTests(SingleSampleReportFixture):
 
     def test_locus_order_parameter_switches_the_order_file(self):
         db = self.repertoire_dataset()
-        samples = self.seed_igh_dataset(db)
+        self.seed_igh_dataset(db)
         rscript = self.rscript()
         rep_single_genotype.run('html', 'Human', None, [], ['IGH'], [sample_dict()], {'sort_order': 'Locus'})
 
@@ -629,7 +635,7 @@ class SingleGenotypeContentTests(SingleSampleReportFixture):
 
     def test_send_report_contract_for_html_and_pdf(self):
         db = self.repertoire_dataset()
-        samples = self.seed_igh_dataset(db)
+        self.seed_igh_dataset(db)
         rscript = self.rscript()
 
         html_result = rep_single_genotype.run('html', 'Human', None, [], ['IGH'], [sample_dict()], {})
@@ -645,7 +651,7 @@ class SingleGenotypeContentTests(SingleSampleReportFixture):
 
     def test_rscript_returning_empty_output_is_a_bad_request(self):
         db = self.repertoire_dataset()
-        samples = self.seed_igh_dataset(db)
+        self.seed_igh_dataset(db)
         self.rscript(write_output=False)  # the binary claims success but writes nothing
         with self.assertRaises(BadRequest) as ctx:
             rep_single_genotype.run('html', 'Human', None, [], ['IGH'], [sample_dict()], {})
@@ -745,11 +751,11 @@ class SingleHaplotypeContentTests(SingleSampleReportFixture):
 
     def test_translated_haplotype_tsv_has_hand_derived_content(self):
         db = self.repertoire_dataset()
-        samples = self.seed_dataset(db)
+        self.seed_dataset(db)
         write_sample_haplotype_file('Human', 'IGH', 'S1', self.haplotype_rows())
         rscript = self.rscript(module=rep_single_haplotype)
-        rep_single_haplotype.run('html', 'Human', None, [], ['IGH'], [sample_dict()],
-                                  {'haplo_gene': 'IGHD3-3'})
+        params = {'haplo_gene': 'IGHD3-3'}
+        rep_single_haplotype.run('html', 'Human', None, [], ['IGH'], [sample_dict()], params)
 
         script, args = rscript.calls[-1]
         self.assertEqual(script, rep_single_haplotype.PERSONAL_HAPLOTYPE_SCRIPT)
@@ -775,7 +781,7 @@ class SingleHaplotypeContentTests(SingleSampleReportFixture):
 
     def test_send_report_contract_for_html_and_pdf(self):
         db = self.repertoire_dataset()
-        samples = self.seed_dataset(db)
+        self.seed_dataset(db)
         write_sample_haplotype_file('Human', 'IGH', 'S1', self.haplotype_rows())
         rscript = self.rscript(module=rep_single_haplotype)
         params = {'haplo_gene': 'IGHD3-3'}
@@ -793,11 +799,11 @@ class SingleHaplotypeContentTests(SingleSampleReportFixture):
 
     def test_locus_order_parameter_switches_the_order_file(self):
         db = self.repertoire_dataset()
-        samples = self.seed_dataset(db)  # IGHV6-1 locus 1 / alpha 3; IGHD3 locus 2 / alpha 2
+        self.seed_dataset(db)  # IGHV6-1 locus 1 / alpha 3; IGHD3 locus 2 / alpha 2
         write_sample_haplotype_file('Human', 'IGH', 'S1', self.haplotype_rows())
         rscript = self.rscript(module=rep_single_haplotype)
-        rep_single_haplotype.run('html', 'Human', None, [], ['IGH'], [sample_dict()],
-                                  {'haplo_gene': 'IGHD3-3', 'sort_order': 'Locus'})
+        params = {'haplo_gene': 'IGHD3-3', 'sort_order': 'Locus'}
+        rep_single_haplotype.run('html', 'Human', None, [], ['IGH'], [sample_dict()], params)
 
         args = self.rscript_args(rscript)
         order_file = args[args.index('-g') + 1]
