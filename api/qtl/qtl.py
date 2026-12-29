@@ -15,7 +15,7 @@ import math
 
 from flask import request
 from flask_restx import Resource
-from sqlalchemy import Integer, cast, func, select, text
+from sqlalchemy import Integer, cast, func, text
 
 from api.restx import api
 from api.system.system import digby_protected
@@ -308,8 +308,8 @@ class QtlAscsApi(Resource):
         # Asked one ASC at a time it is 70 seeks instead: with `ix_usage_asc_p`
         # on (asc_id, neglog10_p) each max is the last entry of its own range,
         # which SQLite reaches directly. 94ms -> 9ms, and no new index for it.
-        best_of = (select([func.max(UsageAssociation.neglog10_p)
-                           ]).where(UsageAssociation.asc_id == Asc.id).correlate(Asc).as_scalar())
+        best_of = (session.query(func.max(UsageAssociation.neglog10_p)).filter(UsageAssociation.asc_id == Asc.id)
+                   .correlate(Asc).as_scalar())
         best = dict(session.query(Asc.id, best_of).all())
 
         ascs = [

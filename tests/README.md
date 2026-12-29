@@ -56,6 +56,26 @@ python -m pip install -r requirements-test.txt
 Python 3.9 is the currently validated runtime. Do not switch this environment to
 Python 3.14 until the application dependency migration is complete.
 
+### Python 3.14 candidate environment
+
+Issue #45 builds the first clean Python 3.14 runtime and records it in
+[../docs/python-3.14-runtime.md](../docs/python-3.14-runtime.md), including its proposed
+dependency pins (pending approval) and the evidence behind them. From a fresh conda base:
+
+```cmd
+conda create -n digby_backend314 python=3.14
+conda activate digby_backend314
+python -m pip install -r requirements-test-3.14.txt
+python tests\run_tests.py
+python check_background_processing.py
+```
+
+`check_background_processing.py` is the executable initialization check for the application and
+background processing; it overrides only the broker/backend transports for its worker probe, so
+no service is required, and it records what stays unverified until real integration runs. The
+frozen `digby_backend39` environment above remains fully supported in parallel while pins await
+approval.
+
 ## Single-command test runs
 
 ```cmd

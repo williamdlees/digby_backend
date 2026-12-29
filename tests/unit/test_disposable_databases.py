@@ -67,7 +67,7 @@ import warnings
 from datetime import datetime
 from unittest.mock import patch
 
-from sqlalchemy import create_engine, inspect, select, text
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import OperationalError, ResourceClosedError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.sql.elements import TextClause
@@ -80,7 +80,6 @@ from tests.support import load_app
 backend = load_app()
 
 from api.qtl import qtl  # noqa: E402
-from db import vdjbase_db  # noqa: E402
 from db.qtl_model import Details as QtlDetails, Run as QtlRun  # noqa: E402
 from db.vdjbase_airr_model import Sample  # noqa: E402,F401 - registering it resolves Allele's relationship
 from db.vdjbase_db import ContentProvider, study_data_db_init  # noqa: E402
@@ -217,7 +216,7 @@ class ContentProviderTests(DisposableDatabaseCase):
 
         provider = ContentProvider(path, 'IGH on the 2024 release')
         try:
-            rows = [row[0] for row in provider.session.execute(select([VdjbDetails.id])).fetchall()]
+            rows = [row[0] for row in provider.session.query(VdjbDetails.id).all()]
             self.assertEqual(rows, [101], 'the committed row is the one a fresh open must find')
         finally:
             provider.close()
@@ -233,7 +232,7 @@ class ContentProviderTests(DisposableDatabaseCase):
             writer.session.commit()
 
             def read(session):
-                return [row[0] for row in session.execute(select([VdjbDetails.id])).fetchall()]
+                return [row[0] for row in session.query(VdjbDetails.id).all()]
 
             self.assertEqual(read(reader.session), [102], 'a commit must survive it and be visible to another session')
 
@@ -368,9 +367,13 @@ class StartupTopUpTests(DisposableDatabaseCase):
             """Build a provider and keep it, so its recorded statements outlive the startup call."""
 
             original_init(self, path, description)
+            # Only `connection.execute()` needs to be watched: the top-up issues its DDL through
+            # `provider.connection` directly, while the session created inside `__init__` keeps its
+            # bind on the real connection. Binding a Session to anything that is neither an Engine
+            # nor a Connection itself leaves SQLAlchemy 2.0's session machinery asking for a
+            # `.connect()` it cannot find and printing the error this read path must not emit.
             wrapped = RecordingProxy(self.connection)
             self.connection = wrapped
-            self.session = vdjbase_db.Session(bind=wrapped)
             providers.append(wrapped.statements)
 
         with patch.object(ContentProvider, '__init__', record_providers):

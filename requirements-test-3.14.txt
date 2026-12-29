@@ -1,0 +1,18 @@
+# Proposed Python 3.14 test-tooling manifest (issue #45).
+#
+# Installed on top of requirements-python3.14.txt for the environment in which the full
+# self-contained suite passed green. Pins are proposals pending human approval; see
+# docs/python-3.14-runtime.md. The frozen Python 3.9 test-tooling manifest is
+# requirements-test.txt and must not change until migration Phase 5 retires it.
+
+-r requirements-python3.14.txt
+
+coverage==7.18.1
+flake8==7.5.0
+mccabe==0.7.0
+pycodestyle==2.15.0
+pyflakes==4.1.0
+
+# test_reference_freeze.py imports ``packaging`` to parse requirement pins. It is pulled in
+# transitively by some tooling but not guaranteed across resolvers, so pin it explicitly here.
+packaging==26.4

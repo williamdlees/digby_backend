@@ -116,9 +116,9 @@ class QtlPairingVariantsApi(Resource):
             session.query(
                 PairingAssociation.variant_id.label('vid'),
                 func.max(PairingAssociation.neglog10_p).label('best'),
-                # list-of-whens form: this SQLAlchemy predates the 2.0
-                # positional signature
-                func.sum(case([(PairingAssociation.significant.is_(True), 1)], else_=0)).label('n_sig'),
+                # dict-of-whens form so this read stays valid on both the 1.x and 2.x
+                # SQLAlchemy stacks the repo must support
+                func.sum(case({PairingAssociation.significant.is_(True): 1}, else_=0)).label('n_sig'),
                 func.count().label('n_anchors')).filter(PairingAssociation.conditional == conditional).group_by(
                     PairingAssociation.variant_id).subquery())
 

@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
@@ -16,9 +16,10 @@ class SampleDatabase:
 
     def __init__(self, count):
         self.engine = create_engine('sqlite:///:memory:')
-        self.engine.execute('CREATE TABLE sample (id INTEGER PRIMARY KEY)')
-        for sample_id in range(count):
-            self.engine.execute('INSERT INTO sample (id) VALUES (?)', (sample_id + 1, ))
+        with self.engine.begin() as conn:
+            conn.execute(text('CREATE TABLE sample (id INTEGER PRIMARY KEY)'))
+            for sample_id in range(count):
+                conn.execute(text('INSERT INTO sample (id) VALUES (:sid)'), {'sid': sample_id + 1})
         self.session = sessionmaker(bind=self.engine)()
 
     def get_session(self):

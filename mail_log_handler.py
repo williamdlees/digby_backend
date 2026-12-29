@@ -7,7 +7,7 @@
 import logging
 
 from flask_mail import Message
-from flask.globals import current_app, _app_ctx_stack
+from flask import current_app, has_app_context
 from flask import Flask
 
 
@@ -21,7 +21,7 @@ class FlaskMailLogHandler(logging.Handler):
         self.subject = subject
 
     def emit(self, record):
-        if _app_ctx_stack.top is None:
+        if not has_app_context():
             # we are outside the application context. Need to build one to send the mail
             app = Flask(__name__)
         else:
