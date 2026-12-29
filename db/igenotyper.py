@@ -207,6 +207,12 @@ def process_row(row, session, sample):
             seq = save_novel_allele(session, row['gene'], row['vdjbase_allele'], row['notes'].replace('\\n', '\r\n'),
                                     row[f'{gene_type}-REGION'], gapped_seq, gene_type)
 
+        # A gene absent from every source cannot be stored: save_novel_allele() has already reported that once, so
+        # without a sequence there is nothing to link or annotate and this record is skipped rather than crashing the
+        # build (issue #86).
+        if not seq:
+            return None
+
         update_sample_sequence_link(session, int(row['haplotype'].replace('h=', '')), sample, seq)
         return seq
 

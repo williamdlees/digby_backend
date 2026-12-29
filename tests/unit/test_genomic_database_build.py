@@ -100,9 +100,6 @@ silently in production:
      C-REGION whatever its name says -- so a mislabelled constant sequence is accepted silently.
   8. find_or_create_tissuepro() writes cell_species_label into the cell_species_id column, so the id
      column holds a name.
-  9. save_novel_allele() returns None for a gene absent from both gene_order.py and the reference set
-     while process_row() then passes that None straight to update_sample_sequence_link(), so the build
-     dies on an AttributeError rather than reporting the missing gene and continuing.
 
 """
 
@@ -990,22 +987,29 @@ class GenomicBuildFailures(GenomicBuildCase):
 
     def test_absent_gene_order_file_is_skipped_and_reference_genes_still_import(self):
         # Without gene_order.py the reference FASTA is still read, so its alleles land -- but IGHV2-7, which
-        # only gene_order.py declared, is gone by the time sample S2 needs it for its novel allele, and quirk 9
-        # then escapes instead of reporting the missing gene and continuing.
+        # only gene_order.py declared, is gone by the time sample S2 needs it for its novel allele. save_novel_allele
+        # reports that once and returns None, and process_row() skips the record instead of passing the None on to
+        # update_sample_sequence_link(), so the build finishes and S3 still imports after all.
         result = self.build(prepare=lambda root, tree: os.remove(tree.gene_order_path))
 
-        message = self.assertEscaped(result, 'AttributeError', "'NoneType' object has no attribute 'appearances'")
+        self.assertTrue(result.ok, 'an unresolvable gene should be a reported skip, not an escaped AttributeError')
         self.assertIn('gene_order.py not found - skipped', result.output)
-        self.assertIn("Can't add sequence IGHV2-7*XNEW: gene IGHV2-7 not found", result.output, message)
+        self.assertEqual(result.output.count("Can't add sequence IGHV2-7*XNEW: gene IGHV2-7 not found"), 1,
+                         'the missing gene should be reported exactly once')
 
         session = self.open_reader(result)
-        # S1 and the reference alleles it called committed; the escape happened on S2's record, so nothing
-        # after that point is in the database
+        # S1's five records plus its hashed spacer allele and the reference set commit as usual; S2 contributes
+        # nothing because its one record was skipped, so this is the baseline ASM build minus that sequence and
+        # its link, feature and gene-level work, with allele aliases still collected at the end.
         self.assertRowCounts(session, {
-            'data_pro': 1, 'details': 1, 'feature': 12, 'gene': 4, 'patient': 2,
-            'ref_seq': 1, 'sample': 2, 'sample_sequence': 5, 'seq_protocol': 1,
-            'sequence': 5, 'sequence_feature': 5, 'study': 1, 'tissue_pro': 1,
+            'allele_aliases': 1, 'data_pro': 1, 'details': 1, 'feature': 13, 'gene': 4, 'patient': 3,
+            'ref_seq': 1, 'sample': 3, 'sample_sequence': 6, 'seq_protocol': 1,
+            'sequence': 6, 'sequence_feature': 6, 'study': 1, 'tissue_pro': 1,
         })
+
+        sequences = {sequence.name for sequence in session.query(Sequence).all()}
+        self.assertNotIn('IGHV2-7*XNEW', sequences, "the record whose gene was missing must not have been stored")
+        self.assertIn('IGHV3-20*DOTTED', sequences, 'records after the skipped one should still import')
 
         genes = {gene.name: gene for gene in session.query(Gene).all()}
         # save_gene only gets default ordering and no pseudo-gene flags without the order file
@@ -1014,11 +1018,11 @@ class GenomicBuildFailures(GenomicBuildCase):
             self.assertEqual((gene.locus_order, gene.alpha_order), (0, 0))
         self.assertFalse(genes['IGHD3-3'].pseudo_gene, 'PSEUDO_GENES should not have been read')
 
-    def test_novel_allele_for_a_gene_absent_everywhere_escapes_attributeerror(self):
-        # quirk 9: save_novel_allele returns None when the gene is absent from both gene_order.py and the
-        # reference set, and process_row then hands that None to update_sample_sequence_link instead of
-        # reporting the missing gene. The record needs a fourth metadata row so no other sample's state
-        # changes underneath this failure.
+    def test_novel_allele_for_a_gene_absent_everywhere_is_reported_and_skipped(self):
+        # save_novel_allele returns None when the gene is absent from both gene_order.py and the reference set, so
+        # this record cannot be stored at all; process_row() skips it rather than handing that None to
+        # update_sample_sequence_link(). The record needs a fourth metadata row so no other sample's state changes
+        # underneath this check.
         extra_record = annotation_row('SUB04', 'IGHD5-2*XNOVEL', 'IGHD5-2', 'D-REGION', D_SEQUENCE, '30M')
 
         def add_subject(rows):
@@ -1028,18 +1032,19 @@ class GenomicBuildFailures(GenomicBuildCase):
 
         result = self.build(metadata_mutate=add_subject, rows_override=lambda mode: annotation_rows(mode) + [extra_record])
 
-        message = self.assertEscaped(result, 'AttributeError')
-        self.assertIn("'NoneType' object has no attribute 'appearances'", message,
-                      'the escape should be save_novel_allele returning None into update_sample_sequence_link')
+        self.assertTrue(result.ok, 'a gene absent from every source should be a reported skip, not an escape')
         self.assertIn("Can't add sequence IGHD5-2*XNOVEL: gene IGHD5-2 not found", result.output)
 
         session = self.open_reader(result)
         counts = self.data_row_counts(session)
-        # The failure was inside process_genomic_record for the fourth sample, so the first three were
-        # committed and the novel allele itself never reached the database
-        self.assertEqual((counts['study'], counts['patient'], counts['sample']), (1, 4, 4))
-        self.assertNotIn('IGHD5-2*XNOVEL', {sequence.name for sequence in session.query(Sequence).all()},
-                         'no partial allele row should have been committed')
+        # Every sample now commits, including the fourth; S4's one record contributed no allele or link, so the row
+        # set is the baseline ASM build plus S4's patient and sample.
+        self.assertEqual(counts, dict(ASM_EXPECTED_ROW_COUNTS, patient=4, sample=4))
+
+        sequences = {sequence.name for sequence in session.query(Sequence).all()}
+        self.assertNotIn('IGHD5-2*XNOVEL', sequences, 'no partial allele row should have been committed')
+        self.assertIn('IGHV2-7*XNEW', sequences)
+        self.assertIn('IGHV3-20*DOTTED', sequences)
 
     def test_conflicting_assembly_declarations_are_not_reconciled(self):
         # quirk 5: reference_features is reassigned per declared assembly, so the gene-level feature pass sees
