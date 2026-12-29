@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "floors": {
+    "unit": {
+      "line_percent": {
+        "value": 51.0,
+        "approved": false,
+        "approval": null
+      },
+      "branch_percent": {
+        "value": 37.7,
+        "approved": false,
+        "approval": null
+      }
+    }
+  },
+  "tolerances": [
+    {
+      "suite": "tests.unit.test_qtl_results",
+      "calculations": "p-values and their log transforms (neglog10_p), reported variant usage and logit usage, and omnibus p-values",
+      "justification": "These statistics are floats derived from log transforms of values the API emits; exact equality would compare binary representations rather than published results. Discrete classifications in this suite -- significance flags, dropped columns, cohort sizes -- stay compared with assertEqual.",
+      "approved": false,
+      "approval": null
+    },
+    {
+      "suite": "tests.unit.test_report_scope",
+      "calculations": "registry-scoped line and branch percentages",
+      "justification": "coverage_metrics() publishes these percentages rounded to one decimal place, so a fixture built at full precision can differ from the reported figure only in that last place. The statement and branch counts behind them are asserted exactly elsewhere.",
+      "approved": false,
+      "approval": null
+    },
+    {
+      "suite": "tests.unit.test_vdjbase_database_build",
+      "calculations": "max_kdiff and kdiff columns carried into the built database",
+      "justification": "Database rows are read back as decimals while the fixtures that wrote them were Python floats; delta=1e-9 compares the value the row carries (the existing 'DECIMAL round-trip tolerance' comment) instead of re-testing float conversion precision.",
+      "approved": false,
+      "approval": null
+    }
+  ]
+}

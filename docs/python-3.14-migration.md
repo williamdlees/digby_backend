@@ -173,3 +173,9 @@ These are deliberately evidence-dependent, not silently assumed:
 Approve each before its relevant gate. The next implementation work is reference
 reconciliation and the Python 3.9 behavioral safety net, not an immediate runtime
 upgrade.
+
+The scenario checklist, the disagreements found while measuring it, the inspected
+missed branches and the measured coverage baseline are documented in
+[the Python 3.9 behavioral baseline](python-3.9-behavioral-baseline.md); none of that is
+approved there. Proposals live in [tests/gates.json](../tests/gates.json), where only
+`"approved": true` entries with an `approval` reference are enforced by the test runner.

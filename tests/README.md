@@ -191,6 +191,38 @@ migration begins. Keep unit-only and combined results
 distinct when comparing coverage; they measure different sets of exercised paths.
 Reports are ignored by Git and regenerated on each run.
 
+## Baseline gate
+
+[gates.json](gates.json) is the machine-readable record of what has been measured,
+proposed, and approved for this repository. Its `floors` hold one entry per
+coverage metric and scope (`unit` or `all`); its `tolerances` inventory every suite
+that uses approximate comparisons, so a new tolerance cannot widen an existing
+approval unnoticed. The spec is validated strictly at load: a foreign schema version,
+an unknown metric, a value outside (0, 100], or an approved entry missing its
+`approval` reference is rejected before any floor is compared to anything.
+
+Only `"approved": true` entries with a non-empty `approval` decision reference are
+enforced against measured coverage — those print `GATE FAILED:` and fail the run. An
+unapproved entry instead prints `pending approval: unit line_percent awaits approval
+(proposed 51.0)` and changes no exit code, because a proposed floor that decides
+outcomes before review becomes policy by accident while a floor nobody checks looks
+like protection but does nothing. `summary.json` records both states separately under
+`gates.enforced` and `gates.pending`, so a summary cannot be read as claiming coverage
+was checked when it was only reported.
+
+To approve a floor, set its `value` to the percentage being enforced, flip
+`"approved": true`, and put the decision reference (issue or ticket) in `approval`.
+Do not reuse an entry that is still pending for a different purpose. To add a
+tolerance, record it with the suite name, the calculations it relaxes and why; approve
+it the same way.
+
+The measured baseline this spec proposes against — 543 tests across 34 self-contained
+suites at 51.0% line and 37.7% branch coverage on Python 3.9.25, plus per-area scenario
+checklists, disagreement classifications and inspected missed branches — is documented
+in [docs/python-3.9-behavioral-baseline.md](../docs/python-3.9-behavioral-baseline.md).
+That document approves nothing; the approval checkpoints it lists are where the gates
+above come from.
+
 ## GitHub Actions
 
 [tests.yml](../.github/workflows/tests.yml) runs the same unit-test command on pushes,
