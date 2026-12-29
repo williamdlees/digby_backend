@@ -27,11 +27,18 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
     session = vdjbase_dbs[species][rep_sample['dataset']].get_session()
     primer_trans, gene_subs = find_primer_translations(session)
 
-    p = session.query(HaplotypesFile.file)\
-        .join(SamplesHaplotype)\
-        .join(Sample)\
-        .filter(Sample.sample_name == rep_sample['sample_name'])\
-        .filter(HaplotypesFile.by_gene_s == params['haplo_gene']).one_or_none()
+    # by_gene_s (hybrid) can never match a stored row: production writes the bare gene name ('IGHD3-3')
+    # into by_gene, so neither its [4:] property nor its substr(.., 4) expression equals haplo_gene.
+    # haplo_heatmap.py filters on by_gene directly for the same parameter.
+    p = (session.query(HaplotypesFile.file)
+          .join(SamplesHaplotype)
+          .join(Sample)
+          .filter(Sample.sample_name == rep_sample['sample_name'])
+          .filter(HaplotypesFile.by_gene == params['haplo_gene']).one_or_none())
+
+    if p is None:
+        raise BadRequest('No haplotype file recorded for sample %s/%s with haplotyping gene %s' %
+                         (rep_sample['dataset'], rep_sample['sample_name'], params['haplo_gene']))
 
     p = p[0].replace('samples/', '')
     sample_path = os.path.join(VDJBASE_SAMPLE_PATH, species, rep_sample['dataset'], p)
