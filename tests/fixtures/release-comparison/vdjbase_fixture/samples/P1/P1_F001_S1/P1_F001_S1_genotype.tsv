@@ -1,0 +1,4 @@
+gene	alleles	counts	total	note	kh	kd	kt	kq	k_diff	GENOTYPED_ALLELES	Freq_by_Seq	Freq_by_Clone
+IGHJ4	02,03	18,1	19	fixture	0	0	0	0	0.25	02_03	158;60	158;60
+IGHD1-1	01	5	5	fixture	0	0	0	0	1	01	1;0	1;0
+IGHD3-9	del,01	4,7	11	fixture	0	0	0	0	1	Del,01	0;7	0;3

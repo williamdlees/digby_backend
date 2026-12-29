@@ -1,0 +1,59 @@
+FixtureProject:
+  Accession id: 'PRJ_FIXTURE_1'
+  Contact: 'Fixture Contact'
+  Institute: 'Fixture Institute'
+  Researcher: 'Fixture Researcher'
+  Reference: 'PMID00000000'
+  Number of Subjects: 1
+  Number of Samples: 1
+  Subjects:
+    P1_F001:
+      Original name: 'P1_F001'
+      Sex: 'F'
+      Age: '70'
+      Country: 'UK'
+      Ethnic: ''
+      Cohort: 'Fixture cohort'
+      Health Status: 'Healthy'
+  Genotype Detections:
+    FixtureGD:
+      Name: 'FixtureGD'
+      Pre-processing: 'fixture-preproc 1.0'
+      Alignment Tool: 'fixture-aligner 2.0'
+      Aligner Version: '2.0'
+      Alignment reference v: 'fixture-v3'
+      Alignment reference d: 'fixture-d3'
+      Alignment reference j: 'fixture-j4'
+      Genotyper Tool: 'tigger'
+      Genotyper Version: '1.0'
+      Haplotyper Tool: 'haplowalkr'
+      Haplotyper Version: '1.0'
+      single_assignment: false
+      Repertoire or Germline: 'germline'
+  Sequence Protocol:
+    FixtureSP:
+      Name: 'FixtureSP'
+      Helix: 'DNA'
+      UMI: 'IG-Capture'
+      Primer 3 location: 'FR3'
+      Primer 5 location: 'FR5'
+      Sequencing_length: 'partial'
+      Sequencing_platform: 'SEQUELII'
+  Tissue Processing:
+    FixtureTP:
+      Name: 'FixtureTP'
+      Tissue: 'blood'
+      Cell Type: 'PBMC'
+      Isotype: ''
+      Species: ''
+      Sub Cell Type: ''
+  Samples:
+    P1_F001_S1:
+      Name: 'P1_F001_S1'
+      Reads: 100
+      Sample Group: 'A'
+      Chain: 'IGH'
+      Subject Name: 'P1_F001'
+      Genotype Detection Name: 'FixtureGD'
+      Sequence Protocol Name: 'FixtureSP'
+      Tissue Processing Name: 'FixtureTP'

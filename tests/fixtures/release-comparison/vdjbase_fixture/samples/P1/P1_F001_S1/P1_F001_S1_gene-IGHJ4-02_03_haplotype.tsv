@@ -1,0 +1,3 @@
+subject	gene	TRBD2_01	TRBD2_02	alleles	proirs_row	proirs_col	counts1	k1	counts2	k2	counts3	k3	counts4	k4	TOTAL
+CI10	IGHJ4	02	02_03	01,02_03	0.5,0.5	fixtureA	10	0.5	8	0.4	5	0.25	3	0.15	0	23
+CI11	IGHJ4	02	02_319AGAGA	01,02_319AGAGA	0.5,0.5	fixtureB	7	0.6	6	0.5	4	0.3	2	0.2	0	19

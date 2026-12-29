@@ -1,0 +1,22 @@
+fatal: not a git repository (or any of the parent directories): .git
+/home/agent/miniconda/envs/digby_backend39/lib/python3.9/site-packages/sqlalchemy/sql/sqltypes.py:661: SAWarning: Dialect sqlite+pysqlite does *not* support Decimal objects natively, and SQLAlchemy must convert from floating point - rounding errors and other issues may occur. Please consider storing Decimal numbers as strings or integers on this platform for lossless storage.
+  util.warn(
+status: Importing reference alleles
+status: Importing studies
+No MiAIRR data found for project FixtureProject
+Parsing error in section name Subjects for attribute Name: 'Name'
+Committing metadata for sample P1_F001_S1
+Creating blank record for table <class 'db.vdjbase_airr_model.DataPro'> in sample P1_F001_S1
+status: Processing deleted alleles
+status: Processing genotypes
+/home/agent/stage3/runs/g1-ref-cli/vdjbase_fixture/samples/P1/P1_F001_S1/P1_F001_S1_genotype.tsv
+Traceback (most recent call last):
+  File "/home/agent/stage3/src/repo/db/vdjbase_maint.py", line 81, in create_single_database
+    result.extend(process_genotypes(ds_dir, species, dataset, session))
+  File "/home/agent/stage3/src/repo/db/vdjbase_genotypes.py", line 64, in process_genotypes
+    sample.genotype = 'samples/' + sample.genotype.split('/samples/')[1]
+IndexError: list index out of range
+Reference alleles added
+Processing metadata
+Adding deleted alleles
+list index out of range

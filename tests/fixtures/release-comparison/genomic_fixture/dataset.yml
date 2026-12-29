@@ -1,0 +1,10 @@
+Reference_set_version: fixture-1
+Reference_sets:
+  - reference/genomic_fixture.fasta
+Studies:
+  FixtureStudy:
+    annotation_method: IGenotyper
+    annotation_reference: https://www.frontiersin.org/article/10.3389/fimmu.2020.02136
+    metadata_file: metadata.csv
+    annotation_file: annotation.csv
+    bam_dir: bam
