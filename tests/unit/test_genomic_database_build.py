@@ -1,0 +1,1093 @@
+"""Build-time verification for the genomic database pipeline (issue #35).
+
+Ticket 8 of python-314-regression-buildout: identify which builder paths the dependency-upgrade work
+touches, and prove with disposable databases built from synthetic filesystem inputs that they select
+the right records and commit the right state -- never touching a production database. Every database
+below is a SQLite file inside a per-test temporary directory, and every build runs in its own working
+directory because db/genomic_maint.create_dataset() takes the dataset root from os.getcwd().
+
+Affected paths, all exercised end to end by this module:
+
+    db/genomic_maint.py -- create_dataset(), the entry point make_genomic_db.py drives. It reads
+        dataset.yml from cwd, creates the schema and db.sqlite3 in cwd, records build provenance, then
+        imports gene_order.py, every declared reference set, any Reference_assemblies and their
+        location BEDs, and each study's MiAIRR metadata with its sample annotation splits. Only
+        ImportException is caught there (quirk 1).
+    db/genomic_ref.py -- reference FASTA intake with IMGT-style gapping and functionality
+        classification through number_v, gene ordering from gene_order.py (including the fallback
+        counter for genes absent from LOCUS_ORDER), and allele-alias-set intake.
+    db/igenotyper.py -- IGenotyper annotation CSV intake: per-sample record selection and splitting,
+        novel allele creation, allele-level feature construction against assembly coordinates, and
+        add_feature()'s hashed naming for unlisted subfeatures.
+    db/genomic_db_functions.py -- lookup/dedupe helpers (Study, Patient, TissuePro, SeqProtocol,
+        DataPro), sequence and feature writers, sample-sequence linking, appearance counting.
+    db/bed_file.py -- assembly location BED intake: 1-based coordinate conversion plus sense handling,
+        grouping by the first column, and '3_'/'5_' renaming of duplicate track entries.
+    db/genomic_db.py, db/genomic_airr_model.py -- the schema these writes are asserted against.
+
+External scientific execution: none is required to verify build-time behaviour, and nothing below
+mocks one. The reference set, gene ordering and allele aliases are file-based; the only subprocess in
+the chain is `git log` inside db/source_details.py, which degrades to empty provenance outside a
+checkout (asserted below). create_dataset() never shells out to IGenotyper or Digger -- those programs
+produce the annotation CSV this module then parses. Genuine integration execution against real study
+data and real genomic programs belongs in a separate integration ticket; no mocked success is offered
+as evidence for it.
+
+Approved synthetic dataset (one build per test; every expectation hand-derived from the source):
+
+    dataset.yml               study SYN_P1 with one IGenotyper annotation file and three metadata rows
+                              sharing identical lookup values. 'asm' mode also declares Reference_
+                              assemblies ('igh'); 'dummy' mode declares none at all, so create_dataset
+                              substitutes a coordinate-less RefSeq named 'dummy'.
+    gene_order.py             LOCUS_ORDER=[IGHV3-20, IGHD3-3], ALPHA_ORDER adds IGHV2-7 so the 999
+                              fallback is exercised, PSEUDO_GENES=[IGHD3-3]
+    reference/IGH_genes.fasta IGHV3-20*01 stored gapped (the ungapped form is what gets stored), plus
+                              IGHD3-3*01, IGHJ4*01 and IGHCH: one V entry, one D entry, one J entry and
+                              the constant gene, whose name has no asterisk so it is taken whole as the
+                              gene name. All four entries are REFERENCE_ENTRIES.
+    metadata.csv              three subjects SUB01/SUB02/SUB03 with sex 'FEMALE', synthetic 'T' and
+                              JSON ontology columns; lookup values identical across rows
+    annotation.csv            one IGenotyper record per gene: four genes under sample S1 (V with a
+                              V-SPACER subfeature, D, J, C), a novel V allele for subject SUB02, and a
+                              gapped V region for subject SUB03. No record's sample_name equals the
+                              generated Sample.sample_id ('SYN_P1_I{n}_S{m}'), so every row lands
+                              through the subject-as-sample-name fallback instead of the primary filter.
+    REGION.bed SPACER.bed EXON_1.bed GENE.bed   header-free location tracks: read_bed_file passes
+                              explicit fieldnames and never skips '#' lines, so every line is a
+                              coordinate row, grouped by its first column ('IGH')
+    igh.fasta                 assembly sequence, which process_reference_assembly also writes out under
+                              samples/ as Human_igh.fasta
+    alias_sets/IGHV3/         one FASTA whose entries match stored, ungapped allele sequences
+
+Quirks pinned at reference behaviour. Each is a defect or an ambiguity rather than a contract this
+suite may invent around, and each is asserted so that changing it fails here instead of passing
+silently in production:
+
+  1. create_dataset() catches only ImportException, so any other exception escapes mid-build, leaving
+     whatever earlier commits landed behind and rolling back the sample's own unit of work.
+     make_genomic_db.py has no handler either, so such a run aborts with a partial database. A dataset
+     that declares no Reference_assemblies is the reproducible case: create_features() reaches for
+     sample.ref_seq.name outside its own `if reference_features:` guard, and without an assembly stage
+     Sample.ref_seq is None because create_sample only resolves a ref_id when the metadata row names one.
+  2. Each metadata row is processed independently, and each lookup group (TissuePro, SeqProtocol,
+     DataPro), each Sample and each Patient commits its own unit of work inside process_study, so an
+     invalid later row still leaves earlier subjects and samples stored -- but rows pending in the
+     session at the moment of the failure are discarded rather than committed.
+  3. db.igenotyper.annotation_records is keyed by the config-relative annotation path rather than by
+     dataset, so a second build in one process silently reuses the first dataset's rows even though its
+     own annotation file describes something else. Every build in this module snapshots and restores
+     that cache; test_annotation_record_cache_is_not_dataset_scoped pins the leak itself.
+  4. Reference-track features are named '<locus><feature-name><gene-suffix>*<sha256[:4]>' from BED
+     coordinates converted to 1-based by read_bed_file (+ sense), so the fixture's 6000..7000 lands as
+     start 6001 / end 7000. The GENE track emits two rows per gene ('gene' and 'mRNA'), while a
+     subfeature track emits one row whose feature_level is 'gene' and whose type is the IMGT name.
+  5. Reference_assemblies are processed in declaration order but reference_features is reassigned per
+     assembly, so only the last declared one's coordinate dict survives into study processing, and
+     gene-level features are then created against it for every declared assembly -- a second
+     declaration whose tracks are keyed under its own name therefore kills the build with a KeyError
+     instead of reporting that two assemblies disagree.
+  6. A gapped V region in an annotation record overwrites Sequence.sequence with the dotted string, so
+     stored allele sequence is not always ungapped -- and add_alias_sets can then no longer match it.
+  7. Sequence.type is derived from the record name rather than from any declared region: find_type() reads
+     name[3] as the gene letter, and update_genomic_ref() then forces every entry of dataset 'IGHC' to
+     C-REGION whatever its name says -- so a mislabelled constant sequence is accepted silently.
+  8. find_or_create_tissuepro() writes cell_species_label into the cell_species_id column, so the id
+     column holds a name.
+  9. save_novel_allele() returns None for a gene absent from both gene_order.py and the reference set
+     while process_row() then passes that None straight to update_sample_sequence_link(), so the build
+     dies on an AttributeError rather than reporting the missing gene and continuing.
+
+"""
+
+import contextlib
+import csv
+import io
+import os
+import shutil
+import tempfile
+import unittest
+from types import SimpleNamespace
+
+import yaml
+from sqlalchemy import create_engine, inspect as sa_inspect, text
+from sqlalchemy.orm import sessionmaker
+
+# db.genomic_maint and everything it imports load without a Flask application (nothing in that chain
+# reads configuration at import time), so unlike tests/unit/test_vdjbase_database_build.py this module
+# does not call tests.support.load_app(). If that ever stops being true, add it here as every other
+# suite that builds databases does.
+
+from db.genomic_airr_model import DataPro, Patient, Sample, SeqProtocol, Study, TissuePro
+from db.genomic_db import Details, Feature, Gene, RefSeq, SampleSequence, Sequence
+import db.genomic_maint
+
+MODE_ASM = 'asm'  # dataset declares Reference_assemblies with location BEDs
+MODE_DUMMY = 'dummy'  # no Reference_assemblies: create_dataset substitutes a coordinate-less 'dummy'
+
+PROJECT = 'PRJ-SYNTH-999'
+STUDY_NAME = 'SYN_P1'
+
+# --------------------------------------------------------------------------- synthetic sequences ---
+
+V_SEQUENCE = 'CAGTGCAGTGGCCGTCTCCAAGCGCCAGCACCAACTCGAAGTTGCTTTCGTGCCGTGA'
+D_SEQUENCE = 'ATCATGCTCAGTTTGTTCTCATTTTTTTGTAAATTTTA'
+J_SEQUENCE = 'CCTGCCCTCACAGGGAGCCCAGCAACGGCTCCCTGGA'
+C_SEQUENCE = 'GTGGTCCAGAAGACATTGCACAATCCCACAATCTTAGAAGATTTTTCAGGTGCGGTCTC'
+SPACER_SEQUENCE = 'GTTCATGAGTTCA'
+
+# IMGT-style gapping: five characters per dot group, so stripping the dots gives back V_SEQUENCE.
+GAPPED_V_SEQUENCE = '.'.join(V_SEQUENCE[i:i + 5] for i in range(0, len(V_SEQUENCE), 5))
+assert GAPPED_V_SEQUENCE.replace('.', '') == V_SEQUENCE
+
+REFERENCE_ENTRIES = [
+    # A gapped V entry: update_genomic_ref stores the ungapped form and keeps the dotted one alongside.
+    ('IGHV3-20*01', GAPPED_V_SEQUENCE),
+    ('IGHD3-3*01', D_SEQUENCE),
+    ('IGHJ4*01', J_SEQUENCE),
+    ('IGHCH', C_SEQUENCE),  # no asterisk: the whole record name is taken as the gene name
+]
+
+GENE_ORDER_PY = """\
+LOCUS_ORDER = ['IGHV3-20', 'IGHD3-3']
+ALPHA_ORDER = ['IGHV3-20', 'IGHD3-3', 'IGHV2-7']  # IGHV2-7 exercises the locus_order fallback (999)
+PSEUDO_GENES = ['IGHD3-3']
+"""
+
+# Ontology columns are JSON objects. Every id below carries a colon, because a non-colon-bearing id is
+# only warned about -- no assertion here depends on that warning firing.
+SPECIES_ONTOLOGY = '{"id": "http://purl.obolibrary.org/obo/NCBITaxon_9606", "label": "Homo sapiens"}'
+STUDY_TYPE_ONTOLOGY = '{"id": "obo:SO_0001369", "label": "longitudinal study"}'
+AGE_UNIT_ONTOLOGY = '{"id": "obo:UO_0000132", "label": "year"}'
+TISSUE_ONTOLOGY = '{"id": "obo:UBERON_0004520", "label": "blood"}'
+CELL_SPECIES_ONTOLOGY = '{"id": "obo:OAE_0000066", "label": "Homo sapiens"}'
+
+# The metadata column set, in production's required-field order per group plus the optional columns this
+# fixture reads. check_required_fields() is what would reject a row missing any of them.
+METADATA_COLS = [
+    'study_id', 'accession_reference', 'study_title', 'study_description', 'study_type',
+    'inclusion_exclusion_criteria', 'grants', 'study_contact', 'collected_by', 'lab_name',
+    'lab_address', 'submitted_by', 'pub_ids', 'keywords_study',
+    'subject_id', 'synthetic', 'species', 'sex', 'age_min', 'age_max', 'age_unit', 'age_event',
+    'ancestry_population', 'ethnicity', 'race', 'strain_name', 'linked_subjects', 'link_type',
+    'study_group_description', 'disease_diagnosis', 'disease_length', 'disease_stage',
+    'prior_therapies', 'immunogen', 'intervention', 'medical_history',
+    'sample_id', 'sample_type', 'anatomic_site', 'disease_state_sample',
+    'collection_time_point_relative', 'collection_time_point_relative_unit',
+    'collection_time_point_reference', 'biomaterial_provider', 'reference_assembly',
+    'tissue_processing', 'tissue', 'cell_subset', 'cell_phenotype', 'cell_species', 'single_cell',
+    'cell_number', 'cells_per_reaction', 'cell_storage', 'cell_quality', 'cell_isolation',
+    'cell_processing_protocol',
+    'template_class', 'template_quality', 'template_amount', 'template_amount_unit',
+    'library_generation_method', 'library_generation_protocol', 'library_generation_kit_version',
+    'complete_sequences', 'physical_linkage', 'pcr_target_locus',
+    'forward_pcr_primer_target_location', 'reverse_pcr_primer_target_location', 'sequencing_run_id',
+    'total_reads_passing_qc_filter', 'sequencing_platform', 'sequencing_facility',
+    'sequencing_run_date', 'sequencing_kit', 'read_length', 'paired_read_length',
+    'sequencing_data_id', 'primary_annotation', 'file_type', 'filename', 'read_direction',
+    'paired_filename', 'paired_read_direction', 'software_versions', 'paired_reads_assembly',
+    'quality_thresholds', 'primer_match_cutoffs', 'collapsing_method',
+    'data_processing_protocols', 'germline_database', 'data_processing_files',
+    'analysis_provenance_id',
+]
+
+ANNOT_COLS = ['sample_name', 'subject', 'project', 'vdjbase_allele', 'gene',
+              'V-REGION', 'V-REGION-GAPPED', 'D-REGION', 'J-REGION', 'C-REGION',
+              'V-REGION_CIGAR', 'D-REGION_CIGAR', 'J-REGION_CIGAR', 'C-REGION_CIGAR',
+              'V-SPACER', 'V-SPACER_CIGAR', 'haplotype', 'notes']
+
+SUBJECT_COLUMN = ANNOT_COLS.index('subject')
+
+
+def metadata_rows(reference_assembly):
+    """Three MiAIRR metadata rows: one Study, three Patients, and lookup values shared by all three."""
+
+    rows = []
+    for subject_id, sample_id in [('SUB01', 'S1'), ('SUB02', 'S2'), ('SUB03', 'S3')]:
+        row = {column: '' for column in METADATA_COLS}
+        row.update({
+            # Study group fields are only consumed from the first metadata row
+            'study_id': PROJECT, 'accession_reference': PROJECT,
+            'study_title': 'Synthetic genomic study', 'study_description': 'tiny synthetic study',
+            'study_type': STUDY_TYPE_ONTOLOGY, 'study_contact': 'lab@example.org',
+            'collected_by': 'Lab Technician', 'lab_name': 'Synthetic Laboratory',
+            'submitted_by': 'Dr Synth', 'pub_ids': 'doi.example/synthetic-1',
+            'keywords_study': '["IGH","synthetic"]',
+            # Patient group: sex is normalised to lower case, and a literal F (not T) means synthetic
+            'subject_id': subject_id, 'synthetic': 'T', 'species': SPECIES_ONTOLOGY, 'sex': 'FEMALE',
+            'age_min': '40', 'age_max': '55.5', 'age_unit': AGE_UNIT_ONTOLOGY,
+            # Sample group; the lookup fields below are identical across rows, so exactly one row of each
+            # lookup type is created for all three samples
+            'sample_id': sample_id, 'sample_type': 'blood', 'anatomic_site': 'PBMC',
+            'disease_state_sample': 'healthy', 'reference_assembly': reference_assembly,
+            'tissue_processing': 'TP1', 'tissue': TISSUE_ONTOLOGY, 'cell_species': CELL_SPECIES_ONTOLOGY,
+            'template_class': 'antibody IgHDJ', 'library_generation_method': '5R PCR',
+            'sequencing_platform': 'Illumina MiSeq', 'read_length': '286',
+            'sequencing_data_id': 'DP1', 'primary_annotation': 'IGenotyper',
+        })
+        rows.append(row)
+    return rows
+
+
+def annotation_row(subject, allele, gene, region_column, sequence, cigar, spacer=''):
+    """One IGenotyper record: one region of one gene, never all four genes at once.
+
+    The CSV's sample_name column carries the subject accession (IGenotyper's own convention), which is
+    what process_genomic_record falls back to matching on -- it never equals a generated Sample.sample_id."""
+
+    values = {column: '' for column in ANNOT_COLS}
+    values.update({'sample_name': subject, 'subject': subject, 'project': PROJECT,
+                   'vdjbase_allele': allele, 'gene': gene, region_column: sequence,
+                   region_column + '_CIGAR': cigar, 'haplotype': 'h=0'})
+    if spacer:
+        values.update({'V-SPACER': spacer, 'V-SPACER_CIGAR': '%dM' % len(spacer)})
+    if region_column == 'V-REGION':
+        # process_row reads the gapped V region whenever it has to create a novel V allele
+        values['V-REGION-GAPPED'] = GAPPED_V_SEQUENCE
+    return [values[column] for column in ANNOT_COLS]
+
+
+def annotation_rows(mode):
+    """The rows this dataset's annotation.csv contains: one record per gene."""
+
+    rows = [
+        # Sample S1: four genes, one of them carrying a V-SPACER subfeature.
+        annotation_row('SUB01', 'IGHV3-20*01', 'IGHV3-20', 'V-REGION', V_SEQUENCE, '86M', SPACER_SEQUENCE),
+        annotation_row('SUB01', 'IGHD3-3*01', 'IGHD3-3', 'D-REGION', D_SEQUENCE, '30M'),
+        annotation_row('SUB01', 'IGHJ4*01', 'IGHJ4', 'J-REGION', J_SEQUENCE, '49M'),
+        # A novel V allele under a gene known only to gene_order.py.
+        annotation_row('SUB02', 'IGHV2-7*XNEW', 'IGHV2-7', 'V-REGION', V_SEQUENCE, '86M'),
+        # A gapped V region, which create_features writes back onto the stored Sequence row.
+        annotation_row('SUB03', 'IGHV3-20*DOTTED', 'IGHV3-20', 'V-REGION', GAPPED_V_SEQUENCE, '86M'),
+    ]
+    if mode == MODE_ASM:
+        # A constant-region record can only be ingested when a Reference_assemblies supplied that gene's
+        # coordinates; see test_constant_region_record_escapes_without_an_assembly.
+        rows.append(annotation_row('SUB01', 'IGHCH', 'IGHCH', 'C-REGION', C_SEQUENCE, '75M'))
+    return rows
+
+
+def records_for_subject(rows, subject_id):
+    """The annotation rows whose `subject` column is subject_id."""
+
+    return [row for row in rows if row[SUBJECT_COLUMN] == subject_id]
+
+
+def bed_tracks():
+    """(file name, first column, [(gene, start, end)]) for the location tracks.
+
+    No header and no '#' comment lines: read_bed_file passes explicit fieldnames, so every line is
+    parsed as a coordinate row and grouped by its first column. Coordinates are 0-based here
+    and become 1-based downstream."""
+
+    # read_bed_files keys tracks by the first column value, so each track is filed under the name the
+    # assembly is declared with -- that key is what reference_features and gene lookups both use. A file
+    # holds one entry per gene (read_bed_file groups by the first column, and a duplicated gene+feature
+    # pair gets renamed to '3_'/'5_' variants), so IGHV2-7 -- whose novel allele S2 calls -- is listed
+    # here too; without it create_features' V branch takes its EXON_2 fallback and raises KeyError.
+    return [
+        ('REGION.bed', 'igh', [('IGHV3-20', 100, 290), ('IGHV2-7', 500, 690)]),
+        ('SPACER.bed', 'igh', [('IGHV3-20', 400, 500)]),
+        ('EXON_1.bed', 'igh', [('IGHD3-3', 800, 900), ('IGHJ4', 3000, 3100)]),
+        ('GENE.bed', 'igh', [('IGHCH', 6000, 7000)]),
+    ]
+
+
+def second_assembly_tracks():
+    """A second declared assembly's tracks, keyed under its own name so quirk 5 can be observed."""
+
+    return [
+        ('ighB_REGION.bed', 'IGHB', [('IGHV3-20', 1100, 1290)]),
+        ('ighB_SPACER.bed', 'IGHB', [('IGHV3-20', 1400, 1500)]),
+        ('ighB_EXON_1.bed', 'IGHB', [('IGHD3-3', 1800, 1900)]),
+        ('ighB_GENE.bed', 'IGHB', [('IGHCH', 7000, 8000)]),
+    ]
+
+
+def write_file(path, content):
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    with open(path, 'w', encoding='utf-8') as fh:
+        fh.write(content)
+
+
+def write_bed_file(root, name, first_column, rows):
+    with open(os.path.join(root, name), 'w', encoding='utf-8') as fh:
+        writer = csv.writer(fh, delimiter='\t')
+        for gene, start, end in rows:
+            writer.writerow([first_column, start, end, gene])
+
+
+def write_annotation_csv(root, rows):
+    with open(os.path.join(root, 'annotation.csv'), 'w', newline='', encoding='utf-8') as fh:
+        writer = csv.writer(fh)
+        writer.writerow(ANNOT_COLS)
+        for row in rows:
+            writer.writerow(row)
+
+
+def read_split_annotation(path):
+    """The vdjbase_allele values of a per-sample CSV process_genomic_record wrote."""
+
+    with open(path, newline='', encoding='utf-8') as fh:
+        reader = csv.DictReader(fh)
+        return sorted(row['vdjbase_allele'] for row in reader if row['vdjbase_allele'])
+
+
+def sample_annotation_alleles(root, sample):
+    """The vdjbase_allele values of the per-sample CSV this Sample's annotation_path points at.
+
+    create_dataset stores that path relative to the dataset root ('SYN_P1/<name>/<file>.csv', or
+    'SYN_P1/missing.html' when the annotation file holds nothing for this sample), so it has to be joined
+    back onto the root before it can be read."""
+
+    if not sample.annotation_path:
+        return []
+    # process_genomic_record stores the path relative to the dataset root while writing the file under
+    # samples/<study>/, so 'samples' has to be put back before anything can be read.
+    path = os.path.join(root, 'samples', *sample.annotation_path.split('/'))
+    return sorted(read_split_annotation(path)) if os.path.isfile(path) else []
+
+
+def annotation_file_exists(root, sample):
+    """Whether the file a Sample's stored annotation_path points at is actually on disk."""
+
+    return bool(sample.annotation_path) and \
+        os.path.isfile(os.path.join(root, 'samples', *sample.annotation_path.split('/')))
+
+
+def drop_metadata_columns(root, columns):
+    """Rewrite metadata.csv with the named columns removed from the header and from every row.
+
+    Popping a value is not enough: DictWriter puts the field back with an empty value, so the column
+    still exists and check_required_fields() never sees it missing."""
+    path = os.path.join(root, 'metadata.csv')
+    with open(path, newline='', encoding='utf-8') as fh:
+        reader = csv.DictReader(fh)
+        rows = [dict(row) for row in reader]
+    kept_columns = [column for column in METADATA_COLS if column not in columns]
+
+    with open(path, 'w', newline='', encoding='utf-8') as fh:
+        writer = csv.DictWriter(fh, fieldnames=kept_columns)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({column: value for column, value in row.items() if column in kept_columns})
+
+
+def write_input_tree(root, mode=MODE_ASM, metadata_mutate=None, dataset_mutate=None,
+                     reference_extra_entries=(), extra_assembly=False):
+    """Write the synthetic dataset tree under root and return its key paths.
+
+    Every mutation is applied to what gets written, not to what a build sees, so all variants go
+    through the same assembly code path and their differences stay in one place:
+
+        metadata_mutate(rows)   mutate the parsed metadata row list in place
+        dataset_mutate(dataset) mutate the parsed dataset.yml mapping in place
+        reference_extra_entries extra (name, sequence) entries appended to the reference FASTA
+        extra_assembly          a second declared assembly 'IGHB' with its own FASTA and BEDs
+
+    The returned namespace names the paths tests assert on; nothing else reads these files."""
+
+    write_file(os.path.join(root, 'gene_order.py'), GENE_ORDER_PY)
+    fasta_entries = list(REFERENCE_ENTRIES) + list(reference_extra_entries)
+    write_file(os.path.join(root, 'reference', 'IGH_genes.fasta'),
+               ''.join('>%s\n%s\n' % (name, sequence) for name, sequence in fasta_entries))
+
+    metadata_path = os.path.join(root, 'metadata.csv')
+    rows = metadata_rows('igh' if mode == MODE_ASM else '')
+    if metadata_mutate:
+        metadata_mutate(rows)
+    with open(metadata_path, 'w', newline='', encoding='utf-8') as fh:
+        writer = csv.DictWriter(fh, METADATA_COLS)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(row)
+
+    write_annotation_csv(root, annotation_rows(mode))
+
+    # One alias-set subdirectory; both entries match sequences stored (ungapped) by the reference set.
+    os.makedirs(os.path.join(root, 'alias_sets', 'IGHV3'), exist_ok=True)
+    write_file(os.path.join(root, 'alias_sets', 'IGHV3', 'IGHV3.fasta'),
+               '>IGHV3-20*A\n%s\n>IGHJ4*B\n%s\n' % (V_SEQUENCE, J_SEQUENCE))
+
+    dataset = {'Reference_set_version': '1.0', 'Reference_sets': ['reference/IGH_genes.fasta'],
+               'Studies': {STUDY_NAME: {'accession_reference': PROJECT, 'annotation_file': 'annotation.csv',
+                                        'annotation_method': 'IGenotyper',
+                                        'annotation_reference': 'doi.example/synthetic',
+                                        'bam_dir': '', 'metadata_file': 'metadata.csv'}}}
+
+    declared_assemblies = {}
+
+    if mode == MODE_ASM or extra_assembly:
+        for name, first_column, track_rows in bed_tracks():
+            write_bed_file(root, name, first_column, track_rows)
+        write_file(os.path.join(root, 'igh.fasta'), '>igh\n' + ('ATCG' * 30) + '\n')
+        declared_assemblies['igh'] = {
+            'name': 'igh', 'sequence_file': 'igh.fasta',
+            'locations': ['REGION.bed', 'SPACER.bed', 'EXON_1.bed', 'GENE.bed'],
+            'chromosome': 'chr12', 'start': 1, 'end': 134008940, 'sense': '+', 'reference': 'GRCh38',
+        }
+
+    if extra_assembly:
+        for name, first_column, track_rows in second_assembly_tracks():
+            write_bed_file(root, name, first_column, track_rows)
+        write_file(os.path.join(root, 'IGHB.fasta'), '>IGHB\n' + ('GGGC' * 30) + '\n')
+        declared_assemblies['IGHB'] = {
+            'name': 'IGHB', 'sequence_file': 'IGHB.fasta',
+            'locations': ['ighB_REGION.bed', 'ighB_SPACER.bed', 'ighB_EXON_1.bed', 'ighB_GENE.bed'],
+            'chromosome': 'chrX', 'start': 1, 'end': 150000000, 'sense': '+', 'reference': 'GRCh38p1',
+        }
+
+    # A dataset with no Reference_assemblies key is what selects the dummy reference path.
+    if declared_assemblies:
+        dataset['Reference_assemblies'] = declared_assemblies
+
+    if dataset_mutate:
+        dataset_mutate(dataset)
+
+    write_file(os.path.join(root, 'dataset.yml'), yaml.dump(dataset, default_flow_style=False))
+
+    return SimpleNamespace(root=root, mode=mode, work_dir=root, gene_order_path=os.path.join(root, 'gene_order.py'),
+                           reference_fasta_path=os.path.join(root, 'reference', 'IGH_genes.fasta'),
+                           metadata_path=metadata_path, annotation_path=os.path.join(root, 'annotation.csv'),
+                           dataset_yml=os.path.join(root, 'dataset.yml'), samples_dir=os.path.join(root, 'samples'),
+                           study_samples_dir=os.path.join(root, 'samples', STUDY_NAME),
+                           database_path=os.path.join(root, 'db.sqlite3'))
+
+
+# --------------------------------------------------------------------------- build harness -------
+
+class GenomicBuildCase(unittest.TestCase):
+    """Base class: each test builds its own disposable genomic database from the synthetic tree."""
+
+    MODE = MODE_ASM  # subclasses override to exercise the no-Reference_assemblies branch
+
+    def setUp(self):
+        self._tmp_root = tempfile.mkdtemp(prefix='digby-issue35-')
+
+    def tearDown(self):
+        shutil.rmtree(self._tmp_root, ignore_errors=True)
+
+    def build(self, mode=None, metadata_mutate=None, dataset_mutate=None, reference_extra_entries=(),
+              extra_assembly=False, root=None, rows_override=None, prepare=None, manage_cache=True):
+        """Build the database and return the outcome instead of raising.
+
+        `ok` is True when create_dataset returned normally; otherwise `error` holds (exception type,
+        message) for whatever escaped it (quirk 1). `output` is everything the build printed to stdout.
+
+          mode                     'asm' or 'dummy'; defaults to this class's MODE
+          metadata_mutate/dataset_mutate   mutate the parsed rows before they are written
+          rows_override        callable(mode) -> rows; replaces annotation_rows(mode), so a test can
+                                   describe a dataset whose annotation file differs while everything else
+                                   stays identical
+          prepare(root, tree)      mutate the written tree just before the build (adding or removing a
+                                   file that create_dataset itself would not write)
+          root                     dataset directory to build into; defaults to this test's temporary root
+          manage_cache             False leaves db.igenotyper.annotation_records untouched, which is what
+                                   a second build in one process actually sees (quirk 3)"""
+
+        target = root or self._tmp_root
+        tree = write_input_tree(target, mode or self.MODE, metadata_mutate=metadata_mutate,
+                                dataset_mutate=dataset_mutate, reference_extra_entries=reference_extra_entries,
+                                extra_assembly=extra_assembly)
+        write_annotation_csv(target, list(rows_override(tree.mode)) if rows_override else annotation_rows(tree.mode))
+
+        if prepare:
+            prepare(target, tree)
+
+        # db.igenotyper.annotation_records is keyed by the relative path 'annotation.csv', not by dataset
+        # (quirk 3), so a later build in this process would otherwise reuse an earlier dataset's rows.
+        saved_cache = dict(db.igenotyper.annotation_records) if manage_cache else None
+        if manage_cache:
+            db.igenotyper.annotation_records.clear()
+
+        output = io.StringIO()
+        error = None
+        previous_cwd = os.getcwd()
+        try:
+            # cwd is the dataset root, so db.sqlite3, samples/, gene_order.py and the location BEDs all stay
+            # inside this tree -- and no production database is opened anywhere in the chain.
+            with contextlib.redirect_stdout(output):
+                try:
+                    os.chdir(tree.work_dir)
+                    db.genomic_maint.create_dataset('Human', 'IGH')
+                finally:
+                    os.chdir(previous_cwd)
+        except Exception as exc:  # anything create_dataset does not catch (quirk 1)
+            error = (type(exc).__name__, str(exc))
+
+        if manage_cache:
+            db.igenotyper.annotation_records.clear()
+            for path, records in saved_cache.items():
+                db.igenotyper.annotation_records[path] = records
+
+        return SimpleNamespace(tree=tree, ok=error is None, error=error, output=output.getvalue())
+
+    def open_reader(self, result):
+        """Re-open the build's database through a fresh engine and session: only committed rows show."""
+
+        engine = create_engine('sqlite:///' + os.path.join(result.tree.root, 'db.sqlite3'))
+        session = sessionmaker(bind=engine)()
+        self.addCleanup(session.close)
+        self.addCleanup(engine.dispose)
+        return session
+
+    @staticmethod
+    def data_row_counts(session):
+        """Non-empty row counts per table, derived from reflection so a new table cannot slip past."""
+
+        counts = {}
+        for table in sorted(sa_inspect(session.bind).get_table_names()):
+            count = session.execute(text('SELECT COUNT(*) FROM %s' % table)).scalar()
+            if count:
+                counts[table] = count
+        return counts
+
+    def assertEscaped(self, result, exception_type=None, message_part=None):
+        """Assert a build aborted with an exception create_dataset does not catch (quirk 1)."""
+
+        self.assertFalse(result.ok)
+        self.assertIsNotNone(result.error, 'the build should have escaped ImportException handling')
+        name, message = result.error
+        if exception_type:
+            self.assertEqual(name, exception_type, 'build escaped %s where the test asserts %s' % (name, exception_type))
+        if message_part:
+            self.assertIn(message_part, message)
+        return message
+
+    def assertImportFailure(self, result, message_part):
+        """Assert a build that create_dataset caught as an ImportException and swallowed."""
+
+        self.assertTrue(result.ok, 'build escaped rather than raising ImportException')
+        self.assertIn(message_part, result.output)
+
+    def assertRowCounts(self, session, expected):
+        """Assert the exact set of tables this dataset selects, each with its derived row count."""
+
+        counts = self.data_row_counts(session)
+        self.assertEqual(sorted(counts), sorted(expected), 'unexpected tables were written')
+        for table, count in sorted(expected.items()):
+            self.assertEqual(counts[table], count, '%s holds %d rows where this dataset selects %d'
+                             % (table, counts[table], count))
+
+
+# Row counts for one build of the approved dataset, derived from create_dataset's commit order:
+#   gene 5           = IGHV3-20/IGHD3-3/IGHV2-7 from gene_order.py plus IGHJ4 and IGHCH from the FASTA
+#                     (update_genomic_ref skips genes gene_order.py already stored)
+#   sequence 7       = four reference alleles + novel IGHV2-7*XNEW + gapped-allele IGHV3-20*DOTTED plus
+#                     add_feature()'s hashed Sequence for the V-SPACER subfeature ('IGHV3-20*6457')
+#   feature 14       = seven gene-level ones from location BEDs (IGHCH's GENE track emits two rows) +
+#                     seven allele-level ones, one per Sequence above
+#   sample_sequence 7 = S1 {V-REGION, V-SPACER, D, J, C} five links plus one link each for S2 and S3
+#   sequence_feature 7 = one link per Sequence; gene-level features hang off ref_seq only, not any Sequence
+LOOKUP_ROWS_WITHOUT_A_SAMPLE = {
+    # A metadata row rejected before create_sample finished: the reference intake plus that row's committed
+    # Study, Patient and lookups. No Sample, so no allele links either.
+    'data_pro': 1, 'details': 1, 'feature': 7, 'gene': 5, 'patient': 1, 'ref_seq': 1,
+    'seq_protocol': 1, 'sequence': 4, 'study': 1, 'tissue_pro': 1,
+}
+
+# What a build leaves behind when its very first metadata row is rejected before any MiAIRR helper runs: the
+# reference state create_dataset committed, and nothing else.
+# Gene-level Feature rows add_gene_level_features writes for this fixture's one declared assembly: the
+# C-gene constant, listed twice because the GENE track emits a row per feature type, plus five region
+# subfeatures. The duplicate matters -- see
+# test_reference_assembly_produces_gene_level_features_from_bed_coordinates.
+GENE_LEVEL_FEATURE_ROWS = ('IGHCH', 'IGHCH', 'IGHDRegionD3-3*b855', 'IGHJRegionJ4*b855', 'IGHVRegionV2-7*b855',
+                           'IGHVRegionV3-20*b855', 'IGHVSpacerV3-20*b855')
+
+REFERENCE_ONLY_ROW_COUNTS = {'details': 1, 'feature': 7, 'gene': 5, 'ref_seq': 1, 'sequence': 4}
+
+ASM_EXPECTED_ROW_COUNTS = {
+    'allele_aliases': 1, 'data_pro': 1, 'details': 1, 'feature': 14, 'gene': 5,
+    'patient': 3, 'ref_seq': 1, 'sample': 3, 'sample_sequence': 7,
+    'seq_protocol': 1, 'sequence': 7, 'sequence_feature': 7, 'study': 1, 'tissue_pro': 1,
+}
+
+# The only differences from the assembly build come from Sample.ref_seq being None when no assembly is
+# declared: add_gene_level_features never runs, so seven gene-level features are missing, and both
+# create_features' C branch guard and add_feature's own `if reference_features:` guard stop anything
+# that needs coordinates. What remains is six allele-level features -- S1's V-REGION, its hashed
+# V-SPACER Sequence ('IGHV3-20*6457'), D-REGION, J-REGION, plus the novel V alleles for S2 and S3 --
+# each linked to exactly one Sequence (six sequence-feature rows), six sample-sequence links (S1 {V,
+# V-SPACER, D, J}, S2 {V}, S3 {V}), and calculate_appearances still runs over what did commit. The
+# constant-region record only exists in assembly mode, so S1's split file holds three alleles here.
+DUMMY_EXPECTED_ROW_COUNTS = dict(ASM_EXPECTED_ROW_COUNTS, feature=6, sequence_feature=6, sample_sequence=6)
+
+
+# --------------------------------------------------------------------------- happy path ----------
+
+class GenomicHappyPath(GenomicBuildCase):
+    """One build of the assembly-mode dataset in setUp, then one assertion slice per test."""
+
+    def setUp(self):
+        super().setUp()
+        self.result = self.build(mode=MODE_ASM)
+
+    def test_build_completes_and_writes_its_database_in_the_dataset_root(self):
+        self.assertTrue(self.result.ok, 'build did not complete: %s' % (self.result.error,))
+        self.assertTrue(os.path.isfile(self.result.tree.database_path), 'no database in the dataset root')
+        self.assertIn('Processed reference set reference/IGH_genes.fasta for species Human dataset IGH',
+                      self.result.output)
+        # process_reference_assembly writes the assembly sequence out under samples/ as well
+        self.assertTrue(os.path.isfile(os.path.join(self.result.tree.samples_dir, 'Human_igh.fasta')))
+
+    def test_details_row_identifies_the_build_without_git_provenance(self):
+        details = self.open_reader(self.result).query(Details).one()
+        self.assertEqual((details.dbtype, details.species, details.locus), ('genomic', 'Human', 'IGH'))
+        self.assertTrue(details.created_on is not None)
+        self.assertEqual(details.created_by, 'digby_backend')
+        # db/source_details.py reads `git log` through a shell, so outside a checkout provenance is empty
+        self.assertFalse(details.software_commit_id, 'software_commit_id should be empty here: %r'
+                         % (details.software_commit_id,))
+        self.assertFalse(details.software_branch, 'software_branch should be empty here: %r'
+                         % (details.software_branch,))
+
+    def test_reference_set_alleles_are_imported_with_ordering_and_functionality(self):
+        session = self.open_reader(self.result)
+        sequences = {sequence.name: sequence for sequence in session.query(Sequence).all()}
+        genes = {gene.name: gene for gene in session.query(Gene).all()}
+
+        v_allele = sequences['IGHV3-20*01']
+        self.assertEqual(v_allele.sequence, V_SEQUENCE)  # the ungapped form is what gets stored
+        self.assertEqual(v_allele.gapped_sequence, GAPPED_V_SEQUENCE)
+        self.assertFalse(v_allele.novel)
+        # quirk: functionality is decided from number_v's note on the gapped V sequence, and this one
+        # trips a truncation check rather than finding a stop codon -- so a reference V allele lands as
+        # 'ORF' with the reason kept in notes. Novel alleles under known genes are 'Functional'.
+        self.assertEqual(v_allele.functional, 'ORF')
+        self.assertIn('truncated', v_allele.notes)
+        self.assertEqual(v_allele.type, 'V-REGION')
+
+        d_allele = sequences['IGHD3-3*01']
+        j_allele = sequences['IGHJ4*01']
+        self.assertEqual((d_allele.sequence, d_allele.type), (D_SEQUENCE, 'D-REGION'))
+        self.assertEqual((j_allele.sequence, j_allele.type), (J_SEQUENCE, 'J-REGION'))
+        self.assertEqual(d_allele.functional, 'Functional')
+
+        # quirk 7: find_type reads name[3] as the gene letter, so the constant gene is typed 'C-REGION' only
+        # because of how its name happens to be laid out -- nothing validates that against the record
+        self.assertEqual(sequences['IGHCH'].type, 'C-REGION')
+        self.assertFalse(sequences['IGHCH'].novel)
+
+        v_gene = genes['IGHV3-20']
+        d_gene = genes['IGHD3-3']
+        novel_only_gene = genes['IGHV2-7']  # never present in the reference FASTA, only in gene_order.py
+        self.assertEqual((v_gene.locus_order, v_gene.alpha_order), (0, 0))
+        self.assertEqual((d_gene.locus_order, d_gene.pseudo_gene), (1, True))
+        self.assertFalse(v_gene.pseudo_gene)
+        self.assertEqual(novel_only_gene.locus_order, 999)  # absent from LOCUS_ORDER -> fallback counter
+        self.assertEqual(novel_only_gene.alpha_order, 2)
+        self.assertEqual(v_gene.family, '3')  # gene[4:].split('-')[0]
+
+    def test_miaire_metadata_is_normalised_into_study_patient_and_sample_rows(self):
+        session = self.open_reader(self.result)
+
+        study = session.query(Study).one()
+        self.assertEqual((study.study_id, study.study_name, study.accession_reference),
+                         (PROJECT, STUDY_NAME, PROJECT))
+        self.assertEqual(study.keywords_study, 'IGH, synthetic')  # JSON list joined with ', ')
+        self.assertEqual((study.study_type_id, study.study_type_label), ('obo:SO_0001369', 'longitudinal study'))
+        self.assertEqual((study.num_subjects, study.num_samples), (0, 0))  # never populated here
+
+        patients = {patient.subject_id: patient for patient in session.query(Patient).all()}
+        self.assertEqual(sorted(patients), ['SUB01', 'SUB02', 'SUB03'])
+        for subject_id, patient in sorted(patients.items()):
+            self.assertEqual(patient.sex, 'female')  # 'FEMALE' normalised to lower case
+            self.assertFalse(patient.synthetic)  # create_subject only treats a literal F as synthetic
+            self.assertEqual((patient.species_id, patient.species_label),
+                             ('http://purl.obolibrary.org/obo/NCBITaxon_9606', 'Homo sapiens'))
+            self.assertEqual((patient.age_min, patient.age_max), (40.0, 55.5))
+            self.assertEqual(patient.age_unit_id, 'obo:UO_0000132')
+            # process_study names the patient <study>_I<n>, where n counts new subjects in metadata order --
+            # not derived from the accession suffix, and never incremented for a subject seen twice
+            self.assertEqual(patient.patient_name, 'SYN_P1_I%d' % int(subject_id[3:]))
+
+        samples = session.query(Sample).order_by(Sample.sample_id).all()
+        self.assertEqual([sample.sample_id for sample in samples], ['S1', 'S2', 'S3'])
+        # The per-subject sample counter is a dict keyed by subject, so with one row per subject every
+        # sample is named _S1 -- the index that would make it _S2/_S3 never increments.
+        self.assertEqual([sample.sample_name for sample in samples],
+                         ['SYN_P1_I1_S1', 'SYN_P1_I2_S1', 'SYN_P1_I3_S1'])
+        for sample in samples:
+            self.assertEqual(sample.sample_type, 'blood')
+            # reference_assembly is a plain string column; the relationship back to RefSeq is ref_seq
+            self.assertEqual((sample.reference_assembly, sample.ref_seq.name), ('igh', 'igh'))
+            self.assertEqual(sample.annotation_method, 'IGenotyper')
+            self.assertEqual(sample.annotation_reference, 'doi.example/synthetic')
+
+    def test_shared_lookup_values_reuse_one_row_of_each_type(self):
+        session = self.open_reader(self.result)
+        tissuepro = session.query(TissuePro).one()
+        seqprotocol = session.query(SeqProtocol).one()
+        datapro = session.query(DataPro).one()
+
+        # Identical lookup values across all three metadata rows produce exactly one row of each type, and
+        # every sample points at those same objects
+        samples = {sample.sample_id: sample for sample in session.query(Sample).all()}
+        self.assertEqual({sample.tissue_pro_id for sample in samples.values()}, {tissuepro.id})
+        self.assertEqual({sample.seq_protocol_id for sample in samples.values()}, {seqprotocol.id})
+        self.assertEqual({sample.data_pro_id for sample in samples.values()}, {datapro.id})
+
+        # quirk 8: find_or_create_tissuepro writes the label into the id column, so cell_species_id
+        # reads as a name; tissue is never carried onto the row at all, only its label and processing ID
+        self.assertEqual((tissuepro.cell_species_id, tissuepro.cell_species_label), ('Homo sapiens', 'Homo sapiens'))
+        self.assertEqual((tissuepro.tissue_label, tissuepro.tissue_processing), ('blood', 'TP1'))
+        self.assertEqual((seqprotocol.template_amount_unit_id, seqprotocol.template_amount_unit_label), (None, None))
+        self.assertEqual(seqprotocol.sequencing_platform, 'Illumina MiSeq')
+        self.assertEqual(seqprotocol.library_generation_method, '5R PCR')
+        self.assertEqual(datapro.primary_annotation, 'IGenotyper')
+
+    def test_novel_allele_under_a_known_gene_is_created_and_linked_to_the_sample(self):
+        session = self.open_reader(self.result)
+        sequences = {sequence.name: sequence for sequence in session.query(Sequence).all()}
+        novel_allele = sequences['IGHV2-7*XNEW']
+
+        self.assertTrue(novel_allele.novel)  # IGenotyper called an allele the reference set does not hold
+        self.assertEqual((novel_allele.type, novel_allele.gene.name), ('V-REGION', 'IGHV2-7'))
+        self.assertFalse(novel_allele.sequence.count('.'))
+
+        links = {link.sequence.name: link for link in session.query(SampleSequence).all()}
+        self.assertIn('IGHV2-7*XNEW', links)
+        self.assertEqual(links['IGHV2-7*XNEW'].haplo_count, 1)
+        # SampleSequence.haplotype is a String column, so the int haplotype 0 persists as '0'
+        self.assertEqual(links['IGHV2-7*XNEW'].haplotype, '0')
+        self.assertEqual(novel_allele.appearances, 1)  # one subject carries it
+
+    def test_gapped_v_region_overwrites_the_stored_allele_sequence(self):
+        session = self.open_reader(self.result)
+        sequences = {sequence.name: sequence for sequence in session.query(Sequence).all()}
+
+        dotted = sequences['IGHV3-20*DOTTED']  # quirk 6: create_features writes row['V-REGION'] back
+        self.assertTrue(dotted.novel)
+        self.assertIn('.', dotted.sequence, 'the gapped V region should have been stored as reported')
+        self.assertEqual(dotted.gapped_sequence, GAPPED_V_SEQUENCE)
+
+        # the same sequence is still stored ungapped on the reference allele, so both forms coexist
+        self.assertFalse(sequences['IGHV3-20*01'].sequence.count('.'))
+
+    def test_annotation_records_are_split_per_sample(self):
+        session = self.open_reader(self.result)
+        samples = {sample.sample_id: sample for sample in session.query(Sample).all()}
+
+        expected_records = {'S1': ['IGHCH', 'IGHD3-3*01', 'IGHJ4*01', 'IGHV3-20*01'],
+                            'S2': ['IGHV2-7*XNEW'],
+                            'S3': ['IGHV3-20*DOTTED']}
+        for sample_id, expected_alleles in sorted(expected_records.items()):
+            reported = sample_annotation_alleles(self.result.tree.root, samples[sample_id])
+            self.assertEqual(reported, expected_alleles,
+                             'sample %s should hold only its own records: got %r' % (sample_id, reported))
+
+    def test_reference_assembly_produces_gene_level_features_from_bed_coordinates(self):
+        session = self.open_reader(self.result)
+        gene_features = session.query(Feature).filter_by(feature_level='gene').all()
+
+        # Rows, not a name-keyed dict: the GENE track names IGHCH twice and a dict would hide that
+        self.assertEqual(sorted((feature.name for feature in gene_features)), sorted(GENE_LEVEL_FEATURE_ROWS))
+
+        # read_bed_file converts BED coordinates to 1-based, so the fixture's 6000..7000 lands as
+        # 6001..7000. add_gene_level_features writes a GENE track entry twice (once as 'gene', once as
+        # 'mRNA'), and both rows carry the same parent_id, which is the counter value rather than the
+        # feature's own id -- see quirk 4.
+        constant = sorted((feature.feature, feature.start, feature.end, feature.parent_id)
+                          for feature in gene_features if feature.name == 'IGHCH')
+        self.assertEqual(constant, [('gene', 6001, 7000, 6), ('mRNA', 6001, 7000, 6)])
+
+        # every gene-level feature is attached to the assembly it was built from, and none of them
+        # carries an allele -- allele-level features are a separate set entirely (see row counts below)
+        self.assertEqual(sorted({feature.refseq.name for feature in gene_features}), ['igh'])
+        self.assertEqual(session.query(Feature).filter_by(feature_level='allele').count(), 7,
+                         'one allele-level feature per Sequence the build created')
+
+    def test_row_counts_match_the_derived_expectations(self):
+        self.assertRowCounts(self.open_reader(self.result), ASM_EXPECTED_ROW_COUNTS)
+
+
+# --------------------------------------------------------------------------- dummy reference ----
+
+class GenomicDummyReference(GenomicBuildCase):
+    """A dataset that declares no Reference_assemblies at all."""
+
+    MODE = MODE_DUMMY
+
+    def test_dummy_reference_creates_a_coordinateless_refseq_and_no_gene_features(self):
+        result = self.build(mode=MODE_DUMMY)
+        session = self.open_reader(result)
+
+        ref_seq = session.query(RefSeq).one()
+        # create_dataset saves a placeholder RefSeq rather than failing: empty sequence, no real coordinates
+        self.assertEqual((ref_seq.name, ref_seq.length, ref_seq.reference, ref_seq.chromosome),
+                         ('dummy', len('dummy'), '', 'dummy'))
+
+        self.assertRowCounts(session, DUMMY_EXPECTED_ROW_COUNTS)
+
+        # Nothing can look up a gene coordinate without an assembly, so no gene-level features exist and
+        # allele-level features carry zero coordinates
+        self.assertEqual(session.query(Feature).filter_by(feature_level='gene').count(), 0)
+        v_region = session.query(Feature).filter_by(name='IGHV3-20*01').one()
+        self.assertEqual((v_region.start, v_region.end), (0, 0))
+
+    def test_constant_region_record_escapes_without_an_assembly(self):
+        # quirk 1: create_features' C branch runs `for ... in reference_features[ref_seq][gene].items()`
+        # outside its own `if reference_features:` guard, but the attribute lookup that precedes it fails
+        # first here -- Sample.ref_seq is None when the metadata row names no assembly (create_sample
+        # only sets a ref_id for an assembly the database actually holds), so dereferencing `.name`
+        # raises AttributeError mid-build and escapes create_dataset's ImportException handler.
+        c_record = annotation_row('SUB01', 'IGHCH', 'IGHCH', 'C-REGION', C_SEQUENCE, '75M')
+        result = self.build(mode=MODE_DUMMY, rows_override=lambda mode: annotation_rows(mode) + [c_record])
+
+        # A dictionary miss here would name 'igh' instead, so the message says which lookup failed.
+        self.assertEscaped(result, 'AttributeError', "'NoneType' object has no attribute 'name'")
+
+        session = self.open_reader(result)
+        counts = self.data_row_counts(session)
+        # quirk 2: create_sample had committed S1's Patient and Sample before create_features raised, so
+        # they are still there -- but S2/S3 never ran, the escape left no sequence-feature link behind,
+        # and calculate_appearances never ran either (every appearance is therefore still zero)
+        self.assertEqual((counts['study'], counts['patient'], counts['sample']), (1, 1, 1))
+        self.assertNotIn('sample_sequence', counts, 'the escaping sample should have left no links behind')
+        self.assertNotIn('sequence_feature', counts, 'no allele-level feature link survived the escape')
+        self.assertEqual(counts['sequence'], 4, 'only the four reference-set alleles are committed')
+        self.assertTrue(all(sequence.appearances == 0 for sequence in session.query(Sequence).all()),
+                        'calculate_appearances runs after the study loop, so it never got here')
+
+    def test_dummy_dataset_still_imports_the_reference_set_and_splits_annotation(self):
+        result = self.build(mode=MODE_DUMMY)
+        session = self.open_reader(result)
+        sequences = {sequence.name: sequence for sequence in session.query(Sequence).all()}
+
+        # The dummy branch never reaches the assembly stage, but reference intake and annotation splitting
+        # are unaffected by it
+        self.assertIn('IGHV3-20*01', sequences)
+        samples = {sample.sample_id: sample for sample in session.query(Sample).all()}
+        self.assertEqual(sorted(samples), ['S1', 'S2', 'S3'])
+        # annotation_rows(MODE_DUMMY) holds no C-region record, so S1's split file has three alleles and
+        # the path it points at is on disk inside this dataset's own samples/ tree
+        self.assertTrue(annotation_file_exists(result.tree.root, samples['S1']))
+        self.assertEqual(sample_annotation_alleles(result.tree.root, samples['S1']),
+                         ['IGHD3-3*01', 'IGHJ4*01', 'IGHV3-20*01'])
+
+
+# --------------------------------------------------------------------------- failure cases ------
+
+class GenomicBuildFailures(GenomicBuildCase):
+    """Missing or invalid inputs, and the state each one leaves behind."""
+
+    def test_missing_dataset_yml_is_reported_and_writes_no_database(self):
+        result = self.build(prepare=lambda root, tree: os.remove(tree.dataset_yml))
+        self.assertImportFailure(result, 'no yml file found in directory')
+        self.assertFalse(os.path.exists(result.tree.database_path),
+                         'read_yml_file runs before create_database, so no schema should exist')
+
+    def test_multiple_yml_files_are_rejected_before_any_database_exists(self):
+        result = self.build(prepare=lambda root, tree: write_file(os.path.join(root, 'study-notes.yml'), 'notes: true\n'))
+        self.assertImportFailure(result, 'multiple yml files found in directory')
+        self.assertFalse(os.path.exists(result.tree.database_path))
+
+    def test_missing_reference_set_version_keeps_an_empty_database(self):
+        # The presence check runs before read_gene_order and before any commit, so only the schema exists
+        result = self.build(dataset_mutate=lambda dataset: dataset.pop('Reference_set_version'))
+        self.assertImportFailure(result, 'Error - Reference_set_version is missing from the study metadata.')
+        session = self.open_reader(result)
+        self.assertTrue(os.path.exists(result.tree.database_path), 'the schema should already exist')
+        self.assertEqual(self.data_row_counts(session), {}, 'no row of any kind should have been committed')
+
+    def test_missing_reference_sets_keeps_an_empty_database(self):
+        result = self.build(dataset_mutate=lambda dataset: dataset.pop('Reference_sets'))
+        self.assertImportFailure(result, 'Error - Reference_sets is missing from the study metadata.')
+        session = self.open_reader(result)
+        self.assertEqual(self.data_row_counts(session), {}, 'no row of any kind should have been committed')
+
+    def test_missing_study_metadata_column_is_reported_and_leaves_no_miaire_rows(self):
+        # Popping a value would not remove its column -- DictWriter puts it back with an empty value -- so the
+        # header itself has to lose it before check_required_fields() can name it.
+        result = self.build(prepare=lambda root, tree: drop_metadata_columns(root, ['study_type']))
+
+        self.assertImportFailure(result, 'Error - metadata attributes missing: study_type')
+        session = self.open_reader(result)
+        self.assertRowCounts(session, REFERENCE_ONLY_ROW_COUNTS)
+
+    def test_invalid_study_type_value_is_reported_and_leaves_no_miaire_rows(self):
+        # The column is present but not JSON, so create_study's json.loads() fails first and no missing-field
+        # error is reported for it.
+        result = self.build(metadata_mutate=lambda rows: rows[0].__setitem__('study_type', 'bogus'))
+
+        self.assertImportFailure(
+            result, 'Error - study type is not a valid ontology object: Expecting value: line 1 column 1 (char 0)')
+        session = self.open_reader(result)
+        self.assertRowCounts(session, REFERENCE_ONLY_ROW_COUNTS)
+
+    def test_missing_sample_metadata_column_is_reported_after_the_lookup_rows_land(self):
+        result = self.build(prepare=lambda root, tree: drop_metadata_columns(root, ['anatomic_site']))
+
+        # quirk 2: create_subject and each lookup helper commit their own unit of work, so the reference intake,
+        # row one's Study and Patient plus its three lookups survive; create_sample rejected the row on its very
+        # first field check, so no Sample exists at all.
+        self.assertImportFailure(result, 'Error - metadata attributes missing: anatomic_site')
+        session = self.open_reader(result)
+        self.assertRowCounts(session, LOOKUP_ROWS_WITHOUT_A_SAMPLE)
+
+    def test_unknown_reference_assembly_is_rejected_without_any_sample(self):
+        result = self.build(metadata_mutate=lambda rows: [row.update(reference_assembly='nope') for row in rows])
+
+        # create_sample cannot resolve the assembly it was told to use, so only the first row's lookup chain ran;
+        # every later metadata row is abandoned at the same check.
+        self.assertImportFailure(result, 'Error - reference assembly nope not found in database.')
+        session = self.open_reader(result)
+        self.assertRowCounts(session, LOOKUP_ROWS_WITHOUT_A_SAMPLE)
+
+    def test_invalid_sex_on_the_last_row_leaves_earlier_samples_committed(self):
+        result = self.build(metadata_mutate=lambda rows: rows[2].__setitem__('sex', 'X'))
+
+        # create_subject maps sex through a fixed list, and the ImportException it raises for anything else is
+        # caught at create_dataset's top level and printed (quirk 1). The message names the study and subject_id
+        # but says "sample" where a subject is meant.
+        self.assertImportFailure(result, 'study SYN_P1 sample SUB03: invalid sex: X')
+        session = self.open_reader(result)
+        # quirk 2: rows one and two each committed their own unit of work before row three was rejected, so the
+        # first two subjects and samples are stored while row three's pending lookups were discarded -- and row
+        # three's DOTTED allele never got written either.
+        self.assertRowCounts(session, {
+            'data_pro': 1, 'details': 1, 'feature': 13, 'gene': 5, 'patient': 2,
+            'ref_seq': 1, 'sample': 2, 'sample_sequence': 6, 'seq_protocol': 1,
+            'sequence': 6, 'sequence_feature': 6, 'study': 1, 'tissue_pro': 1,
+        })
+
+        sequences = {sequence.name for sequence in session.query(Sequence).all()}
+        self.assertNotIn('IGHV3-20*DOTTED', sequences, "the rejected row's allele should not have been stored")
+
+    def test_absent_gene_order_file_is_skipped_and_reference_genes_still_import(self):
+        # Without gene_order.py the reference FASTA is still read, so its alleles land -- but IGHV2-7, which
+        # only gene_order.py declared, is gone by the time sample S2 needs it for its novel allele, and quirk 9
+        # then escapes instead of reporting the missing gene and continuing.
+        result = self.build(prepare=lambda root, tree: os.remove(tree.gene_order_path))
+
+        message = self.assertEscaped(result, 'AttributeError', "'NoneType' object has no attribute 'appearances'")
+        self.assertIn('gene_order.py not found - skipped', result.output)
+        self.assertIn("Can't add sequence IGHV2-7*XNEW: gene IGHV2-7 not found", result.output, message)
+
+        session = self.open_reader(result)
+        # S1 and the reference alleles it called committed; the escape happened on S2's record, so nothing
+        # after that point is in the database
+        self.assertRowCounts(session, {
+            'data_pro': 1, 'details': 1, 'feature': 12, 'gene': 4, 'patient': 2,
+            'ref_seq': 1, 'sample': 2, 'sample_sequence': 5, 'seq_protocol': 1,
+            'sequence': 5, 'sequence_feature': 5, 'study': 1, 'tissue_pro': 1,
+        })
+
+        genes = {gene.name: gene for gene in session.query(Gene).all()}
+        # save_gene only gets default ordering and no pseudo-gene flags without the order file
+        self.assertEqual(sorted(genes), ['IGHCH', 'IGHD3-3', 'IGHJ4', 'IGHV3-20'])
+        for gene in genes.values():
+            self.assertEqual((gene.locus_order, gene.alpha_order), (0, 0))
+        self.assertFalse(genes['IGHD3-3'].pseudo_gene, 'PSEUDO_GENES should not have been read')
+
+    def test_novel_allele_for_a_gene_absent_everywhere_escapes_attributeerror(self):
+        # quirk 9: save_novel_allele returns None when the gene is absent from both gene_order.py and the
+        # reference set, and process_row then hands that None to update_sample_sequence_link instead of
+        # reporting the missing gene. The record needs a fourth metadata row so no other sample's state
+        # changes underneath this failure.
+        extra_record = annotation_row('SUB04', 'IGHD5-2*XNOVEL', 'IGHD5-2', 'D-REGION', D_SEQUENCE, '30M')
+
+        def add_subject(rows):
+            # A copy of the first row, so only the subject and sample identifiers change; metadata_rows() is
+            # mode-dependent, so calling it here would set reference_assembly to the mode's own name instead
+            rows.append(dict(rows[0], subject_id='SUB04', sample_id='S4'))
+
+        result = self.build(metadata_mutate=add_subject, rows_override=lambda mode: annotation_rows(mode) + [extra_record])
+
+        message = self.assertEscaped(result, 'AttributeError')
+        self.assertIn("'NoneType' object has no attribute 'appearances'", message,
+                      'the escape should be save_novel_allele returning None into update_sample_sequence_link')
+        self.assertIn("Can't add sequence IGHD5-2*XNOVEL: gene IGHD5-2 not found", result.output)
+
+        session = self.open_reader(result)
+        counts = self.data_row_counts(session)
+        # The failure was inside process_genomic_record for the fourth sample, so the first three were
+        # committed and the novel allele itself never reached the database
+        self.assertEqual((counts['study'], counts['patient'], counts['sample']), (1, 4, 4))
+        self.assertNotIn('IGHD5-2*XNOVEL', {sequence.name for sequence in session.query(Sequence).all()},
+                         'no partial allele row should have been committed')
+
+    def test_conflicting_assembly_declarations_are_not_reconciled(self):
+        # quirk 5: reference_features is reassigned per declared assembly, so the gene-level feature pass sees
+        # only the last declaration's coordinate dict -- and a second declaration whose tracks are keyed under its
+        # own name makes that key simply absent, which add_gene_level_features then raises on.
+        result = self.build(extra_assembly=True)
+
+        message = self.assertEscaped(result, 'KeyError')
+        self.assertEqual(message, "'IGHB'",
+                         'the escape should be the missing coordinate dict for the second declared assembly')
+        self.assertIn('Processed reference set reference/IGH_genes.fasta for species Human dataset IGH',
+                      result.output, 'reference intake completed before the assemblies were reconciled')
+
+        session = self.open_reader(result)
+        # The escape happened after create_dataset's pre-study commit, so only what that commit already landed
+        # is there: reference state and no gene-level features, samples or MiAIRR rows at all.
+        self.assertEqual(self.data_row_counts(session), {'details': 1, 'gene': 5, 'sequence': 4})
+
+    def test_annotation_record_cache_is_not_dataset_scoped(self):
+        # quirk 3: two datasets with different annotation files, built back to back in one process, share
+        # db.igenotyper.annotation_records because its key is the config-relative path 'annotation.csv'
+        first_root = self._tmp_root
+        second_root = os.path.join(first_root, 'dataset-b')
+        # manage_cache=False leaves whatever the last build cached behind, so put the module back to a clean
+        # cache too: a test that runs after this one would otherwise read dataset B's rows (quirk 3)
+        self.addCleanup(db.igenotyper.annotation_records.clear)
+
+        dataset_a_rows = records_for_subject(annotation_rows(MODE_ASM), 'SUB01') + [
+            annotation_row('SUB01', 'IGHV3-20*AONLY', 'IGHV3-20', 'V-REGION', V_SEQUENCE, '86M')]
+
+        def dataset_b_annotation(mode):
+            return records_for_subject(annotation_rows(mode), 'SUB02') + \
+                   records_for_subject(annotation_rows(mode), 'SUB03')
+
+        dataset_b_alleles = sorted(row[ANNOT_COLS.index('vdjbase_allele')] for row in dataset_b_annotation(MODE_ASM))
+
+        # Build against dataset A first, then dataset B, whose annotation file describes S2 and S3 only
+        self.build(root=first_root, rows_override=lambda mode: dataset_a_rows, manage_cache=False)
+        second = self.build(root=second_root, rows_override=dataset_b_annotation, manage_cache=False)
+
+        session = self.open_reader(second)
+        samples = {sample.sample_id: sample for sample in session.query(Sample).all()}
+
+        # Dataset B's S1 matched dataset A's stale cached rows -- same subject, same project -- and because
+        # the cache held exactly as many records as that match returned, process_genomic_record took its
+        # whole-file-copy branch. So S1's split file is a copy of dataset B's own annotation.csv while the
+        # alleles actually ingested for it are dataset A's; only S1 matched, since B's rows describe S2 and
+        # S3, which the cache never saw.
+        self.assertEqual(samples['S1'].annotation_path, 'SYN_P1/SYN_P1_I1_S1/SYN_P1_I1_S1.csv')
+        self.assertEqual(sorted(sample_annotation_alleles(second_root, samples['S1'])), dataset_b_alleles,
+                         'the split file is a copy of the whole annotation file, not the cached subset')
+
+        stored_s1 = {sequence.name for sequence in samples['S1'].sequences}
+        self.assertIn('IGHV3-20*AONLY', stored_s1, 'dataset A cached rows should have been ingested into dataset B')
+        self.assertNotIn('IGHV3-20*DOTTED', stored_s1, 'dataset B described records the cache never matched')
+
+        for sample_id in ('S2', 'S3'):
+            self.assertTrue(samples[sample_id].annotation_path.endswith('missing.html'),
+                            '%s should have been routed to the placeholder: got %r'
+                            % (sample_id, samples[sample_id].annotation_path))
+            self.assertEqual(list(samples[sample_id].sequences), [], 'nothing was ingested for %s' % sample_id)
+
+        source_alleles = read_split_annotation(os.path.join(second_root, 'annotation.csv'))
+        self.assertNotIn('IGHV3-20*AONLY', source_alleles, "dataset B's own annotation file has no such allele")
+
+        # With the cache cleared, the same build only ingests what its own annotation file describes: no row
+        # matches either filter for S1, so create_dataset falls back to writing missing.html for it.
+        db.igenotyper.annotation_records.clear()
+        fresh = self.build(root=second_root, rows_override=dataset_b_annotation, manage_cache=False)
+        fresh_samples = {sample.sample_id: sample for sample in self.open_reader(fresh).query(Sample).all()}
+        self.assertEqual(sorted(fresh_samples), ['S1', 'S2', 'S3'])
+
+        self.assertTrue(annotation_file_exists(second_root, fresh_samples['S1']),
+                        'the annotation file describes no records for S1, so missing.html should exist')
+        self.assertTrue(fresh_samples['S1'].annotation_path.endswith('missing.html'),
+                        'S1 should have been routed to the placeholder: got %r' % (fresh_samples['S1'].annotation_path,))
+        # and the samples that its own file does describe still get their real split files
+        self.assertEqual(sorted(sample_annotation_alleles(second_root, fresh_samples['S2'])), ['IGHV2-7*XNEW'],
+                         'dataset B describes no records for S2 beyond its own novel allele')
+        counts = self.data_row_counts(self.open_reader(fresh))
+        # Reference set only, plus the novel alleles its own file describes for S2 and S3: nothing came of S1
+        self.assertEqual(counts['sequence'], 6)
+        self.assertEqual(counts['sample_sequence'], 2, 'only S2 and S3 describe any allele')
