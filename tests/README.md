@@ -28,8 +28,9 @@ not additional tests or compatibility already established.
   for identified floating-point calculations before migration comparisons.
 - Validate database-builder artifacts, including schema and stored records,
   rather than only process exit codes.
-- Require self-contained CI checks for pull requests and representative
-  private-data/service integration evidence for release approval.
+- Require self-contained CI checks for pull requests and representative-data
+  and service integration evidence for release approval. Prefer public data;
+  use authorized private data only for coverage gaps.
 
 ### Report scope
 

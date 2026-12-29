@@ -62,7 +62,7 @@ can raise the number a gate measures.
 This is one category: `unit`. No integration suite ran, since those need provisioned study data and
 are initialized separately. Nothing here supports a claim about combined or deployment evidence,
 and no integration floor exists in the gate spec — approving one now would make it pending by
-definition rather than true. The private datasets named in the migration plan's approval checkpoints
+definition rather than true. The representative datasets named in the migration plan's approval checkpoints
 are not used anywhere in this measurement.
 
 ## Prioritized areas: scenario checklist

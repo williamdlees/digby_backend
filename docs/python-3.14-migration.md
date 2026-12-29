@@ -46,9 +46,9 @@ change must be distinguished from an increase in exercised behavior.
    reproduces the accepted working behavior.
 4. Capture the warning baseline. Identify relevant existing deprecations and any
    temporary exceptions with their reason and removal condition.
-5. Establish approved representative private development datasets and reference
-   outputs. Validate that those outputs are suitable references before accepting
-   them.
+5. Establish approved representative development datasets and reference outputs.
+   Prefer public data; use authorized private data only for gaps. Validate that
+   the outputs are suitable references before accepting them.
 
 Do not change the working Python 3.9 environment in place to create the new runtime.
 
@@ -154,9 +154,12 @@ During migration, compare against the frozen Python 3.9 reference without turnin
 temporary dual-runtime testing into a permanent support commitment.
 
 Release readiness additionally requires comparisons on approved representative
-private study data and required service integrations. Commit only synthetic
-datasets. Keep private datasets and detailed private payloads out of repository/CI
-artifacts; record the validation method and non-sensitive outcome summary.
+study data and required service integrations. Prefer public data, such as
+[digby_data](https://github.com/williamdlees/digby_data), and use authorized
+private data only for coverage gaps. Pin data revisions for reproducibility.
+Commit only synthetic datasets. Keep private datasets and detailed private
+payloads out of repository/CI artifacts; record the validation method and
+non-sensitive outcome summary.
 
 Every deployed critical capability must have an executed passing scenario.
 Unavailable required integrations are unverified, not passes. Skips are acceptable
@@ -186,7 +189,7 @@ These are deliberately evidence-dependent, not silently assumed:
 - The authoritative source/dependency reference and final dependency pins.
 - The concrete scenario matrix and domain-approved expected results.
 - Calculation-specific floating-point tolerances and any coverage floors.
-- Approved representative private datasets and their reference outcomes.
+- Approved representative datasets and their reference outcomes.
 - Required deployment capabilities/integrations and their executed evidence.
 - The representative operating-cycle duration and cutover/retirement criteria.
 
