@@ -67,18 +67,17 @@ def study_data_db_init(vdjbase_db_path):
                         sqlite_dbs[species] = {}
                     sqlite_dbs[species][name] = ContentProvider(join(p, name, 'db.sqlite3'), description)
 
-                    # Read the table rather than the mapped class: at startup no API module has been
-                    # imported yet, so nothing has registered the AIRR models that `Allele`'s
-                    # relationship names, and on SQLAlchemy 1.4 any mapper-bound expression then fails
-                    # to locate them before it can reach the row. `Details.__table__.select()` needs
-                    # no mapper at all - unlike a bare column in `select()`, which 1.3 will not take
-                    # without a list and which a list form deprecates on 1.4 - and because it goes
-                    # through this column's own type, callers keep getting a datetime from it
-                    # (`genomic.py` and `vdjbase.py` call `.strftime()` on what startup set).
-                    session = sqlite_dbs[species][name].session
+                    # Read the table rather than the mapped class. At startup no API module has been
+                    # imported yet, so on SQLAlchemy 1.4 a mapper-bound expression fails to resolve
+                    # `Allele`'s `Sample` relationship name before it can reach the row;
+                    # `Details.__table__.select()` needs no mapper, and goes through this column's own
+                    # type binding, so callers keep getting a datetime from it (`genomic.py` and
+                    # `vdjbase.py` call `.strftime()` on what startup set). The alternatives rejected
+                    # for that reason are measured in docs/sqlalchemy-1.4-transition.md.
+                    provider = sqlite_dbs[species][name]
                     try:
-                        row = session.execute(Details.__table__.select()).fetchone()
-                        sqlite_dbs[species][name].created = row.created_on if row is not None else None
+                        row = provider.session.execute(Details.__table__.select()).fetchone()
+                        provider.created = row.created_on if row is not None else None
                     except Exception as e:
                         print('Error querying Details table for %s/%s: %s' % (species, name, e))
 

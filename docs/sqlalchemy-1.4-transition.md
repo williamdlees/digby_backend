@@ -121,11 +121,15 @@ is recorded here because choosing a shape by preference is easy to do badly:
 | --- | --- | --- | --- |
 | Bare string into `session.execute()` | Runs, with `RemovedIn20Warning` under the review flag | Runs, same warning | Rejected for the two adapted reads: the warning names it in the review pass this ticket exists to perform. |
 | `text('select …')` | Runs, no warnings | Runs, no warnings | Chosen where only raw SQL is needed. |
-| `select([column]).fetchall()` | Runs | Runs, but deprecated (`RemovedIn20Warning: The legacy calling style of select()`) | Rejected as the startup fix: it works on both stacks while being itself on the removal list. |
-| Bare `select(column)` | `ArgumentError: columns argument to select() must be a Python list or other iterable` | Runs | Unportable across this bridge; only the final 2.x stack will want this shape. |
+| `select([column]).fetchall()` | Runs | Runs once mappers resolve, but deprecated (`RemovedIn20Warning: The legacy calling style of select()`) | Rejected as the startup fix: it works on both stacks while being itself on the removal list. |
+| Bare `select(column)` | `NotImplementedError: Operator 'getitem' is not supported on this expression` | Runs | Unportable across this bridge; only the final 2.x stack will want this shape. |
 | `Details.__table__.select()` + `.fetchone()` | Runs, returns a datetime | Runs, returns a datetime, no warnings | Chosen for startup. |
 | `session.query(Model).all()` (legacy) | Runs | Runs once mappers resolve; emits `RemovedIn20Warning` | Deliberately untouched — see "What is deferred". |
 | Raw `sqlite3.connect()` in [db/qtl_maint.py](../db/qtl_maint.py) | n/a | n/a | Out of scope: not SQLAlchemy at all, so no API change can affect it. |
+
+Two rows above depend on a fully resolved mapper registry, which the startup path does not have - a
+mapper-bound shape raises `InvalidRequestError` about an unlocatable `'Sample'` there rather than
+running (see "Why `Sample` in particular"). The table read is the only row that needs no registry.
 
 ### Warnings review against the recorded reference
 
@@ -197,12 +201,9 @@ Not claimed by this document:
 
 ## Suite results
 
-Recorded from runs of `tests/run_tests.py` against each environment (command order matches the
-harness: the reference first, then the bridge), so a reader can compare like with like. The counts are
-the harness's own report per suite.
-
-Both runs used `tests/run_tests.py` from the repository root, one after the other against each
-environment, so the two cannot overwrite one another's results:
+Both environments were driven with the same command from the repository root, one after the other, so
+neither run can overwrite the other's results and a reader can compare like with like. The counts are
+the harness's own report per suite:
 
 ```bash
 /home/agent/miniconda/envs/digby_backend39/bin/python tests/run_tests.py

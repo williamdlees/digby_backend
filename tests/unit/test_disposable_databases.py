@@ -130,23 +130,13 @@ class DisposableDatabaseCase(unittest.TestCase):
         return self.directory
 
 
-class RecordingSession:
-    """A session wrapper that records the SQL statements its caller hands it."""
+class RecordingProxy:
+    """Delegates to `inner`, recording every SQL statement handed to it.
 
-    def __init__(self, inner):
-        self.inner = inner
-        self.statements = []
-
-    def execute(self, statement, *args, **kwargs):
-        self.statements.append(statement)
-        return self.inner.execute(statement, *args, **kwargs)
-
-    def __getattr__(self, name):
-        return getattr(self.inner, name)
-
-
-class RecordingConnection:
-    """A connection wrapper that records the SQL statements executed on it."""
+    Wrapped around a session for the catalogue read and around a connection for the startup top-up -
+    both are places where a raw string reaching `execute()` is invisible in the results, so what has
+    to be checked is the statement itself.
+    """
 
     def __init__(self, inner):
         self.inner = inner
@@ -346,7 +336,14 @@ class StartupTopUpTests(DisposableDatabaseCase):
         path = self.database_path('Human', 'IGH')
         before = self.snapshot(path)
 
-        study_data_db_init(root).clear()  # the first walk performs the top-up, and its providers are dropped here
+        first_walk = study_data_db_init(root)  # the first walk performs the top-up
+
+        # Drop that walk's connections before walking again: an engine left open holds its database
+        # file, which is what a second `ContentProvider` over the same path has to be able to reach.
+        for provider in first_walk.values():
+            for dataset in provider.values():
+                dataset.close()
+
         databases = study_data_db_init(root)  # and the second one must not try to repeat it
 
         provider = databases['Human']['IGH']
@@ -371,7 +368,7 @@ class StartupTopUpTests(DisposableDatabaseCase):
             """Build a provider and keep it, so its recorded statements outlive the startup call."""
 
             original_init(self, path, description)
-            wrapped = RecordingConnection(self.connection)
+            wrapped = RecordingProxy(self.connection)
             self.connection = wrapped
             self.session = vdjbase_db.Session(bind=wrapped)
             providers.append(wrapped.statements)
@@ -547,12 +544,12 @@ class CatalogueTests(DisposableDatabaseCase):
         # also means a change that reintroduces raw strings fails this test instead of failing later in
         # production when the stack moves on.
         path = self.path_in('Human', 'recording')
-        session = make_database(path, [QtlDetails.__table__, QtlRun.__table__])[1]
+        _, session = make_database(path, [QtlDetails.__table__, QtlRun.__table__])
         session.add(QtlDetails(species='Human', locus='IGK'))
         session.add(QtlRun(project='P1'))
         session.commit()
 
-        recording = RecordingSession(session)
+        recording = RecordingProxy(session)
 
         registry = {'Human': {'recording': _ProviderWithSession(recording, key='recording')}}
         with patch.object(qtl, 'qtl_dbs', registry):
