@@ -47,12 +47,3 @@ jobs:
           name: regression-test-reports-python314
           path: tests/results/unit/
           if-no-files-found: warn
-
-      # Also upload the integration results directory if it exists (will be empty for unit-only runs)
-      - name: Upload integration results (if present)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: regression-test-reports-integration-python314
-          path: tests/results/integration/
-          if-no-files-found: ignore
