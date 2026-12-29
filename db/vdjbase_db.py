@@ -3,7 +3,7 @@
 from os.path import join, isdir, isfile
 from os import listdir
 
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.exc import OperationalError
 
@@ -67,9 +67,18 @@ def study_data_db_init(vdjbase_db_path):
                         sqlite_dbs[species] = {}
                     sqlite_dbs[species][name] = ContentProvider(join(p, name, 'db.sqlite3'), description)
 
+                    # Read the table rather than the mapped class: at startup no API module has been
+                    # imported yet, so nothing has registered the AIRR models that `Allele`'s
+                    # relationship names, and on SQLAlchemy 1.4 any mapper-bound expression then fails
+                    # to locate them before it can reach the row. `Details.__table__.select()` needs
+                    # no mapper at all - unlike a bare column in `select()`, which 1.3 will not take
+                    # without a list and which a list form deprecates on 1.4 - and because it goes
+                    # through this column's own type, callers keep getting a datetime from it
+                    # (`genomic.py` and `vdjbase.py` call `.strftime()` on what startup set).
                     session = sqlite_dbs[species][name].session
                     try:
-                        sqlite_dbs[species][name].created = session.query(Details.created_on).one_or_none()[0]
+                        row = session.execute(Details.__table__.select()).fetchone()
+                        sqlite_dbs[species][name].created = row.created_on if row is not None else None
                     except Exception as e:
                         print('Error querying Details table for %s/%s: %s' % (species, name, e))
 
@@ -100,7 +109,8 @@ def study_data_db_init(vdjbase_db_path):
 
             if 'asc_genotype' not in [col['name'] for col in cols]:
                 try:
-                    sqlite_dbs[species][locus].connection.execute('ALTER TABLE Sample ADD COLUMN asc_genotype text')
+                    sqlite_dbs[species][locus].connection.execute(
+                        text('ALTER TABLE Sample ADD COLUMN asc_genotype text'))
                     sqlite_dbs[species][locus].session.commit()
                 except OperationalError as e:
                     print(f"Error {e} adding asc_genotype column to {species} {locus} sample table")
@@ -114,7 +124,7 @@ def study_data_db_init(vdjbase_db_path):
                 try:
                     for col_name, decl in missing:
                         sqlite_dbs[species][locus].connection.execute(
-                            f'ALTER TABLE Allele ADD COLUMN {col_name} {decl}')
+                            text(f'ALTER TABLE Allele ADD COLUMN {col_name} {decl}'))
                     sqlite_dbs[species][locus].session.commit()
                 except OperationalError as e:
                     print(f"Error {e} adding {col_name} column to {species} {locus} allele table")

@@ -118,6 +118,12 @@ beginning migration. Keep self-contained-only and combined coverage distinct.
    Do not turn every unrelated legacy warning into a failure or expand the task
    into general cleanup.
 
+Step 1 was carried out against a separate, reviewed environment; the bridge's
+exact dependency set, its measurements and what it deferred are documented in
+[the SQLAlchemy 1.4 transition](sqlalchemy-1.4-transition.md). That document is a
+record of measurements, not an approval, and it left every pin in this repository
+untouched.
+
 Validate database startup and write/commit behavior on disposable development
 copies. Application startup can update older schemas. Retaining an old Python
 environment is not sufficient rollback protection if the new runtime changes

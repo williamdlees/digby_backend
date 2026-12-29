@@ -15,7 +15,7 @@ import math
 
 from flask import request
 from flask_restx import Resource
-from sqlalchemy import Integer, cast, func, select
+from sqlalchemy import Integer, cast, func, select, text
 
 from api.restx import api
 from api.system.system import digby_protected
@@ -61,12 +61,15 @@ def _describe(key, provider):
     a V gene next door.
     """
     session = provider.session
+    # `text()` rather than the raw string: SQLAlchemy 2.0 drops support for a bare
+    # string reaching `execute()`, and both of these are plain reads that need no
+    # mapper, so there is nothing to gain from going through one.
     try:
-        locus = session.execute('select locus from details limit 1').scalar()
+        locus = session.execute(text('select locus from details limit 1')).scalar()
     except Exception:
         locus = None
     try:
-        runs = session.execute('select project, config from qtl_run order by id').fetchall()
+        runs = session.execute(text('select project, config from qtl_run order by id')).fetchall()
     except Exception:
         # built before the table existed; unknown, which is not the same as none
         runs = []
