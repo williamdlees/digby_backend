@@ -19,8 +19,9 @@ Affected paths, all exercised end to end by this module:
     db/igenotyper.py -- IGenotyper annotation CSV intake: per-sample record selection and splitting,
         novel allele creation, allele-level feature construction against assembly coordinates, and
         add_feature()'s hashed naming for unlisted subfeatures.
-    db/genomic_db_functions.py -- lookup/dedupe helpers (Study, Patient, TissuePro, SeqProtocol,
-        DataPro), sequence and feature writers, sample-sequence linking, appearance counting.
+    db/genomic_db_functions.py -- sequence and feature writers, allele lookup and dedupe, novel-allele
+        naming, sample-sequence linking, appearance counting. The Study/Patient/TissuePro/SeqProtocol/
+        DataPro find-or-create helpers this build exercises live in db/genomic_maint.py instead.
     db/bed_file.py -- assembly location BED intake: 1-based coordinate conversion plus sense handling,
         grouping by the first column, and '3_'/'5_' renaming of duplicate track entries.
     db/genomic_db.py, db/genomic_airr_model.py -- the schema these writes are asserted against.
@@ -33,7 +34,8 @@ produce the annotation CSV this module then parses. Genuine integration executio
 data and real genomic programs belongs in a separate integration ticket; no mocked success is offered
 as evidence for it.
 
-Approved synthetic dataset (one build per test; every expectation hand-derived from the source):
+Approved synthetic dataset (one build per test, unless a scenario needs more than one; every
+expectation hand-derived from the source):
 
     dataset.yml               study SYN_P1 with one IGenotyper annotation file and three metadata rows
                               sharing identical lookup values. 'asm' mode also declares Reference_
@@ -65,10 +67,14 @@ silently in production:
 
   1. create_dataset() catches only ImportException, so any other exception escapes mid-build, leaving
      whatever earlier commits landed behind and rolling back the sample's own unit of work.
-     make_genomic_db.py has no handler either, so such a run aborts with a partial database. A dataset
-     that declares no Reference_assemblies is the reproducible case: create_features() reaches for
-     sample.ref_seq.name outside its own `if reference_features:` guard, and without an assembly stage
-     Sample.ref_seq is None because create_sample only resolves a ref_id when the metadata row names one.
+     make_genomic_db.py has no handler either, but what happens next depends on how it escapes: an
+     uncaught exception stops there with a half-built db.sqlite3, whereas a caught ImportException makes
+     create_dataset print its message and return, so the script carries straight on into build_gff() over
+     that same partial database. Reproducing an escape needs two conditions to line up -- no declared
+     Reference_assemblies, so Sample.ref_seq is None because create_sample only resolves a ref_id when
+     the metadata row names one, *and* a C-REGION record, since create_features() reaches for
+     sample.ref_seq.name outside its own `if reference_features:` guard only in that branch (the V, D and
+     J branches keep it inside theirs, so they finish normally).
   2. Each metadata row is processed independently, and each lookup group (TissuePro, SeqProtocol,
      DataPro), each Sample and each Patient commits its own unit of work inside process_study, so an
      invalid later row still leaves earlier subjects and samples stored -- but rows pending in the
@@ -81,8 +87,9 @@ silently in production:
      coordinates converted to 1-based by read_bed_file (+ sense), so the fixture's 6000..7000 lands as
      start 6001 / end 7000. The GENE track emits two rows per gene ('gene' and 'mRNA'), while a
      subfeature track emits one row whose feature_level is 'gene' and whose type is the IMGT name.
-  5. Reference_assemblies are processed in declaration order but reference_features is reassigned per
-     assembly, so only the last declared one's coordinate dict survives into study processing, and
+  5. Reference_assemblies are processed in the order dataset.yml lists them -- PyYAML writes sorted keys,
+     so that is alphabetical rather than author order -- but reference_features is reassigned per
+     assembly, so only the last one processed's coordinate dict survives into study processing, and
      gene-level features are then created against it for every declared assembly -- a second
      declaration whose tracks are keyed under its own name therefore kills the build with a KeyError
      instead of reporting that two assemblies disagree.
@@ -212,7 +219,8 @@ def metadata_rows(reference_assembly):
             'collected_by': 'Lab Technician', 'lab_name': 'Synthetic Laboratory',
             'submitted_by': 'Dr Synth', 'pub_ids': 'doi.example/synthetic-1',
             'keywords_study': '["IGH","synthetic"]',
-            # Patient group: sex is normalised to lower case, and a literal F (not T) means synthetic
+            # Patient group: sex is normalised to 'female'/'male', and synthetic comes from the first 'F'
+            # in the upper-cased value, so it is a substring test rather than an exact match ('T' has none)
             'subject_id': subject_id, 'synthetic': 'T', 'species': SPECIES_ONTOLOGY, 'sex': 'FEMALE',
             'age_min': '40', 'age_max': '55.5', 'age_unit': AGE_UNIT_ONTOLOGY,
             # Sample group; the lookup fields below are identical across rows, so exactly one row of each
@@ -334,26 +342,35 @@ def read_split_annotation(path):
         return sorted(row['vdjbase_allele'] for row in reader if row['vdjbase_allele'])
 
 
-def sample_annotation_alleles(root, sample):
-    """The vdjbase_allele values of the per-sample CSV this Sample's annotation_path points at.
+def sample_annotation_path(root, sample):
+    """Absolute path of the per-sample annotation CSV a Sample's annotation_path points at.
 
-    create_dataset stores that path relative to the dataset root ('SYN_P1/<name>/<file>.csv', or
-    'SYN_P1/missing.html' when the annotation file holds nothing for this sample), so it has to be joined
-    back onto the root before it can be read."""
+    Returns None when Sample.annotation_path is empty, which is the value create_dataset seeds a Sample
+    with before its annotation file has been processed.
+
+    create_dataset stores that value relative to the dataset root ('SYN_P1/<name>/<file>.csv', or
+    'SYN_P1/missing.html' when the annotation file held nothing for this sample) while process_genomic_record
+    writes the file under samples/<study>/, so 'samples' has to be put back before anything can be read."""
 
     if not sample.annotation_path:
+        return None
+    return os.path.join(root, 'samples', *sample.annotation_path.split('/'))
+
+
+def sample_annotation_alleles(root, sample):
+    """The vdjbase_allele values of the per-sample CSV this Sample's annotation_path points at."""
+
+    path = sample_annotation_path(root, sample)
+    if path is None or not os.path.isfile(path):
         return []
-    # process_genomic_record stores the path relative to the dataset root while writing the file under
-    # samples/<study>/, so 'samples' has to be put back before anything can be read.
-    path = os.path.join(root, 'samples', *sample.annotation_path.split('/'))
-    return sorted(read_split_annotation(path)) if os.path.isfile(path) else []
+    return sorted(read_split_annotation(path))
 
 
 def annotation_file_exists(root, sample):
     """Whether the file a Sample's stored annotation_path points at is actually on disk."""
 
-    return bool(sample.annotation_path) and \
-        os.path.isfile(os.path.join(root, 'samples', *sample.annotation_path.split('/')))
+    path = sample_annotation_path(root, sample)
+    return path is not None and os.path.isfile(path)
 
 
 def drop_metadata_columns(root, columns):
@@ -375,7 +392,7 @@ def drop_metadata_columns(root, columns):
 
 
 def write_input_tree(root, mode=MODE_ASM, metadata_mutate=None, dataset_mutate=None,
-                     reference_extra_entries=(), extra_assembly=False):
+                     reference_extra_entries=(), extra_assembly=False, annotation_records=None):
     """Write the synthetic dataset tree under root and return its key paths.
 
     Every mutation is applied to what gets written, not to what a build sees, so all variants go
@@ -385,6 +402,9 @@ def write_input_tree(root, mode=MODE_ASM, metadata_mutate=None, dataset_mutate=N
         dataset_mutate(dataset) mutate the parsed dataset.yml mapping in place
         reference_extra_entries extra (name, sequence) entries appended to the reference FASTA
         extra_assembly          a second declared assembly 'IGHB' with its own FASTA and BEDs
+        annotation_records      rows for annotation.csv; defaults to annotation_rows(mode), so a test
+                                can hand in a dataset whose annotation file differs while every other
+                                input stays identical
 
     The returned namespace names the paths tests assert on; nothing else reads these files."""
 
@@ -403,7 +423,9 @@ def write_input_tree(root, mode=MODE_ASM, metadata_mutate=None, dataset_mutate=N
         for row in rows:
             writer.writerow(row)
 
-    write_annotation_csv(root, annotation_rows(mode))
+    if annotation_records is None:
+        annotation_records = annotation_rows(mode)
+    write_annotation_csv(root, annotation_records)
 
     # One alias-set subdirectory; both entries match sequences stored (ungapped) by the reference set.
     os.makedirs(os.path.join(root, 'alias_sets', 'IGHV3'), exist_ok=True)
@@ -477,9 +499,9 @@ class GenomicBuildCase(unittest.TestCase):
 
           mode                     'asm' or 'dummy'; defaults to this class's MODE
           metadata_mutate/dataset_mutate   mutate the parsed rows before they are written
-          rows_override        callable(mode) -> rows; replaces annotation_rows(mode), so a test can
-                                   describe a dataset whose annotation file differs while everything else
-                                   stays identical
+          rows_override        callable(mode) -> rows; the rows written to annotation.csv in place of
+                                   annotation_rows(mode), so a test can describe a dataset whose
+                                   annotation file differs while every other input stays identical
           prepare(root, tree)      mutate the written tree just before the build (adding or removing a
                                    file that create_dataset itself would not write)
           root                     dataset directory to build into; defaults to this test's temporary root
@@ -487,17 +509,22 @@ class GenomicBuildCase(unittest.TestCase):
                                    a second build in one process actually sees (quirk 3)"""
 
         target = root or self._tmp_root
-        tree = write_input_tree(target, mode or self.MODE, metadata_mutate=metadata_mutate,
+        mode = mode or self.MODE
+        if rows_override:
+            annotation_records = list(rows_override(mode))
+        else:
+            annotation_records = annotation_rows(mode)
+
+        tree = write_input_tree(target, mode, metadata_mutate=metadata_mutate,
                                 dataset_mutate=dataset_mutate, reference_extra_entries=reference_extra_entries,
-                                extra_assembly=extra_assembly)
-        write_annotation_csv(target, list(rows_override(tree.mode)) if rows_override else annotation_rows(tree.mode))
+                                extra_assembly=extra_assembly, annotation_records=annotation_records)
 
         if prepare:
             prepare(target, tree)
 
         # db.igenotyper.annotation_records is keyed by the relative path 'annotation.csv', not by dataset
         # (quirk 3), so a later build in this process would otherwise reuse an earlier dataset's rows.
-        saved_cache = dict(db.igenotyper.annotation_records) if manage_cache else None
+        saved_cache = dict(db.igenotyper.annotation_records) if manage_cache else {}
         if manage_cache:
             db.igenotyper.annotation_records.clear()
 
@@ -516,10 +543,11 @@ class GenomicBuildCase(unittest.TestCase):
         except Exception as exc:  # anything create_dataset does not catch (quirk 1)
             error = (type(exc).__name__, str(exc))
 
+        # Put back whatever was cached before the build, so tests stay order-independent; a test that
+        # passes manage_cache=False instead wants to observe what a second build really sees.
         if manage_cache:
             db.igenotyper.annotation_records.clear()
-            for path, records in saved_cache.items():
-                db.igenotyper.annotation_records[path] = records
+            db.igenotyper.annotation_records.update(saved_cache)
 
         return SimpleNamespace(tree=tree, ok=error is None, error=error, output=output.getvalue())
 
@@ -537,6 +565,8 @@ class GenomicBuildCase(unittest.TestCase):
         """Non-empty row counts per table, derived from reflection so a new table cannot slip past."""
 
         counts = {}
+        # Table names come from reflection over this build's own engine, not from any input data, so
+        # interpolating them into the statement below is safe.
         for table in sorted(sa_inspect(session.bind).get_table_names()):
             count = session.execute(text('SELECT COUNT(*) FROM %s' % table)).scalar()
             if count:
@@ -694,7 +724,7 @@ class GenomicHappyPath(GenomicBuildCase):
         self.assertEqual(sorted(patients), ['SUB01', 'SUB02', 'SUB03'])
         for subject_id, patient in sorted(patients.items()):
             self.assertEqual(patient.sex, 'female')  # 'FEMALE' normalised to lower case
-            self.assertFalse(patient.synthetic)  # create_subject only treats a literal F as synthetic
+            self.assertFalse(patient.synthetic)  # create_subject looks for the substring 'F', and 'T' has none
             self.assertEqual((patient.species_id, patient.species_label),
                              ('http://purl.obolibrary.org/obo/NCBITaxon_9606', 'Homo sapiens'))
             self.assertEqual((patient.age_min, patient.age_max), (40.0, 55.5))
@@ -836,7 +866,9 @@ class GenomicDummyReference(GenomicBuildCase):
         c_record = annotation_row('SUB01', 'IGHCH', 'IGHCH', 'C-REGION', C_SEQUENCE, '75M')
         result = self.build(mode=MODE_DUMMY, rows_override=lambda mode: annotation_rows(mode) + [c_record])
 
-        # A dictionary miss here would name 'igh' instead, so the message says which lookup failed.
+        # create_features evaluates `sample.ref_seq.name` before any dictionary lookup can happen, and
+        # reference_features is empty in this branch anyway, so what escapes is an AttributeError on None
+        # rather than a KeyError over a missing coordinate entry.
         self.assertEscaped(result, 'AttributeError', "'NoneType' object has no attribute 'name'")
 
         session = self.open_reader(result)
