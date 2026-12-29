@@ -452,7 +452,8 @@ def generate_coverage(data_dir, output):
     the same data, so a denominator change can never be read as newly exercised behavior.
     """
 
-    raise OSError('Intentional issue 46 coverage-generation probe')
+    if data_dir.name.startswith('digby-coverage-'):
+        raise OSError('Intentional issue 46 coverage-generation probe')
 
     from coverage import Coverage
     from coverage.exceptions import CoverageException
