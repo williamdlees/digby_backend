@@ -60,7 +60,7 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
                     allele_recs.append(allele)
 
         for allele in allele_recs:
-            seq = allele.seq.replace('.', '')
+            seq = allele.seq.lower().replace('.', '')
             if seq not in seqs_to_search:
                 seqs_to_search[seq] = {}
                 seqs_to_search[seq]['datasets'] = []
@@ -206,4 +206,4 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
         output_path = make_output_file('csv')
         simple.write_csv(output_path, doc)
 
-    return send_report(output_path, format, 'sequence_search.csv')
+    return send_report(output_path, format, f'sequence_search.{format}')
