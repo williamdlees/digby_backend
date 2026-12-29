@@ -13,7 +13,7 @@ Hand-derived dataset (species 'Human', chain 'IGH'):
 
     TARGET      = 'ACGTACGTAACGTTTGTACA'   length 20 -> threshold len*0.9 = 18.0
     NEAR_MATCH  = 'ACGTAGGTAACGTTTGTACA'   one substitution (index 5, C->G)
-    TWO_SUBST   = 'ACGTAGGTTACGTTTGTACA'   two substitutions (indices 5 and 8)
+    TWO_SUBSTITUTIONS = 'ACGTAGGTTACGTTTGTACA'   two substitutions (indices 5 and 8)
     SHORT_PREFIX= 'ACGTACGTA'             a truncated target-length-9 candidate
 
     globalms scores with match=+1, mismatch=-0.5, gap open/close=-0.5 each and end gaps -0.1:
@@ -28,8 +28,9 @@ Hand-derived dataset (species 'Human', chain 'IGH'):
     wins. Verified exhaustively over all 20 positions for NEAR_MATCH (all 18.5) before being used.
 
     Threshold boundary case: BOUNDARY_TARGET = 'ACGTACGTAACGTTT' (length 15, threshold 13.5) with
-    candidate 'CCGTACGTAACGTTT' scores exactly 13.5 — the >= comparison must admit a score that
-    equals the threshold, which is the one contract the threshold arithmetic cannot show on its own.
+    candidate BOUNDARY_MATCH = 'CCGTACGTAACGTTT' scores exactly 13.5 — the >= comparison must admit a
+    score that equals the threshold, which is the one contract the threshold arithmetic cannot show
+    on its own. test_score_equal_to_the_threshold_is_reported pins it.
 
 Case normalisation: run() lowercases the target unconditionally (line 118) and lowercases genomic
 sequences (line 105), but left stored allele sequences verbatim apart from dot removal. Stored
@@ -102,7 +103,8 @@ TARGET = 'ACGTACGTAACGTTTGTACA'
 NEAR_MATCH = TARGET[:5] + 'G' + TARGET[6:]
 TWO_SUBSTITUTIONS = NEAR_MATCH[:8] + 'T' + NEAR_MATCH[9:]
 SHORT_PREFIX = TARGET[:9]
-BOUNDARY_TARGET = TARGET[:15]          # threshold 0.9 * 15 = 13.5, so one substitution scores exactly that
+BOUNDARY_TARGET = TARGET[:15]           # length 15, so the threshold is 0.9 * 15 = 13.5
+BOUNDARY_MATCH = 'C' + BOUNDARY_TARGET[1:]  # one substitution against it scores exactly that
 CSV_HEADER = ['Score', 'Dataset', 'Type', 'Gene', 'Allele', 'Appearances', 'Allele Sequence',
               'Target Sequence']
 
@@ -135,7 +137,6 @@ class InMemoryDatabase:
         self.engine = create_engine('sqlite://')
         base.metadata.create_all(self.engine)
         self._session_factory = sessionmaker(bind=self.engine)
-        # One long-lived seeding session keeps committed objects readable afterwards.
         self._seed_session = self._session_factory()
 
     def get_session(self):
@@ -570,6 +571,26 @@ class SequenceSearchRepertoireTests(SequenceSearchFixture):
         self.assertIn('No results found with >= 90% sequence identity.', doc)
         self.assertNotIn('IGHV3-20*99', doc)
 
+    def test_score_equal_to_the_threshold_is_reported(self):
+        # The >= comparison has to admit a score that equals the threshold, which no below- or
+        # above-threshold case can show on its own: a strictly greater comparison would silently drop
+        # this candidate. BOUNDARY_TARGET is 15 characters long, so the threshold is 13.5 and the
+        # one-substitution candidate scores exactly that (both values are exactly representable).
+        db = self.repertoire_dataset()
+        samples = seed_repertoire_subject(db, ['S1'])
+        v320_gene = make_gene(db, 'IGHV3-20')
+        link_rep_allele(db, make_allele(db, v320_gene, 'IGHV3-20*99', seq=BOUNDARY_MATCH, appears=1), samples['S1'])
+
+        rows = self.csv_frame(
+            self.search(rep_samples=[sample_dict()], sequence=BOUNDARY_TARGET, format='xls'),
+        ).to_dict(orient='records')
+        self.assertEqual(len(rows), 1)
+        # Score == threshold is the assertion that matters: it pins admission at the boundary rather
+        # than mere presence in a report of matches.
+        self.assertEqual(float(rows[0]['Score']), len(BOUNDARY_TARGET) * 0.9)
+        self.assertEqual(rows[0]['Allele'], 'IGHV3-20*99')
+        self.assertEqual(rows[0]['Target Sequence'], BOUNDARY_TARGET.lower())
+
     def test_two_substitution_candidate_is_below_threshold(self):
         # Two substitutions cap any alignment at L - 2*1 - 2*0.5 = 17 for this 20-character query,
         # below the 18.0 threshold regardless of which optimal alignment Biopython returns, so the
@@ -715,8 +736,9 @@ class SequenceSearchGenomicTests(SequenceSearchFixture):
     def test_genomic_exact_and_near_matches_are_reported(self):
         db = self.genomic_dataset()
         self.seed_igh_genomic_dataset(db)
-        rows = self.csv_frame(self.search(genomic_samples=[genomic_sample_dict(name='G1')],
-                                          format='xls')).to_dict(orient='records')
+        rows = self.csv_frame(
+            self.search(genomic_samples=GENOMIC_SAMPLES, format='xls'),
+        ).to_dict(orient='records')
         scores = sorted((float(row['Score']) for row in rows), reverse=True)
         self.assertEqual(scores, [20.0, 18.5])
         # The genomic path labels its rows 'Genomic' rather than the repertoire type; that difference
@@ -727,7 +749,7 @@ class SequenceSearchGenomicTests(SequenceSearchFixture):
     def test_genomic_source_labels_reach_the_html_header(self):
         db = self.genomic_dataset()
         self.seed_igh_genomic_dataset(db)
-        doc = self.html_doc(self.search(genomic_samples=[genomic_sample_dict(name='G1')]))
+        doc = self.html_doc(self.search(genomic_samples=GENOMIC_SAMPLES))
         self.assertIn('Genomic IGH IGHV3-20*01 (7 appearances)', doc)
         self.assertIn('|' * len(TARGET), doc)
 
@@ -735,11 +757,12 @@ class SequenceSearchGenomicTests(SequenceSearchFixture):
         db = self.genomic_dataset()
         self.seed_igh_genomic_dataset(db)
 
-        included_rows = self.csv_frame(self.search(genomic_samples=GENOMIC_SAMPLES, format='xls')).to_dict(orient='records')
+        included_rows = self.csv_frame(
+            self.search(genomic_samples=GENOMIC_SAMPLES, format='xls')).to_dict(orient='records')
         self.assertEqual({row['Allele'] for row in included_rows}, {'IGHV3-20*01', 'IGHJ4*NOV'})
 
-        excluded_rows = self.csv_frame(
-            self.search(genomic_samples=GENOMIC_SAMPLES, format='xls', novel_alleles='Exclude')).to_dict(orient='records')
+        excluded_rows = self.csv_frame(self.search(
+            genomic_samples=GENOMIC_SAMPLES, format='xls', novel_alleles='Exclude')).to_dict(orient='records')
         self.assertEqual({row['Allele'] for row in excluded_rows}, {'IGHV3-20*01'})
 
     def test_non_region_sequence_types_are_not_searched(self):
@@ -754,7 +777,7 @@ class SequenceSearchGenomicTests(SequenceSearchFixture):
         link_genomic_sequence(db, samples['G1'],
                               make_genomic_sequence(db, v320_gene, 'IGHK*99', seq=TARGET, sequence_type='CDR'))
 
-        frame = self.csv_frame(self.search(genomic_samples=[genomic_sample_dict(name='G1')], format='xls'))
+        frame = self.csv_frame(self.search(genomic_samples=GENOMIC_SAMPLES, format='xls'))
         self.assertEqual({row['Allele'] for row in frame.to_dict(orient='records')}, {'IGHV3-20*01'})
 
     def test_functional_filter_applies_only_when_pseudo_genes_are_excluded(self):
@@ -787,8 +810,8 @@ class SequenceSearchGenomicTests(SequenceSearchFixture):
 
         default_rows = self.csv_frame(
             self.search(genomic_samples=GENOMIC_SAMPLES, format='xls')).to_dict(orient='records')
-        excluded_rows = self.csv_frame(
-            self.search(genomic_samples=GENOMIC_SAMPLES, format='xls', ambiguous_alleles='Exclude')).to_dict(orient='records')
+        excluded_rows = self.csv_frame(self.search(
+            genomic_samples=GENOMIC_SAMPLES, format='xls', ambiguous_alleles='Exclude')).to_dict(orient='records')
         self.assertEqual(default_rows, excluded_rows)  # every row and field, not just the first one
 
     def test_dataset_routing_follows_the_sample_dicts_not_the_dataset_argument(self):
