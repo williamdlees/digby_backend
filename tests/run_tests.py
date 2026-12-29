@@ -360,6 +360,12 @@ def _check_percentage(value, label):
 
 
 def _check_approval(entry, label):
+    # ``approved`` alone decides whether an entry enforces a floor or only awaits one, and it is read
+    # by truthiness, so it has to be a JSON boolean: "false" as text would switch a pending proposal
+    # into an enforced gate.
+    if not isinstance(entry['approved'], bool):
+        raise GateError(f'{label} records {entry["approved"]!r} for approved; expected true or false')
+
     approval = entry['approval']
     if entry['approved']:
         # An approved gate without a recorded decision is how an unreviewed number becomes policy.
@@ -382,8 +388,11 @@ def _check_tolerance(index, entry):
     if not isinstance(suite, str) or not TOLERANCE_SUITE.match(suite):
         raise GateError(f"'tolerances[{index}]' names suite {suite!r}, expected "
                         f"the dotted module name under tests/unit")
-    if not entry['justification'].strip():
-        raise GateError(f"'tolerances[{index}]' has a blank justification")
+    # Checked as text before stripping it: ``strip()`` on a number or null escapes as an AttributeError,
+    # and this function is contracted to report problems as GateError so the runner can catch them.
+    justification = entry['justification']
+    if not isinstance(justification, str) or not justification.strip():
+        raise GateError(f"'tolerances[{index}]' has a missing or blank justification; expected text")
 
 
 def evaluate_coverage_floors(gates, scope, metrics):
@@ -543,13 +552,15 @@ def main(argv=None):
 
     # Read the spec once measurement exists, since no floor can be judged before it does -- but a
     # run still reports whether the spec was enforceable at all. A gate that cannot be read is not
-    # a gate that passed, so its absence fails the run.
+    # a gate that passed, so its absence fails the run. ``gates`` starts as None because an unread
+    # file must reach the same reporting path below rather than leaving it unbound.
+    gates = None
+    gate_error = None
     try:
         gates = load_gates()
-        gate_error = None
     except GateError as error:
         gate_error = str(error)
-        print(f'ERROR loading {gate_error}', file=sys.stderr)
+        print(f'ERROR loading gate spec: {gate_error}', file=sys.stderr)
 
     gate_failures, gate_pending = [], []
     if gates is not None and report_coverage is not None:

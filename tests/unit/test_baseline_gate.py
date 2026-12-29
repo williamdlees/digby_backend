@@ -49,6 +49,16 @@ class GateSpecFixture(unittest.TestCase):
         path.write_text(text, encoding='utf-8')
         return path
 
+    def spec_text(self, floors=None, tolerances=None):
+        """Return gate-spec JSON text, bypassing ``gate_spec``'s validation of the entries it holds.
+
+        Some tests need the loader to see a malformed file rather than a well-built one, so these go
+        through ``write_raw`` instead of ``write_spec``, which cannot express invalid values.
+        """
+
+        return json.dumps({'schema_version': run_tests.GATE_SCHEMA_VERSION, 'floors': floors or {},
+                           'tolerances': tolerances or []})
+
 
 def floor(value=None, approved=False, approval=None):
     """Return one gate-spec entry, mirroring the shape tests/gates.json uses."""
@@ -57,11 +67,11 @@ def floor(value=None, approved=False, approval=None):
 
 
 def tolerance(suite='tests.unit.test_qtl_results', calculations='p-values and log transforms',
-              justification='see the suite docstring'):
-    """Return one pending tolerance entry, mirroring the shape tests/gates.json uses."""
+              justification='see the suite docstring', approved=False, approval=None):
+    """Return one gate-spec tolerance entry, mirroring the shape tests/gates.json uses."""
 
     return {'suite': suite, 'calculations': calculations, 'justification': justification,
-            'approved': False, 'approval': None}
+            'approved': approved, 'approval': approval}
 
 
 class LoaderTests(GateSpecFixture):
@@ -148,6 +158,28 @@ class LoaderTests(GateSpecFixture):
             with self.subTest(suite=suite):
                 with self.assertRaisesRegex(run_tests.GateError, 'suite'):
                     run_tests.load_gates(self.write_spec({}, [tolerance(suite=suite)]))
+
+    def test_a_tolerance_justification_that_is_not_text_is_rejected(self):
+        # ``justification`` was stripped before its type was checked, so a non-string value escaped as
+        # an AttributeError from code contracted to raise GateError -- and main() catches only the
+        # latter, turning a malformed spec into a traceback instead of a reported load failure.
+        for justification in (123, None, [], {'why': 'x'}):
+            with self.subTest(justification=justification):
+                with self.assertRaises(run_tests.GateError):
+                    run_tests.load_gates(self.write_raw(self.spec_text(
+                        tolerances=[tolerance(justification=justification)])))
+
+    def test_an_approved_flag_that_is_not_a_boolean_is_rejected(self):
+        # ``approved`` is read by truthiness to decide whether an entry enforces or only awaits, so
+        # JSON text such as "false" must not be able to turn a pending proposal into an enforced gate.
+        for approved in ('true', 'false', 1, None):
+            with self.subTest(approved=approved):
+                specs = (self.spec_text(floors={'unit': {'line_percent': {
+                    'value': 60.0, 'approved': approved, 'approval': 'issue #41'}}}),
+                          self.spec_text(tolerances=[tolerance(approved=approved)]))
+                for spec in specs:
+                    with self.assertRaises(run_tests.GateError):
+                        run_tests.load_gates(self.write_raw(spec))
 
 
 class FloorEnforcementTests(GateSpecFixture):
@@ -259,6 +291,36 @@ class RunnerGateTests(unittest.TestCase):
         status, output, _ = self.run_main(approved=True, value=60.0)
         self.assertEqual(status, 1)
         self.assertIn('GATE FAILED', output)
+
+    def test_a_missing_gate_spec_fails_the_run_rather_than_crashing_it(self):
+        # The documented contract is that a gate which cannot be read fails the run instead of being
+        # absent from its verdict. load_gates() raises GateError for this, but main() used to reach
+        # ``gates`` while it was still unbound and die with UnboundLocalError -- after coverage had
+        # already been measured, so nothing recorded that a gate had never run.
+        status, _, summary = self.run_main(spec_path=self.results / 'absent.json')
+        gates = summary['gates']
+        self.assertEqual(status, 1)
+        self.assertIn('Cannot read', gates['error'])
+        self.assertEqual(gates['failures'], [])
+        self.assertEqual(gates['pending'], [])
+
+    def test_a_malformed_tolerance_spec_is_reported_rather_than_raising(self):
+        # main() catches GateError from load_gates(), which is what makes a bad spec a reported
+        # failure rather than a traceback; this pins that the whole run survives a spec it cannot
+        # read, and records why (in ``gates.error``) without claiming coverage was judged.
+        path = self.results / 'gates.json'
+        path.write_text(json.dumps({'schema_version': run_tests.GATE_SCHEMA_VERSION, 'floors': {},
+                                    'tolerances': [{
+                                        'suite': 'tests.unit.test_qtl_results',
+                                        'calculations': 'p-values and log transforms',
+                                        'justification': 123, 'approved': False, 'approval': None}]}),
+                        encoding='utf-8')
+        status, _, summary = self.run_main(spec_path=path)
+        gates = summary['gates']
+        self.assertEqual(status, 1)
+        self.assertEqual(gates['failures'], [])
+        self.assertEqual(gates['pending'], [])
+        self.assertTrue(gates['error'])
 
     def test_summary_records_enforced_and_pending_gates_separately(self):
         # The proposed floor is above the measured value, so it would fail if enforced; pending and
