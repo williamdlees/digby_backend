@@ -124,6 +124,12 @@ exact dependency set, its measurements and what it deferred are documented in
 record of measurements, not an approval, and it left every pin in this repository
 untouched.
 
+The version-compatibility review for step 2 — which web/authentication/database
+versions can move together, what was measured on the intermediate stack, and the
+inventories deferred to the group migrations — is documented in [the web /
+authentication / database stack compatibility review](web-auth-db-compatibility.md).
+That document is likewise a record of measurements, not an approval.
+
 Validate database startup and write/commit behavior on disposable development
 copies. Application startup can update older schemas. Retaining an old Python
 environment is not sufficient rollback protection if the new runtime changes
