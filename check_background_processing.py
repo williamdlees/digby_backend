@@ -25,7 +25,6 @@ Run from a checkout root with either supported interpreter (Python 3.9 frozen re
 Exit status is 0 when every check passes and non-zero otherwise.
 """
 
-import queue
 import sys
 import tempfile
 import threading
@@ -40,8 +39,6 @@ WORKER_STOP_TIMEOUT_SECONDS = 10.0
 #: The registered report task must keep this name; api/reports/reports.py dispatches through it.
 REPORT_TASK_NAME = 'extensions.run_report'
 
-_probe_queue_errors = queue.Queue()
-
 
 def check_worker_construction(app):
     """Return a WorkController bound to the application's celery singleton."""
@@ -54,6 +51,7 @@ def check_worker_construction(app):
 def run_checks():
     from tests.support import load_app
 
+    # 1. boots through the same harness configuration the unit suite uses
     backend = load_app()
     flask_app, extensions_module = backend.app, sys.modules['extensions']
     celery_singleton = extensions_module.celery
@@ -100,6 +98,10 @@ def run_checks():
     worker_thread.start()
     try:
         deadline = time.monotonic() + WORKER_CONSUME_TIMEOUT_SECONDS
+        # every send_task call below happens on this thread, so the collected publish errors
+        # need no cross-thread synchronization; they are re-published each poll because the
+        # worker only picks a task up after it has fully started
+        publishing_errors = []
         while not artifact.exists():
             if time.monotonic() > deadline:
                 raise RuntimeError(
@@ -108,14 +110,12 @@ def run_checks():
             try:
                 celery_singleton.send_task('check.probe_worker', args=[str(artifact)])
             except Exception as error:
-                _probe_queue_errors.put(repr(error))
+                publishing_errors.append(repr(error))
             time.sleep(0.25)
         if artifact.read_text() != 'consumed':
             raise RuntimeError('worker produced unexpected probe artifact: {!r}'.format(artifact.read_text()))
-        queue_errors = [
-            _probe_queue_errors.get() for _ in range(_probe_queue_errors.qsize())]
-        if queue_errors:
-            raise RuntimeError('errors while publishing the probe task: {}'.format(queue_errors))
+        if publishing_errors:
+            raise RuntimeError('errors while publishing the probe task: {}'.format(publishing_errors))
     finally:
         controller.stop()
         worker_thread.join(WORKER_STOP_TIMEOUT_SECONDS)

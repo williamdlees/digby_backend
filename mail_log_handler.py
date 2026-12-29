@@ -7,8 +7,7 @@
 import logging
 
 from flask_mail import Message
-from flask import current_app, has_app_context
-from flask import Flask
+from flask import current_app, has_app_context, Flask
 
 
 class FlaskMailLogHandler(logging.Handler):
