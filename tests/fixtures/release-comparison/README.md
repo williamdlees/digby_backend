@@ -43,8 +43,9 @@ disposable workspace directories.
 
 - Reference code: `digby_backend` at `c258641` (detached checkout under the run
   workspace; clone path was recorded in the proposal document).
-- G1 success path: `scripts/driver_g1.py <fixture_dir>` from the fixture directory,
-  Python 3.9.25 environment `/home/agent/miniconda/envs/digby_backend39`.
+- G1 success path: `scripts/driver_g1.py <fixture_dir> <dataset_name>` from the fixture directory
+  (the evidence build passed dataset `FixtureProject`), Python 3.9.25 environment
+  `/home/agent/miniconda/envs/digby_backend39`.
 - G2: `python /path/to/repo/make_genomic_db.py Human FixtureG2` with cwd set to a
   copy of `genomic_fixture/` (the CLI resolves dataset paths relative to cwd).
 

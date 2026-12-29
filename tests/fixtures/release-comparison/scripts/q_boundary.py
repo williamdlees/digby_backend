@@ -20,16 +20,16 @@ def main():
     # 1. Repertoires with multiple samples / multi-sample subjects
     print('-- repertoires by sample count:')
     for r in rows(ac, """
-        SELECT study.study_id, COUNT(DISTINCT s.id) AS n_samples, COUNT(DISTINCT p.subject_id) AS n_subjects
-        FROM Sample s JOIN Patient p ON s.patient_id = p.id JOIN Study study ON s.study_id = study.id
-        GROUP BY study.id ORDER BY n_samples DESC LIMIT 8"""):
+                         SELECT study.study_id, COUNT(DISTINCT s.id) AS n_samples, COUNT(DISTINCT p.subject_id) AS n_subjects
+                         FROM Sample s JOIN Patient p ON s.patient_id = p.id JOIN Study study ON s.study_id = study.id
+                         GROUP BY study.id ORDER BY n_samples DESC LIMIT 8"""):
         print(r)
     print('-- subjects with >1 genotype-bearing sample:')
     for r in rows(ac, """
-        SELECT p.subject_id, COUNT(*) AS n
-        FROM Sample s JOIN Patient p ON s.patient_id = p.id
-        WHERE s.genotype IS NOT NULL AND s.genotype != ''
-        GROUP BY p.subject_id HAVING COUNT(*) > 1 ORDER BY n DESC LIMIT 5"""):
+                         SELECT p.subject_id, COUNT(*) AS n
+                         FROM Sample s JOIN Patient p ON s.patient_id = p.id
+                         WHERE s.genotype IS NOT NULL AND s.genotype != ''
+                         GROUP BY p.subject_id HAVING COUNT(*) > 1 ORDER BY n DESC LIMIT 5"""):
         print(r)
     # 2. Novel alleles and their samples
     print('-- novel allele count:')

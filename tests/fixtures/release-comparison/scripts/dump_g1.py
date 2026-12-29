@@ -1,4 +1,6 @@
-import sqlite3, sys, json
+import json
+import sqlite3
+import sys
 con = sqlite3.connect(sys.argv[1])
 con.row_factory = sqlite3.Row
 cur = con.cursor()

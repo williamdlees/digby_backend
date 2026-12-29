@@ -210,8 +210,9 @@ must produce byte-identical trees.
 sequences exercise the `similar` merge path (`IGHJ4*02_03` duplicates `IGHJ4*02`; `IGHD3-9*02` duplicates
 `IGHD3-9*01`); a pipe-keyed alias set (`reference/aliases/fake_aliases.fasta`, record key
 `alias_fixture|IGHJ4*02_03`); and one sample `P1/P1_F001_S1` with a genotype TSV exercising comma-split
-GENOTYPED tokens, the `Del` remap, and an underscore-suffix token (`IGHJ4*02_319AGAGA` → stored count 0), plus
-a haplotype TSV with one resolvable and one unresolvable token row.
+GENOTYPED tokens, the `Del` remap, and an underscore-suffix token (`IGHJ4*02_03` → resolves via similar-ilike
+to the stored allele `IGHJ4*02`, raw-token count 0), plus a haplotype TSV with one resolvable (`02_03`) and one
+unresolvable (`IGHJ4*02_319AGAGA` → builder warning, no stored record) token row.
 
 Execution evidence (committed: `evidence/g1-reference/`): the build completed **all stages** (`success=True`;
 the full stage list is captured in `stdout.txt`). Exact expected records are captured table-by-table in
