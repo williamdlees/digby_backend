@@ -1,275 +1,306 @@
-# Release comparison proposal — stage 1 (issue #47)
+# Release comparison proposal — stage 2 preparation (issue #47)
 
 This is the reference-only proposal that [issue #47](https://github.com/williamdlees/digby_backend/issues/47)
-asks for before any Python 3.14 candidate comparison: each in-scope scenario, the dataset or synthetic
-fixture it needs, and its expected outcome. The Python 3.9 observations recorded below are evidence for
-review. They are **not** approved expected outcomes, they do not approve numerical tolerances, and they
-do not claim that release comparisons have run.
+asks for, continued per the maintainer decisions recorded in the issue comments. Stage 1 published the
+scenario inventory at commit `6d103b1`; this stage applies every subsequent decision, gathers reference-level
+(Python 3.9) evidence for the remaining unverified outcomes (D5, E10, refbook trees), prepares concrete
+synthetic builder fixtures with derived expected records for review (G1/G2), maps boundary cases against real
+public data, and publishes this document for maintainer approval.
 
-No comparison against the Python 3.14 candidate has been performed here, deliberately. Under the
-maintainer decisions recorded in issue #47 this stage stops after publishing this proposal, leaving the
-issue open with `needs-triage` applied and `ready-for-agent` removed until approval is recorded.
+**No Python 3.14 candidate comparison has been performed here, deliberately.** The global gate recorded in
+the issue comments binds this stage:
 
-Report testing and background-processing verification are out of scope for #47; the maintainer will test
-reports separately.
+> no Python 3.14 candidate comparisons, including comparisons of individually approved cases, may run until
+> the maintainer has approved all required inputs, concrete expected outcomes and the capability/integration
+> checklist. Preparation may identify and report other missing prerequisites without treating them as passed.
 
-## Inputs and decisions already approved
+After publishing this document the labels are returned from `ready-for-agent` to `needs-triage` and issue #47
+stays open. Blocking dependency: issue #45 is **closed**, so that blocker is satisfied; #47 remains blocked
+only on the approval decisions listed below, not on #45.
 
-These are quoted from the maintainer decision comments on issue #47. They approve inputs and scope only —
-never scenarios, expected results or tolerances.
+Report testing and background-processing verification remain out of scope for #47 by maintainer decision.
 
-| Decision | Approved content |
+## Approvals recorded since stage 1
+
+Quoted or summarized from the maintainer decision comments on issue #47. These do not re-open what is
+approved; they remove it from the approval queue:
+
+| Decision area | Recorded status |
 | --- | --- |
-| Reference revision | `c258641` with the Python 3.9 pins in its `requirements.txt`. Explicitly *not* asserted to match the deployed revision. |
-| Candidate revision | `86ee0dd77208dd6d4feed5f69a1dff3ff0c71ee8` with `requirements-python3.14.txt`. Not production deployment approval. |
-| Public data source | [digby_data](https://github.com/williamdlees/digby_data) revision `788a870fd7659f6b12c023d9b0ff6b4163ea16cc`. Approves the snapshot, not its sufficiency per capability. |
-| Core inputs | `AIRR-seq/Human/IGH/db.sqlite3` and `Genomic/Human/IGH/db.sqlite3`, both passing SQLite `quick_check`. |
-| QTL input and build | Build optional; external link or a rebuild are both acceptable. Whichever is used must satisfy the approved schema rule, and an unexecuted build must not be reported as success. |
-| Expected QTL schema | The QTL model and its shared mixin at reference/candidate: required tables, columns and constraints; harmless extra tables or columns permitted. |
-| MADC service | Real read-only checks against the configured public service; unreachable service or missing Human IGH index is unverified, never a pass. Mocks are not evidence. |
-| Execution environment | Sandcastle Linux only. MySQL, Windows development and the deployed Linux stack are not required and are not verified. |
-| Out of scope | Report testing; background processing including synthetic broker/worker probes. |
+| A1–A5 (auth contracts, including A4a/A4b split) | **Approved.** Observed reference results stand as evidence; candidate runs compare against them. |
+| B1–B7 (repertoire filtering and genotypes) | **Approved.** |
+| C1–C5 (genomic filtering and genotypes) | **Approved.** |
+| D1, D2, D4a (v1 metadata) | **Approved.** |
+| D3 (unsupported dataset type) | Contract **approved as HTTP 400** for a validation failure. The reference observation of HTTP 500 is classified as a **baseline defect**; comparisons must record the actual reference and candidate outcomes and never treat the 500 as correct. |
+| D4b (`Human` as species token) | Contract **approved as HTTP 400** — `Human` is not an accepted species token. The observed HTTP 500 is likewise a **baseline defect**; record actual outcomes at both revisions. |
+| D5 (sample metadata contract) | Approved in general. Concrete expected fields were gathered at reference level this stage and are **prepared for approval** below. |
+| E1–E9 (QTL endpoints) | **Approved.** |
+| E10 (variant lookup route) | Approved in general: execute the correct route at reference level. Route confirmed and evidence gathered this stage; concrete outcome is **prepared for approval** below. |
+| F1–F7 (refbook sunburst) | **Approved**, plus a standing requirement: refbook **tree outputs are required in the deployment**. Representative tree scenarios, dependencies and expected outcomes were identified this stage and are **prepared for approval** below. |
+| H1/H2 (MADC real service) | **Approved.** Reference-level evidence stands; H2 runs only after approval of everything else. |
+| G1/G2 (repertoire and genomic builders) | Builders are **required**. Concrete synthetic input fixtures, expected schemas and selected output records were prepared this stage and are **pending approval**; the builders have **not been executed** and must not be reported as success. |
+| G3 (QTL rebuild) | Optional; not executed; reported honestly as unexecuted. A failed or unexecuted build is never a pass. |
 
-## Environment and data preparation actually executed
+Policy decisions applied throughout this document:
 
-These are the facts behind the observations below, recorded so a reviewer can reproduce them.
+- **Numerics.** Compare exactly first. The only approved tolerance is absolute 1e-9 for repertoire-builder
+  `kdiff`/`max_kdiff`; there is no blanket QTL tolerance and none may be widened to make a failure pass. On
+  an exact-comparison failure, record it, continue the other tests, and report everything at the end.
+- **Boundary cases.** Identify real cases in approved public data where available; use synthetic fixtures for
+  gaps; report real-data evidence and synthetic evidence separately; missing cases remain unverified.
+- **Warnings.** Investigate genotype-assembly prints and SQLite `Decimal` warnings rather than suppressing
+  them (see the investigation findings below).
+- **Prerequisites.** Missing prerequisites are reported as missing, never as passed.
+- **Credentials and payloads.** Credential values live only in a disposable, non-repository config copy; this
+  document publishes statuses, counts and record shapes only, never detailed request/response payloads or
+  tokens.
 
-**Execution environment.** Sandcastle Linux, Python 3.9.25 in conda `digby_backend39` — the environment
-described by [the Python 3.9 reference](python-3.9-reference.md). Its frozen manifest was compared
-package-by-package against the installed distributions: 109 pins checked, zero version mismatches, one pin
-absent (`gitignore-parser==0.1.12`). That is environment evidence, not approval of the manifest as a
-deployment configuration.
+## Environment and data preparation executed for this stage
 
-**Data provisioning.** Every downloaded artifact went into its own new empty directory, writing scripts
-were kept outside those trees and passed paths as arguments, and any Python reading them ran with `-I`.
-Byte sizes were checked against the GitHub tree listing for the approved revision; `quick_check` returned
-`ok` for all three SQLite databases. Independent disposable copies are used for reference runs; a paired
-candidate copy has not been provisioned because comparisons are blocked.
+Recorded so a reviewer can reproduce it. Raw evidence lives outside the repository in disposable directories
+(`/home/agent/prov`), with probe scripts kept separate from downloaded trees and Python run with `-I`.
 
-**Reference application boot.** The frozen reference revision was materialized with `git archive`, booted in
-integration mode against disposable copies of the approved databases, and loaded all three registries plus a
-real MADC index (repertoire, genomic and QTL Human IGH present; provider taxon `NCBITAXON:9606`).
+- **Digests** (`prov/digests.txt`): airr `db.sqlite3` sha256 `09c42404…ff2bb9`; genomic `db.sqlite3`
+  `c463bad7…3445e`; QTL zip `1fcf4946…1512fb`; extracted QTL `db.sqlite3` `f94aa3f1…71035`. All three SQLite
+  databases pass `quick_check` = `ok`. The external QTL database is pinned by content digest as required.
+- **QTL schema verification** (`prov/checks/qtl_schema_check.py`): constraint-level check against the QTL
+  model — all required tables, columns and constraints present (UNIQUE via unique indexes, FK targets resolved
+  through `table_column`, model constraints enumerated); no missing objects; only the harmless extra table
+  `sqlite_stat1`. **Pass.** Harmless extras are permitted by the approved schema rule.
+- **Reference environment** (`/home/agent/miniconda/envs/digby_backend39`): Python 3.9.25, SQLAlchemy 1.3.19.
+  Verified against the full frozen manifest at reference revision: **109 pins parsed; zero mismatches; one
+  missing pin, `gitignore-parser==0.1.12`** (declared in `requirements.txt`; not imported anywhere in the
+  codebase). Recorded as a finding, **not** as a pass — the manifest is not fully satisfied by the environment.
+- **Candidate environment** (`/home/agent/prov/cand_env`): Python 3.14.10 venv provisioned and verified against
+  `requirements-python3.14.txt`: **73 pins parsed; none missing; none mismatched**; core imports succeed
+  (flask 3.1.3, sqlalchemy 2.0.59, pydantic 2.14.4, numpy 2.6.0, pandas 3.1.2). Provisioning the environment
+  is not a comparison and does not unblock anything.
+- **Reset copies.** The reference stage ran against disposable copies in `prov/static_tree` (independent of
+  the raw downloads). Independent candidate reset copies for both datasets are **pending at execution time** —
+  listed as a missing prerequisite, not passed.
 
-**Real external service.** The configured public MADC endpoint answered the POST request that
-`db/madc.py` issues during startup with HTTP 200: 2740 repertoires overall, 2422 for the human taxon, of
-which 1084 are Human IGH. The required Human IGH index check is therefore feasible rather than unverified,
-and no mock was used.
+Reference-level probe evidence for this stage is recorded in `prov/checks/probe_output.txt`,
+`tree_degenerate_output.txt`, `boundary_stats_output.txt` and `manifest_check_output.txt`. Probes ran the
+frozen reference application (`git archive c258641`) in integration mode against those disposable copies.
 
-**QTL source and schema.** The externally linked QTL archive (65,355,577 bytes) contained a single SQLite
-database of 196,841,472 bytes; `quick_check` returned `ok`. Introspecting that database against the QTL
-model at the reference revision found all 12 model tables present, no missing columns and no extra columns,
-with only the harmless `sqlite_stat1` bookkeeping table added — i.e. it satisfies the approved schema rule.
-The external build path was used for these observations; the optional repository rebuild has **not** been
-executed and is not reported as success.
+## Scenario status after this stage
 
-## Scenario proposal
+Statuses: **approved** (maintainer decision recorded), **prepared for approval** (concrete expected outcomes
+gathered at reference level this stage, awaiting maintainer sign-off), **unverified** (prerequisite missing or
+not executed), **out of scope**. Observed values are reference behaviour on the approved snapshot.
 
-Statuses below mean: **proposed** (needs maintainer approval of dataset selection, expected outcome and
-tolerances), **unverified** (prerequisite missing or not executed), or **out of scope**. Observed values are
-reference behaviour on the approved snapshot in Sandcastle Linux.
+### A. Authentication — approved
 
-### A. Authentication
+A1–A5 as in stage 1 (wrong password rejected; login returns both tokens and lifetimes; refresh works; fresh
+client without cookie/header is refused with 403; logged-in client authenticates via session cookie; malformed
+token yields the documented invalid-token family). The A4a/A4b split stays deliberate: an early "unauthenticated
+returns 200" observation was a probe defect (cookie persistence from a prior login in the same test client),
+not disabled enforcement. Candidate runs compare against these outcomes; no credentials or token values are
+published anywhere.
 
-| ID | Fixture | Operation | Proposed expected outcome | Observed reference result | Status |
-| --- | --- | --- | --- | --- | --- |
-| A1 | Synthetic integration account configured in a disposable, non-repository config copy | Wrong password via the login route | Rejected; documented status and public contract, no token issued | 401 with `Unrecognised user name or password` | proposed |
-| A2 | Same account, correct credentials | Login | Accepted; access and refresh tokens plus their lifetimes returned | 200, both tokens present, `access_token_lifetime` and `refresh_token_lifetime` keys | proposed |
-| A3 | Refresh token from A2 | Refresh route | New access token without re-authenticating | 200 | proposed |
-| A4a | Fresh client, no cookie and no Authorization header | Protected repertoire query | Refused; the guard must not open access once credentials are configured | 403 `Unauthorized` | proposed |
-| A4b | Same test client immediately after a successful login | Protected repertoire query without an explicit Authorization header | Accepted through the session cookie set by login | 200 with real samples (`access_token_cookie`, `csrf_access_token` cookies present) | proposed |
-| A5 | Malformed token string | Protected repertoire query | Rejected in the documented invalid-token family, per the error mapping in `api/restx.py` | 422 | proposed |
+### B. Repertoire filtering and genotypes — approved
 
-A4a and A4b are deliberately separate scenarios. An earlier run recorded a single "unauthenticated" check
-returning 200; that was a probe defect, not enforcement being disabled — the same client had already logged
-in, so the cookie set by login authenticated later requests. With a fresh client the guard returns 403 as
-proposed. Recording both cases keeps the distinction visible rather than normalizing it away.
+B1–B7 as in stage 1, including exact counts agreed with SQL (`COUNT(*)` agrees exactly for pagination totals).
+Boundary coverage now documented against real data (see the boundary-case inventory): multi-sample subjects
+exist in the snapshot (12), so that case is **real-data verifiable** without synthetic fixtures.
 
-No credentials, tokens or detailed request/response payloads are published here; credential values live in
-the disposable config copy used for the runs and are not committed to this repository.
+### C. Genomic filtering and genotypes — approved
 
-### B. Repertoire filtering and genotypes
-
-Fixture: `AIRR-seq/Human/IGH/db.sqlite3` from the approved snapshot (1209 samples, 1197 patients, 18
-studies). Filter requests use the JSON selector contract documented for the repertoire namespace.
-
-| ID | Operation | Proposed expected outcome | Observed reference result | Status |
-| --- | --- | --- | --- | --- |
-| B1 | Sample query without a filter, paginated | All samples reachable across pages; counts consistent with SQL | 200, `total_items` 1209 over 121 pages of 10; SQL `COUNT(*)` agrees exactly | proposed |
-| B2 | Filter selecting one known sample | Exactly that record | 200, `total_items` 1, matching sample id | proposed |
-| B3 | Filter with no match | Empty result set, not an error | 200, `total_items` 0, `pages` 0 | proposed |
-| B4 | Selector naming a column that does not exist | Validation failure with a documented status and message | 400 with a "bad filter string" message | proposed |
-| B5 | All-subject genotype endpoint | One assembled genotype record per patient | 200, 1197 records, agreeing with the patient count | proposed |
-| B6 | Single-subject genotype for a named patient (`P1_I100`) | MiAIRR `GenotypeSet` payload; lookup is by patient name, not patient id | 200 with `GenotypeSet` and its receptor genotype list | proposed |
-| B7 | Single-subject genotype for an unknown patient name | Documented empty result rather than a false genotype | 404 | proposed |
-
-Boundary cases the snapshot may not cover — documented novel alleles, multi-sample subjects, haplotype files
-and genotype download availability per study — remain unverified and need a dataset decision or additional
-data. The scenario list must not be treated as complete coverage on that basis.
-
-### C. Genomic filtering and genotypes
-
-Fixture: `Genomic/Human/IGH/db.sqlite3` (16 tables, 152 patients) plus the snapshot's companion sample and
-reference files under `Genomic/samples/Human/IGH`.
-
-| ID | Operation | Proposed expected outcome | Observed reference result | Status |
-| --- | --- | --- | --- | --- |
-| C1 | All-samples info for Human IGH | Full metadata listing | 200 | proposed |
-| C2 | Sequence query, paginated | Sequences reachable and counted consistently | 200, `total_items` 3736 over 748 pages of 5 | proposed |
-| C3 | Subject query, paginated | Subjects reachable and counted consistently | 200, `total_items` 152 | proposed |
-| C4 | Single-patient genotype (`P25_I1`) | MiAIRR `GenotypeSet` for a genomic patient | 200 with `GenotypeSet` | proposed |
-| C5 | All-subject genotype | List of assembled genomic genotypes | 200, list payload per subject | proposed |
-
-Missing-metadata, deletion and haplotype semantics are approved decisions, not assumptions: this proposal
-does not invent a multi-sample or deletion contract. Where the snapshot does not exercise those cases they
-stay unverified until data or fixtures are provided.
+C1–C5 as in stage 1. Boundary note: the genomic snapshot has **zero rows with `deleted=1`**, so deletion
+semantics are not covered by real data there; they remain unverified until synthetic fixtures (G2) are
+approved or additional data is provided. Novel sequences are covered by real data (714 rows).
 
 ### D. API v1 metadata and validation
 
-Fixture: the same two registries; requests issued over HTTP through the `/api/v1` blueprint.
+| ID | Operation | Status after this stage |
+| --- | --- | --- |
+| D1, D2, D4a | Species list, datasets, binomial-token subjects | approved (stage 1 observations stand) |
+| D3 | Unsupported dataset type | Contract approved: intended HTTP **400**; observed reference 500 = baseline defect; record actual reference/candidate outcomes at comparison time |
+| D4b | `Human` species token | Contract approved: intended HTTP **400**; observed reference 500 = baseline defect; same recording rule |
+| D5 | Sample metadata for a valid sample identifier | **prepared for approval** — evidence below |
 
-| ID | Operation | Proposed expected outcome | Observed reference result | Status |
-| --- | --- | --- | --- | --- |
-| D1 | Species list for a valid dataset type | Ontology entries with taxon id and binomial label | 200, one entry: `NCBITAXON:9606` / `Homo sapiens` | proposed |
-| D2 | Datasets for a species | Dataset names with revision date and locus | 200, IGH dataset with a revision date | proposed |
-| D3 | Dataset type outside the allowed set | Documented rejection; the observed status is a question for approval | 500 with `dataset type not valid` | proposed, contract to confirm |
-| D4a | Subjects with a binomial species token (`Homo sapiens`) | Valid metadata construction and serialization | 200, `subject_datasets` list | proposed |
-| D4b | Subjects with the registry key `Human` instead of the binomial | The lookup matches on binomial name, so this is documented behaviour | 500 with `species not found` | proposed, contract to confirm |
-| D5 | Sample metadata for a valid sample identifier | Serialized metadata model | Requested with a subject identifier and got 400 `Sample not found`; re-running against a real sample identifier is pending | unverified |
-
-D3 and D4b are candidates for classification rather than silent acceptance: a validation failure answered
-with HTTP 500 may be the intended contract or a defect, and only the domain owner can say. This proposal
-does not choose.
+**D5, prepared for approval.** Identifier semantics were confirmed by code inspection (`get_sample_info`
+filters `Sample.sample_name`) and executed at reference level: patient `P1_I100` owns exactly one sample,
+sample name `P1_I100_S1` (internal sample id `S100`). Request
+`/api/v1/airrseq/sample_metadata/Homo%20sapiens/IGH/P1_I100_S1` returned **200** with top-level key
+`Repertoire` and inner keys `data_processing`, `repertoire_description`, `repertoire_id`, `repertoire_name`,
+`sample`, `study`, `subject`. Using a non-`sample_name` identifier (the internal id, or a subject id in the
+sample position) returned **400** at reference level. Proposed concrete expected outcome for approval: 200 with
+exactly those seven `Repertoire` fields; 400 for identifiers that are not sample names. No payloads published.
 
 ### E. QTL
 
-Fixture: the externally linked Human IGH QTL database satisfying the approved schema rule, with the
-snapshot's annotation BED files and dbSNP table under `QTL/annotation` and `QTL/dbsnp`.
+E1–E9 approved (stage 1 observations stand, including the bare-variant identifier contract). **E10 is prepared
+for approval** with the evidence below; the stage-1 framework-404 observation is superseded because the route
+was confirmed from the application's URL map rather than guessed.
 
-| ID | Operation | Proposed expected outcome | Observed reference result | Status |
-| --- | --- | --- | --- | --- |
-| E1 | Species and loci with project links | Catalogue of deployed species, loci and projects | 200: Human, IGH, project `P28` | proposed |
-| E2 | Ascendant list for the locus | ASC identifiers present in the data | 200 | proposed |
-| E3 | Manhattan plot payload | Ordered points carrying variant, position, maf and significance fields | 200, e.g. `igh_24` at position 24 with an asc assignment | proposed |
-| E4 | Usage summary for a species | Segment and feature breakdown | 200 | proposed |
-| E5 | Variant detail for a bare variant identifier (`igh_61383`) | Variant, contig, position and maf; the identifier is bare and the contig is a separate field | 200 | proposed |
-| E6 | Region around that variant | Window of documented size centred on the variant | 200 with a 20000-position window | proposed |
-| E7 | Gene summary for the locus | Feature and gene breakdown with scanned count | 200 | proposed |
-| E8 | Pairing variants without the required selector argument | Validation failure naming the allowed values | 400, `conditional must be one of P(J\|D), P(D\|J)` | proposed |
-| E9 | Search with an empty query | Empty result set rather than an error | 200 with empty variant and gene lists | proposed |
-| E10 | Variant lookup route | Needs the exact deployed path and argument shape confirmed; the attempted URL returned a framework 404 page | Framework 404 HTML | unverified |
+| ID | Operation | Status |
+| --- | --- | --- |
+| E10 | Variant lookup route | **prepared for approval** — evidence below |
 
-Significance and threshold classifications, project/source selection semantics and every numerical tolerance
-are separate decisions. The floating-point values quoted above are observations, not approved tolerances;
-the entries in [tests/gates.json](../tests/gates.json) are proposals with `approved: false` and must not be
-quoted as approved migration tolerances.
+**E10, prepared for approval.** The deployed route is `/api/qtl/variant_lookup/<string:species>/<path:variant>`
+(confirmed from `app.url_map`, not guessed). Request `/api/qtl/variant_lookup/Human/igh_61383` returned
+**200** with payload keys `associations`, `dbsnp`, `genotype_counts`, `has_genotypes`, `locus`,
+`min_genotype_group`, `n_significant`, `n_tested`, `thresholds`, `variant`. The `variant` key holds a dict:
+`{variant: 'igh_61383', contig: 'igh', pos: 61383, maf: 0.223577235772358, gene: 'IGHD1-1', feature:
+'intergenic', sub_feature: 'intergenic', distance_to_gene: 2336.0}`; top-level `locus` is `'IGH'`. Recorded
+observation worth approval attention: top-level `contig`/`pos` were `None` — the contig and position live
+**inside** the `variant` dict, not at top level. An unknown variant (`igh_999999`) returned **404** with a
+message body. Numeric values above are observations; no QTL tolerance is approved or proposed here.
 
-### F. Refbook
+### F. Refbook — F1–F7 approved; tree outputs prepared for approval
 
-Fixture: the repertoire database's project and sample structure, plus ASC reference data.
+Standing requirement recorded by the maintainer: refbook tree outputs are required in the deployment (in
+addition to the F7 sunburst). This stage identified representative tree scenarios, their dependencies and
+concrete expected outcomes, all **prepared for approval**:
 
-| ID | Operation | Proposed expected outcome | Observed reference result | Status |
-| --- | --- | --- | --- | --- |
-| F1 | Species and loci catalogue | Deployed species and their loci | 200: Human, IGH | proposed |
-| F2 | Projects for the locus | Project name, accession, sample count and sources | 200, 19 projects | proposed |
-| F3 | Samples for the locus | Sample names with project and source | 200, 1361 samples | proposed |
-| F4 | Headline summary | Consistent counts across species, projects and datasets | 200: 1361 samples, 19 projects, 1 dataset, 1 species | proposed |
-| F5 | ASCs in the locus | Ascendant identifiers in documented order | 200, 97 ASCs | proposed |
-| F6 | ASC overview for a named ASC | Cohort, baseline and novel classification with allele list | 200: total 3, novel 1, baseline 2 | proposed |
-| F7 | Sunburst output | Documented level ordering | 200, levels `chain`, `gene_type`, `subgroup`, `asc`, `allele` | proposed |
+- **Selection rule (deterministic).** Representative ASCs must be genes present on both registered sources
+  with alleles on both: 90 such candidates exist in the approved snapshot. Rule: most combined alleles across
+  the two sources, then alphabetical — chosen **IGHV1-69** (76 airr alleles + 27 genomic functional alleles).
+  The rule is recorded so candidate-stage selection is reproducible and not re-chosen ad hoc.
+- **Representative tree.** `/api/refbook/asc_tree/Human/IGH/IGHV1-69` returned **200** with payload keys
+  `asc`, `columns`, `duplicate_groups`, `gapped`, `informative_columns`, `labels`, `linkage`, `merges`,
+  `metric`, `order`, `segment`; observed `labels` 81, `merges` 80, `order` 81, `columns` 320, `metric`
+  `hamming_gapped`, `gapped` true. Dependencies: both the repertoire and genomic registries must be loaded
+  (the tree merges alleles from both sources).
+- **Degenerate boundary.** Smallest shared gene by combined allele count is **IGHJ2** (2 airr + 1 genomic
+  functional): returned **200** with `labels` 1, `merges` 0, `order` 1, `columns` 53, `metric` `edit`,
+  `gapped` false. The metric changes with data shape (`hamming_gapped` vs `edit`) — that difference must be
+  compared exactly at candidate stage, not normalized away.
+- **Negative case.** Unknown ASC name returned **404** (both runs; the control request for IGHV1-69 reproduced
+  identical counts in a second independent process run).
+- Proposed concrete expected outcomes for approval: the exact key sets and counts above at reference level, to
+  be compared exactly (first) against the candidate revision.
 
-Project and sample selection rules, ordering guarantees and the significance classification thresholds in F6
-need approval. Whether tree outputs are deployed is a deployment question, not answered here.
+### G. Database builders — fixtures prepared, builders NOT executed
 
-### G. Database builders
+G1 and G2 are required by the maintainer decision. This stage prepared **concrete synthetic input fixtures**
+and derived the expected schemas and selected output records by code inspection of the builder contracts. The
+builders have **not been run**; nothing here is a pass, and no build success may be claimed from this document.
+G3 (optional QTL rebuild) was **not executed** and is reported as unexecuted.
 
-Both repertoire and genomic builders are required for #47 and have **not** been executed — they are
-unverified, not passed. The entry points take `<species> <dataset_name>` and build from the current working
-directory, expecting an input tree of `<path>/<species>/<dataset>/db.sqlite3` plus `reference/` and
-`data.zip`.
+Fixture locations (disposable, outside the repository): `prov/fixtures/vdjbase_fixture/` and
+`prov/fixtures/genomic_fixture/`. Both trees were generated by `prov/checks/make_fixtures.py` from verified
+contracts; YAML parses cleanly and the genomic metadata CSV covers all 93 required columns.
 
-| ID | Fixture | Operation | Proposed expected outcome | Status |
-| --- | --- | --- | --- | --- |
-| G1 | Tiny synthetic repertoire input tree with a known file set | Repertoire builder on disposable inputs | Expected schema and selected stored records, verified by inspection rather than exit status | unverified |
-| G2 | Tiny synthetic genomic input tree | Genomic builder on disposable inputs | Same verification standard | unverified |
-| G3 | Snapshot QTL inputs | Optional QTL rebuild | Reported as attempted or not executed; never as a successful build if it fails | unverified, optional |
+**G1 — repertoire builder fixture.** Input tree: `reference/gene_order.py` (`LOCUS_ORDER = ["IGHJ4",
+"IGHD2-2"]`, `ALPHA_ORDER = ["IGHD1-1"]`, `PSEUDO_GENES = ["IGHD3-9"]`), `reference/fixture_alleles.fasta`
+(four records keyed by IMGT description convention: `IGHD1-1*01`, `IGHJ4*02`, and `IGHD3-9*01`/`IGHD3-9*02`
+sharing one sequence to exercise the `similar` merge path), `projects.yml` (a generated study built from the
+repository's own `db/vdjbase_airr_schema_defs.csv` YML attribute mappings, with named Samples/Subjects/
+Genotype Detections/Sequence Protocol/Tissue Processing objects; sample `P1_F001_S1`, subject `P1_F001`), and
+`samples/FixtureStudy/P1_F001_S1/` containing one genotype TSV (`gene=IGHJ4`, `GENOTYPED_ALLELES=IGHJ4*02`,
+`k_diff=0`, `counts=10`, `alleles=IGHJ4*02`, `Freq_by_Clone=5;3`, `Freq_by_Seq=7;11`), one haplotype tab
+named by the `_gene-` split convention, and ogrdb report/plots files.
 
-Concrete builder inputs and their expected records need approval before the comparison stage runs.
+Derived expected records (pending approval; from code inspection, not execution):
 
-### H. MADC and external HTTP
+- `Gene` rows exercising each ordering path: `IGHJ4`/`IGHD2-2` via LOCUS_ORDER membership, `IGHD1-1` via
+  ALPHA_ORDER membership, `IGHD3-9` flagged `pseudo_gene`; append-fallback behavior for genes outside both
+  lists is a comparison check, not assumed.
+- `Allele` rows: three distinct sequences stored (`IGHD1-1*01`, `IGHJ4*02`, `IGHD3-9*01`), with `IGHD3-9*02`
+  merged into the existing record's `similar` column rather than creating a fourth row.
+- `Study`/`Patient`/`Sample` rows produced from the `projects.yml` mapping (`FixtureStudy`, subject
+  `P1_F001`, sample `P1_F001_S1`).
+- `Genotype`/`AllelesSample` rows from the TSV: allele `IGHJ4*02` with count 10 and clone/sequence frequency
+  series `[5, 3]` / `[7, 11]`; exact column set and value normalization to be confirmed against actual output.
+- `HaplotypesFile`/`SamplesHaplotype` rows registered from the haplotype tab naming convention.
+- The fixture intentionally contains **no novel alleles**, so `check_novel_confidence`'s novel-dependent checks
+  are inert; novel-allele behavior is covered by real data (B boundary), and this gap is declared rather than
+  papered over with a synthetic novel case that has not been designed yet.
 
-| ID | Fixture | Operation | Proposed expected outcome | Status |
-| --- | --- | --- | --- | --- |
-| H1 | Configured public MADC service | Startup index request, then per-rearrangement lookups used by repertoire genotype composition | Real 200 responses; Human IGH index present | proposed, executed at reference level (1084 Human IGH repertoires) |
-| H2 | Same service under the candidate revision | Identical requests, compared against approved expectations | Unchanged contract and membership | unverified, blocked on approval |
+**G2 — genomic builder fixture.** Input tree: `dataset.yml` (`Reference_set_version`, `Reference_sets`,
+`Studies` with the four required per-study keys; no `Reference_assemblies`, so dummy-reference behavior is a
+comparison check), `fixture_ref.fasta` (three records, including `IGHV3-16*01` **gapped with `.` markers** —
+required for V-sequences — and non-V genes without gaps), `metadata.csv` covering all 93 required_fields
+columns (study/patient/sample/tissuepro/seqprotocol/datapro groups; ontology JSON objects for species and
+tissue; `NA` values replaced by empty), `annotation.csv` (one row: `FS1`, `F001`, `FixtureGenomicStudy`, contig
+`IGH`, positions 1–200, sequence) and an empty `bam/` directory.
 
-An unavailable service or a missing Human IGH index is unverified, not absent or passed. No mock counts as
-external-service evidence.
+Derived expected records (pending approval): reference import assigns genes from names before `*`; the gapped
+V-sequence passes `update_genomic_ref` validation instead of raising the V-gap error; metadata CSV produces one
+row per required group (`FixtureGenomicStudy`, subject `F001`, sample `FS1`); annotation filtering by
+sample/subject/project matches exactly one row (the `missing.html` fallback must not trigger); `build_gff`
+output is **pending verification at execution time** — not assumed.
 
-### I. Database service and execution environment
+### H. MADC and external HTTP — H1 approved, H2 blocked
 
-| ID | Fixture | Operation | Proposed expected outcome | Status |
-| --- | --- | --- | --- | --- |
-| I1 | Disposable copies of the three approved databases on Sandcastle Linux | Startup schema top-up, reads and queries under both revisions | Identical behaviour; SQLite only | proposed for reference, unverified for candidate |
-| I2 | Any MySQL check | Not required for #47 | Out of scope; nothing verified here | out of scope |
+H1 reference evidence stands: the configured public service answered the startup index request with 200, with
+the Human IGH index present (1084 Human IGH repertoires at the stage-1 timestamp — recorded as a timestamped
+observation, to be re-checked at execution time). Unavailability or a missing index would be unverified, never
+a pass; no mock counts. H2 runs only after all approvals.
 
-### J. Excluded capabilities
+### I–J. Database service and excluded capabilities
 
-Report testing and background processing are excluded by maintainer decision. Listing them here so the
-exclusion is visible: no report or broker/worker evidence exists in this proposal, and none may be inferred
-from it.
+Unchanged from stage 1: SQLite-only on Sandcastle Linux (MySQL out of scope); report testing and background
+processing excluded by decision and not inferred from anywhere in this document. One **out-of-scope
+observation** is recorded for a future ticket, not fixed here: a leftover interactive `breakpoint()` at
+`api/genomic/genomic.py:349` in the candidate revision — it must not fire during comparisons, but its presence
+is a defect signal worth reporting separately.
 
-## Observations that must not be blessed silently
+## Boundary-case inventory — real data versus synthetic, reported separately
 
-Recorded as classifications pending review, each an open question rather than an accepted result:
+Per the maintainer decision, real-data and synthetic evidence are reported apart; missing cases remain
+unverified. Recorded from `prov/checks/boundary_stats_output.txt` against disposable copies of the approved
+snapshot:
 
-1. **Validation failures answered with HTTP 500.** An unsupported dataset type returns 500 with a message
-   body (D3). Whether that is the contract or a defect needs a decision.
-2. **Species token shape in API v1.** The lookup matches on binomial name, so the registry key `Human`
-   fails where `Homo sapiens` succeeds (D4a/D4b). Documented behaviour or usability gap?
-3. **Sample metadata keyed by sample identifier, not subject id** (D5). The scenario needs a real sample
-   identifier from the snapshot before its expected outcome can be stated.
-4. **Live genotype assembly warnings.** Assembling genotypes on real data emitted repeated "seen multiply in
-   genotype" messages alongside a SQLAlchemy `Decimal` storage warning on SQLite. These are candidate
-   findings to classify — noise, expected behaviour for this data, or a defect — not something to suppress
-   in order to get a clean run.
-5. **QTL variant identifier shape.** Identifiers are bare (`igh_61383`) with the contig stored separately; an
-   earlier probe prefixed the contig onto the identifier and got 404. The contract is now recorded, and the
-   variant-lookup route remains unverified because its deployed path was not confirmed.
-6. **Cookie persistence in tests.** A Flask test client that has logged in authenticates later requests via
-   cookies. Any auth scenario must state which client state it measures; see A4a/A4b.
+| Case | Real-data coverage (approved snapshot) | Status |
+| --- | --- | --- |
+| Multi-sample subjects (repertoire) | 12 subjects with >1 sample (`14711`, `26712`, `29612`, `30512`, `31012`, `34012`, `43113`, `43213`, `M2`–`M5`) | verifiable on real data (B boundary) |
+| Novel alleles (repertoire) | 550 rows with `allele.novel=1`; the API novels endpoint `/api/repseq/novels/Human/IGH` returns 95 IGH novel-allele keys; confidence categories include `Novel AA` (89), `Deletion on other chromosome` (41), `Inferred allele on both chromosomes` (2524) | verifiable on real data |
+| Haplotype files | 1214 rows; haplotypes present for 786 distinct samples | verifiable on real data |
+| Novel genomic sequences | 714 rows with `novel=1` vs 3077 normal (`novel=0, deleted=0`) | verifiable on real data (C boundary) |
+| Deleted genomic sequences | **zero** rows with `deleted=1` in the genomic snapshot | **gap** — synthetic fixtures (G2) required; semantics unverified until then |
+| Degenerate refbook tree | IGHJ2 boundary above (real data) | verifiable on real data (F boundary) |
+| Genomic multi-sample subjects | 0 in the genomic snapshot | no real coverage; if a contract exists it needs synthetic fixtures or maintainer data |
 
-None of these is treated as approved, and none was normalized away to make a result pass.
+Snapshot sizes for reference: repertoire database 1197 patients / 1209 samples / 18 studies; genomic 152
+patients / 152 samples; 100 gene names shared across both databases.
 
-## Prerequisites still missing
+## Warning and print investigation findings
 
-Comparisons stay blocked until each of these is recorded:
+Per the decision, these are investigated and reproduced, never suppressed:
 
-1. Approval of the scenarios above, their dataset selection and their expected outcomes — including which
-   deployed capabilities are required versus genuinely absent.
-2. Numerical tolerances with approval references, per floating-point calculation. The gate-spec entries are
-   proposals today; no tolerance may be widened to make a failure pass.
-3. Builder fixtures and expected schema/records for the required repertoire and genomic builders (G1/G2),
-   plus a decision on whether the optional QTL build is attempted (G3).
-4. Data or fixtures covering the uncovered boundary cases: documented novel alleles, multi-sample subjects,
-   haplotype files, deletion and missing-metadata semantics, genotype download availability.
-5. A paired candidate environment: the Python 3.14 revision provisioned with its manifest, plus independent
-   reset copies of each dataset for both runs.
-6. Confirmation of deployed QTL route shapes (E10) and any refbook tree capability in deployment (F).
+- **"seen multiply in genotype" prints** originate at `api/reports/genotypes.py:84,137` (via
+  `process_repseq_genotype`, imported into the vdjbase namespace). Reproduced at reference level on real data:
+  single-subject genotype request for `P1_I100` → **0 prints**; all-subject genotype request → **74 prints**.
+  The asymmetry itself is a finding to investigate at comparison time, not to be averaged away.
+- **SQLite `Decimal` warning** (`Dialect sqlite+pysqlite does *not* support Decimal objects natively…`) fires
+  when DECIMAL model columns are read: captured once on the single-subject genotype request; **not captured**
+  on the all-subject request in the same run. Source columns: `max_kdiff`/`kdiff`/`frequency` in
+  `db/vdjbase_model.py`. Reference SQLAlchemy is 1.3.19, candidate is 2.0.59 — behavior may legitimately
+  differ between revisions; that difference must be investigated during comparison, and neither revision's
+  behavior may be silenced to make a result clean.
 
-Per the acceptance criteria, missing prerequisites are unverified failures of release readiness, not skips.
-Only genuinely absent deployed capabilities may be skipped, and only once the maintainer marks them so.
+## Prerequisites still missing (comparisons stay blocked)
+
+Comparisons remain blocked until each of these is recorded — none may be treated as passed:
+
+1. Maintainer approval of the **prepared-for-approval** items above: D5 concrete expected fields; E10 concrete
+   outcome (including the nested `contig`/`pos` shape); F tree scenarios and exact expected counts/metrics; G1/G2
+   fixtures with their derived expected schemas and records.
+2. The **capability/integration checklist** sign-off named in the global gate.
+3. Numerical tolerance decisions beyond the approved absolute 1e-9 for builder `kdiff`/`max_kdiff`; all other
+   comparisons run exact-first. Entries in `tests/gates.json` remain proposals (`approved: false`).
+4. Independent candidate reset copies of each dataset (provisioned at execution time), and re-check of the MADC
+   service state at execution time.
+5. A decision on G3 (optional QTL rebuild): attempted or not — an unexecuted or failed build is reported as such.
+6. Data or approved fixtures for the declared gaps: deleted-genomic-sequence semantics, genomic multi-sample
+   subject behavior, and any novel-allele builder path beyond real-data coverage.
 
 ## Evidence handling
 
-This document publishes validation methods and non-sensitive outcomes: statuses, counts and record-shape
-observations. Detailed request/response payloads stay outside repository and CI artifacts, credential values
-are never published, and the probe scripts and raw evidence JSON used to produce these observations live
-outside the repository in disposable directories. Public dataset references are recorded openly; any
-restricted data would go to authorized private storage with only approved non-sensitive outcomes published.
+Unchanged from stage 1 and enforced in this stage: validation methods and non-sensitive outcomes are published
+(statuses, counts, record shapes); detailed request/response payloads stay outside repository and CI artifacts;
+credential values are never published and live only in the disposable config copy used for reference runs;
+downloaded/untrusted files went into their own new empty directories with scripts kept elsewhere and Python run
+with `-I`; public dataset references are recorded openly. Any restricted data would go to authorized private
+storage with only approved non-sensitive outcomes published.
 
 ## Next step
 
-The maintainer records approval or rejection per scenario row, supplies tolerance decisions, builder inputs
-and boundary-case data, and provisions the candidate environment. Once approval is recorded, `needs-triage`
-is removed and `ready-for-agent` restored so a later run performs the approved comparisons. Until then issue
-#47 stays open, no candidate comparison has run, and release readiness remains unverified.
+The maintainer records approval or rejection per prepared-for-approval item, signs off the capability/
+integration checklist, and decides the remaining prerequisites (candidate reset copies, G3, gap fixtures). Once
+approval is recorded, `needs-triage` is removed and `ready-for-agent` restored so a later run performs the
+approved comparisons under the global gate. Until then issue #47 stays open, no candidate comparison has run,
+and release readiness remains unverified.
