@@ -1,0 +1,1156 @@
+"""Registered download report contract.
+
+Issue #38 (python-314-regression-buildout, ticket 11): prove that both registered download reports
+deliver the selected metadata, files and sequences by calling run() directly against in-memory
+databases seeded through the real models — real sample selection, real filter application, real file
+collection and real CSV/ZIP/FASTA writing — with no mocked computation output. api/reports/reports.json
+decides what is in scope (see tests/unit/test_report_scope.py); this module resolves both download
+entries from the live catalogue and exercises them, so a report added to or dropped from reports.json
+cannot drift past the suite silently. Unregistered implementations and the legacy runner stay out of
+scope per tests/README.md.
+
+Hand-derived fixtures (species 'Human', chain 'IGH'):
+
+Repertoire dataset holds one study (DIGBY_STUDY), one patient (P_S1) and a set of samples whose file
+columns are what the 'Sample files' branch reads back from disk:
+
+    S001  genotype='samples/S001/genotypes.tsv.gz', igsnper_plot_path=None
+    S002  genotype=None,                            igsnper_plot_path=None
+
+The directory actually walked is derived from the stored value: a leading 'samples/' component is
+stripped, and what is left joins onto STATIC_PATH/study_data/VDJbase/samples/<species>/<dataset>, which
+is where the member name then loses that prefix too. So the recorded tree sits at
+.../Human/<dataset>/S001/ and its members are named '<dataset>/S001/genotypes.tsv.gz'. The on-disk tree,
+not the recorded value alone, decides membership: a recorded path with no file on disk contributes no
+member, and files that exist but were never recorded are picked up anyway by the directory walk.
+
+    REP_SEQ   = 'GGTCAGT.AGCTACCAAGCGTTGT.CCATCAGAAGCCCCA'   (recorded with dot gap markers)
+    UNGPED_SEQ = 'GGTCAGTAGCTACCAAGCGTTGTCCATCAGAAGCCCCA'     (what the ungapped export must emit)
+
+The ungapped value is spelled out as an independent literal rather than derived by removing dots at
+read time, so a report that stripped a dot from the wrong place would still fail. A second allele is
+seeded with no dots at all, which both exports must leave untouched — that is what makes the two
+choices differ only where they should.
+
+Genomic dataset holds the same study and subject P_G1 with one sample:
+
+    G001  annotation_path='samples_G001/annotation.csv'
+
+which find_genomic_samples() rewrites into a STATIC_LINK URL under study_data/Genomic/samples/<species>/
+<dataset>, and download_gen_data's 'Sample files' branch turns back into a path under STATIC_PATH. A
+recorded value has to survive that round trip for the sample's annotation file to be archived at all.
+Reference sequences carry two FASTA columns whose contents deliberately differ, because the gapped and
+ungapped choices read *different* columns and identical content in both would not detect a mix-up:
+
+    IGHV3-5*01   sequence='ACGTAAAA'   gapped_sequence='A.GCTACA.AAAA'
+
+No tolerances are used anywhere: every value these reports emits is a string, so all assertions are
+exact comparisons. The only counts asserted arithmetically are the two declared-header lengths; every
+other count is an exact list comparison (membership and order included), because a report's archive or
+row set is not something to average out.
+
+Findings surfaced while deriving these cases. None is fixed by this ticket — issue #38 verifies
+registered behaviour, and fixes belong to issues of their own:
+
+  1. api/vdjbase/vdjbase.py::find_vdjbase_sequences carries a live ``breakpoint()`` that fires only
+     when a sequence filter has no 'field' entry. Every filter the API can send carries one, so this
+     suite never reaches it; filed as issue #96 rather than pinned as contract, because asserting on
+     the reachability of a debugging statement would be pinning nothing.
+  2. The genomic 'Sample files' branch raises KeyError('sample_id') when no selected sample has an
+     annotation path: its ZIP query selects Sample.annotation_path only, while find_genomic_samples then
+     indexes r['sample_id'] for the log line it cannot produce. Filed as issue #97; no test asserts on
+     it, because a crash is not a contract worth building on.
+  3. The repertoire 'Sample files' branch archives an iGSNPer plot stored inside the genotype
+     directory twice — once by the directory walk and again as its own member, so zipfile emits a
+     'Duplicate name' warning and the archive holds two identical entries. Filed as issue #98; pinned
+     here at reference behaviour by test_a_plot_inside_the_genotype_directory_is_archived_twice, since
+     a deduplication fix is a product decision rather than something this ticket should take.
+  4. Sample selection narrows repertoire metadata but not repertoire sequence rows: find_sequences
+     recovers its dataset list from the selected samples only, so which alleles come back depends on
+     datasets and filters alone, never on how many samples were ticked. The genomic branch does the same
+     through find_genomic_sequences; filed as issue #99. Both are pinned (item 4 is one behaviour seen
+     in two reports).
+  5. Genomic 'Sample info' declares a dataset column that repertoire 'Sample info' does not, although
+     both reports resolve datasets from the same selection. Filed as issue #100; the repertoire side is
+     pinned here, because correcting it means choosing which report is right.
+
+STATIC_PATH points at this suite's temporary directory in unit mode, so the glob, the zipfile walk and
+the member contents all run against real files rather than mocks. That directory is shared by every
+case in the module, so cases that read the filesystem use their own loci; test_two_loci_do_not_share_static_files
+asserts the separation instead of relying on it.
+
+The reports read app.vdjbase_dbs / app.genomic_dbs by name at import time, so a case mutates those
+shared dicts and restores them afterwards rather than patching one module's binding (a replaced binding
+would not reach a function's own copy of the name). Providers also expose ``session`` because
+api.genomic.genomic's sample queries go through it; engines are disposed after every case.
+"""
+
+import csv
+import inspect
+import json
+import os
+import unittest
+import warnings
+import zipfile
+from pathlib import Path
+
+from Bio.SeqIO import parse as seq_parse
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from werkzeug.exceptions import BadRequest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+from tests.support import load_app  # noqa: E402
+
+backend = load_app()
+
+import importlib  # noqa: E402
+
+from api.reports import download_gen_data, download_rep_data  # noqa: E402
+from db.genomic_airr_model import DataPro as GenomicDataPro, Patient as GenomicPatient  # noqa: E402
+from db.genomic_airr_model import Sample as GenomicSample, SeqProtocol as GenomicSeqProtocol  # noqa: E402
+from db.genomic_airr_model import Study as GenomicStudy, TissuePro as GenomicTissuePro  # noqa: E402
+from db.genomic_api_query_filters import genomic_sample_filters  # noqa: E402
+from db.genomic_db import Base as GenomicBase, Feature, Gene as GenomicGene  # noqa: E402
+from db.genomic_db import SampleSequence as GenomicSampleSequence, Sequence as GenomicSequence  # noqa: E402
+from db.genomic_db import SequenceFeature  # noqa: E402
+from db.vdjbase_airr_model import DataPro, GenoDetection as RepertoireGenoDetection, Patient, Sample, \
+    SeqProtocol, Study, TissuePro  # noqa: E402
+from db.vdjbase_api_query_filters import sample_info_filters  # noqa: E402
+from db.vdjbase_model import Allele, AllelesSample, Base as RepertoireBase, Gene  # noqa: E402
+
+#: The species every download choice is exercised against. It is also the prefix download_gen_data requires
+#: on reference files it archives: the branch globs '<species>*.fasta' and '<species>*.gff3', so a file
+#: whose name does not start with the species is invisible to that export.
+SPECIES = 'Human'
+
+#: The four download choices api/reports/reports.json declares for both reports, in registry order.
+DECLARED_CHOICES = ('Sample info (CSV)', 'Sample files (ZIP)', 'Gapped sequences (FASTA)',
+                    'Ungapped sequences (FASTA)')
+
+GENE_NAME = 'IGHV3-5'
+OTHER_GENE_NAME = 'IGHV9-9'
+GENE_TYPE = 'V'
+FAMILY = 'IGHV'
+
+REP_SEQ = 'GGTCAGT.AGCTACCAAGCGTTGT.CCATCAGAAGCCCCA'          # recorded with dot gap markers
+UNGPED_SEQ = 'GGTCAGTAGCTACCAAGCGTTGTCCATCAGAAGCCCCA'         # what the ungapped export must emit
+PLAIN_SEQ = 'CCCCBBBBBBCC'                                      # no dots: both exports leave it alone
+
+GENOMIC_SEQ = 'ACGTAAAA'
+GENOMIC_GAPPED_SEQ = 'A.GCTACA.AAAA'
+
+#: One allele under the report's default gene and one under a second gene: the cases that need two rows
+#: seed this set rather than a hand-written dict, so every such case agrees on what the second allele is.
+TWO_REPERTOIRE_ALLELES = {'IGHV3-5*01': (GENE_NAME, REP_SEQ), 'IGHV9-9*01': (OTHER_GENE_NAME, PLAIN_SEQ)}
+TWO_GENOMIC_ALLELES = {'IGHV3-5*01': (GENE_NAME, GENOMIC_SEQ, GENOMIC_GAPPED_SEQ),
+                       'IGHV9-9*01': (OTHER_GENE_NAME, PLAIN_SEQ, 'C.CCCC.CCCCCC')}
+
+
+# --------------------------------------------------------------------- seeding helpers ------------
+
+
+def seed_repertoire_samples(db, subject, samples):
+    """Wire one study, patient and set of repertoire samples; returns {sample_name: Sample}.
+
+    ``samples`` maps a sample name to the extra Sample column values it carries, which is what the
+    'Sample files' branch reads back. Pass {} for no file paths — see the module docstring for why that
+    matters on disk as well as in the database. Column values must be passed here rather than assigned
+    afterwards; mutating a seeded row and committing does not persist in this fixture.
+    """
+
+    study_row = db.seed(Study(study_name='DIGBY_STUDY'))
+    patient_row = db.seed(Patient(patient_name=subject, study_id=study_row.id))
+    join_ids = db.join_ids
+
+    rows = {}
+    for name, columns in samples.items():
+        common = dict(id=None, sample_name=name, study_id=study_row.id, patient_id=patient_row.id,
+                      geno_detection_id=join_ids['geno_detection'], seq_protocol_id=join_ids['seq_protocol'],
+                      tissue_pro_id=join_ids['tissue_pro'], data_pro_id=join_ids['data_pro'])
+        common.update(columns)
+        rows[name] = db.seed(Sample(**common))
+    return rows
+
+
+def seed_genomic_samples(db, subject, samples):
+    """The genomic equivalent: separate model classes and no geno_detection column on Sample."""
+
+    study_row = db.seed(GenomicStudy(study_name='DIGBY_STUDY'))
+    patient_row = db.seed(GenomicPatient(patient_name=subject, study_id=study_row.id))
+    join_ids = db.join_ids
+
+    rows = {}
+    for name, columns in samples.items():
+        common = dict(id=None, sample_name=name, study_id=study_row.id, patient_id=patient_row.id,
+                      seq_protocol_id=join_ids['seq_protocol'], tissue_pro_id=join_ids['tissue_pro'],
+                      data_pro_id=join_ids['data_pro'])
+        common.update(columns)
+        rows[name] = db.seed(GenomicSample(**common))
+    return rows
+
+
+def seed_allele(db, gene_name, allele_name, sequence):
+    """Seed a repertoire Gene and its Allele; returns (Gene row, Allele row)."""
+
+    gene_row = db.seed(Gene(name=gene_name, type=GENE_TYPE, family=FAMILY, species='Homo sapiens',
+                            pseudo_gene=False))
+    allele_row = db.seed(Allele(name=allele_name, pipeline_name='', seq_len=str(len(sequence)), similar='',
+                                appears=1, gene_id=gene_row.id, is_single_allele=True, low_confidence=False,
+                                novel=False, seq=sequence, max_kdiff=0))
+    return gene_row, allele_row
+
+
+def link_allele(db, allele_row, sample_row):
+    """Attach one allele measurement to a repertoire sample through AllelesSample."""
+
+    db.seed(AllelesSample(allele_id=allele_row.id, sample_id=sample_row.id, patient_id=sample_row.patient_id,
+                          hap='geno', kdiff=0.0, count=10, freq_by_clone=2, freq_by_seq=3, total_count=50))
+
+
+def seed_alleles_for(db, sample_row, alleles):
+    """Seed ``{allele name: (gene name, sequence)}`` and link every one of them to a repertoire sample.
+
+    Returns the names in seed order, which is also the order find_vdjbase_sequences emits them — the
+    reports carry no ORDER BY on this query, so ordering is asserted from insertion order deliberately.
+    """
+
+    for allele_name, (gene_name, sequence) in alleles.items():
+        _, allele_row = seed_allele(db, gene_name, allele_name, sequence)
+        link_allele(db, allele_row, sample_row)
+    return list(alleles.keys())
+
+
+def seed_reference_sequence(db, gene_name, allele_name, ungapped, gapped):
+    """Seed one genomic reference Sequence plus the Feature/SequenceFeature pair it needs.
+
+    find_genomic_sequences inner-joins Gene with SequenceFeature and Feature, so a sequence without that
+    pair is invisible no matter which sample is linked to it; both columns are seeded here because the
+    gapped and ungapped choices read different ones.
+    """
+
+    gene_row = db.seed(GenomicGene(name=gene_name, type=GENE_TYPE, family=FAMILY))
+    sequence_row = db.seed(GenomicSequence(name=allele_name, imgt_name=allele_name, type='REGION',
+                                           functional='Functional', novel=False, sequence=ungapped,
+                                           gapped_sequence=gapped, gene_id=gene_row.id))
+    feature_row = db.seed(Feature(name=gene_name))
+    db.seed(SequenceFeature(feature_id=feature_row.id, sequence_id=sequence_row.id))
+    return sequence_row
+
+
+def seed_alleles_for_genomic(db, sample_row, alleles):
+    """The genomic analogue of seed_alleles_for; returns the names in seed order."""
+
+    for allele_name, (gene_name, ungapped, gapped) in alleles.items():
+        db.seed(GenomicSampleSequence(sample_id=sample_row.id, sequence_id=seed_reference_sequence(
+            db, gene_name, allele_name, ungapped, gapped).id))
+    return list(alleles.keys())
+
+
+def write_file(path, content):
+    """Create one file on disk under STATIC_PATH and return its path."""
+
+    os.makedirs(os.path.dirname(str(path)), exist_ok=True)
+    with open(str(path), 'w') as fo:
+        fo.write(content)
+    return Path(path)
+
+
+def static_genomic_samples_root(locus):
+    """The directory download_gen_data globs for a species' reference tree."""
+
+    return (Path(backend.app.config['STATIC_PATH']) / 'study_data' / 'Genomic' / 'samples' / SPECIES / locus)
+
+
+# --------------------------------------------------------------------------- providers ------------
+
+
+class InMemoryDatabase:
+    """Stand-in for the deployed content provider each download report consumes.
+
+    One engine per instance owns a private in-memory SQLite database created from the shared model
+    metadata; get_session() hands out sessions bound to it, matching the ContentProvider contract. Rows
+    are seeded through one long-lived session so committed objects stay readable afterwards.
+    """
+
+    #: Join models whose single row every sample must be wired to, in seed order.
+    JOIN_MODELS = ()
+
+    def __init__(self, base):
+        self.engine = create_engine('sqlite://')
+        base.metadata.create_all(self.engine)
+        self._session_factory = sessionmaker(bind=self.engine)
+        # One long-lived seeding session keeps committed objects readable afterwards.
+        self._seed_session = self._session_factory()
+        self._join_row_ids = None
+
+    def get_session(self):
+        return self._session_factory()
+
+    def seed(self, obj):
+        """Commit one object into the private database and return it."""
+
+        self._seed_session.add(obj)
+        self._seed_session.commit()
+        return obj
+
+    @property
+    def join_ids(self):
+        """The single set of join rows every sample must be wired to; seeded on first use.
+
+        Shared rather than per-sample, because both report paths cross-join them without an ON clause and
+        a second copy would multiply every row they read.
+        """
+
+        if self._join_row_ids is None:
+            self._join_row_ids = {row.__table__.name: row.id for row in
+                                  (self.seed(model()) for model in type(self).JOIN_MODELS)}
+        return dict(self._join_row_ids)
+
+
+class RepertoireProvider(InMemoryDatabase):
+    """A repertoire dataset provider; samples wire to the join rows Sample requires.
+
+    geno_detection is optional here and unread by either download report, so a sample can be seeded
+    without one and still exercise the metadata and file branches end to end. A long-lived session is
+    exposed for reading seeded rows back, matching what GenomicProvider offers.
+    """
+
+    JOIN_MODELS = (RepertoireGenoDetection, SeqProtocol, TissuePro, DataPro)
+
+    def __init__(self):
+        super().__init__(RepertoireBase)
+        self.session = self._session_factory()
+
+
+class GenomicProvider(InMemoryDatabase):
+    """The genomic equivalent: separate model classes, and no geno_detection column on Sample.
+
+    api.genomic.genomic reaches sample rows through ``db.session`` rather than get_session(), so this
+    provider also exposes one — without it find_genomic_samples would fail on an attribute the deployed
+    content provider provides, and the case would never exercise production query code.
+    """
+
+    JOIN_MODELS = (GenomicSeqProtocol, GenomicTissuePro, GenomicDataPro)
+
+    def __init__(self):
+        super().__init__(GenomicBase)
+        self.session = self._session_factory()
+
+
+# ----------------------------------------------------------------------------- fixture ------------
+
+
+class DownloadReportFixture(unittest.TestCase):
+    """Shared case fixture: per-case provider registry, static file tree and artefact readers."""
+
+    def setUp(self):
+        self._databases = []
+        self._original_vdjbase_dbs = dict(backend.vdjbase_dbs)
+        self._original_genomic_dbs = dict(backend.genomic_dbs)
+
+    def tearDown(self):
+        for database in self._databases:
+            database.engine.dispose()
+        backend.vdjbase_dbs.clear()
+        backend.vdjbase_dbs.update(self._original_vdjbase_dbs)
+        backend.genomic_dbs.clear()
+        backend.genomic_dbs.update(self._original_genomic_dbs)
+
+    def make_database(self, factory):
+        """Create one provider and register its engine for disposal after the case."""
+
+        database = factory()
+        self._databases.append(database)
+        return database
+
+    def register_repertoire_database(self, locus='IGH'):
+        """Create a repertoire provider and register it under Human.<locus>; returns the database.
+
+        Cases that seed alleles directly rather than through a dataset helper need this back, since seeding
+        goes through the provider's own session and nothing else in the fixture can hand it out.
+        """
+
+        database = self.make_database(RepertoireProvider)
+        backend.vdjbase_dbs.setdefault('Human', {})[locus] = database
+        return database
+
+    def register_genomic_database(self, locus='IGH'):
+        """The genomic equivalent, keyed the same way under backend.genomic_dbs."""
+
+        database = self.make_database(GenomicProvider)
+        backend.genomic_dbs.setdefault('Human', {})[locus] = database
+        return database
+
+    def repertoire_dataset(self, locus='IGH', subject='P_S1', samples=None):
+        """Register a repertoire provider under Human.<locus> with one study's samples.
+
+        ``samples`` maps a sample name to the file-column kwargs that sample carries; it must be passed
+        explicitly so a case reads as data rather than as magic defaults shared with unrelated ones.
+        """
+
+        if samples is None:
+            raise ValueError('samples must map sample names to column kwargs')
+        return seed_repertoire_samples(self.register_repertoire_database(locus), subject, samples)
+
+    def genomic_dataset(self, locus='IGH', subject='P_G1', samples=None):
+        """The genomic equivalent of repertoire_dataset."""
+
+        if samples is None:
+            raise ValueError('samples must map sample names to column kwargs')
+        return seed_genomic_samples(self.register_genomic_database(locus), subject, samples)
+
+    def repertoire_alleles(self, db, sample_name, alleles):
+        """Seed and link ``{allele name: (gene name, sequence)}`` to one repertoire sample."""
+
+        return seed_alleles_for(db, self.sample_row(db, Sample, sample_name), alleles)
+
+    def genomic_alleles(self, db, sample_name, alleles):
+        """Seed and link ``{allele name: (gene name, ungapped, gapped)}`` to one genomic sample."""
+
+        return seed_alleles_for_genomic(db, self.sample_row(db, GenomicSample, sample_name), alleles)
+
+    @staticmethod
+    def seed_reference_files(locus):
+        """Write the reference files download_gen_data globs for a locus; returns their root.
+
+        Both kinds of file are written because each needs its own name, and both must start with SPECIES:
+        the branch searches '<species>*.fasta' and '<species>*.gff3', so anything else is invisible.
+        """
+
+        base = static_genomic_samples_root(locus)
+        write_file(base / (SPECIES + '_ref.fasta'), 'ref')
+        write_file(base / (SPECIES + '_ref.gff3'), 'gff')
+        return base
+
+    @staticmethod
+    def selection(dataset, *sample_names):
+        """The per-sample dicts run() expects: every one carries the dataset it was resolved from."""
+
+        return [{'sample_name': name, 'dataset': dataset} for name in sample_names]
+
+    @staticmethod
+    def sample_row(database, model_class, sample_name):
+        """Read back a seeded sample row through the provider's long-lived seeding session.
+
+        Providers are created here, so callers pass the class they seeded; reading back through get_session()
+        would hand out a different identity map than the one that committed these rows.
+        """
+
+        return database.session.query(model_class).filter_by(sample_name=sample_name).one()
+
+    # -- artefact readers: everything below reads a file the report actually wrote, never a mock ----
+
+    def artefact_path(self, result):
+        """The on-disk path of the file this run wrote; send_report's url carries only its name."""
+
+        return Path(backend.app.config['OUTPUT_PATH']) / os.path.basename(result['url'])
+
+    @staticmethod
+    def csv_rows(path):
+        """Read a report-written CSV back as rows of exact strings, with no field coerced."""
+
+        with open(str(path), newline='') as fo:
+            reader = csv.DictReader(fo)
+            return [dict(row) for row in reader]
+
+    @staticmethod
+    def zip_members(path):
+        """The member names a run's archive holds, sorted so ordering is never asserted on."""
+
+        with zipfile.ZipFile(str(path)) as fo:
+            return sorted(fo.namelist())
+
+    @staticmethod
+    def zip_member_content(path, name):
+        """One archive member read back as text; utf-8 is what the report writes."""
+
+        with zipfile.ZipFile(str(path)) as fo:
+            return fo.read(name).decode('utf-8')
+
+    @staticmethod
+    def fasta_records(path):
+        """[(id, sequence)] in file order, straight from Biopython's parser.
+
+        The description field is dropped rather than asserted on: this Biopython copies the whole header
+        line into it, so every record carries a description identical to its id and no assertion could tell
+        a stray description from none. What a client reads back through this parser is therefore the pair of
+        fields below, which is also what the report means to write.
+        """
+
+        with open(str(path)) as fo:
+            return [(record.id, str(record.seq)) for record in seq_parse(fo, 'fasta')]
+
+
+# --------------------------------------------------------------------------- Registry ------------
+
+
+class RegistryResolutionTests(unittest.TestCase):
+    """Membership, declared choices and dispatch wiring, straight from reports.json."""
+
+    def registry(self):
+        with open(ROOT / 'api' / 'reports' / 'reports.json') as fo:
+            return json.load(fo)['reports']
+
+    def test_both_download_reports_are_registered_with_the_file_format(self):
+        # The one declared format is the only one either report can serve; anything else is a client bug.
+        reports = self.registry()
+        for name in ('download_rep_data', 'download_gen_data'):
+            self.assertIn(name, reports)
+            self.assertEqual(reports[name]['format'], ['file'])
+
+    def test_download_choices_come_from_the_registry(self):
+        # A choice the registry does not declare cannot be sent by the UI, and one a report handles but
+        # it does not list is unreachable; both must show up here as failures rather than pass silently.
+        reports = self.registry()
+        for name in ('download_rep_data', 'download_gen_data'):
+            params = reports[name]['params']
+            with self.subTest(report=name):
+                self.assertEqual(len(params), 1, '%s declares %d parameters' % (name, len(params)))
+                self.assertEqual([p['id'] for p in params], ['type'])
+                self.assertEqual(reports[name]['title'], 'Download Data')
+                self.assertEqual(params[0]['type'], 'select')
+                self.assertEqual(params[0]['label'], 'Download')
+                self.assertEqual(params[0]['options'], list(DECLARED_CHOICES))
+
+    def test_registered_names_resolve_to_real_report_modules(self):
+        # importlib must hand back the same module object this file imported, or the catalogue and the
+        # code under test are not looking at each other.
+        for name, module in (('download_rep_data', download_rep_data),
+                             ('download_gen_data', download_gen_data)):
+            self.assertIs(importlib.import_module('api.reports.%s' % name), module)
+
+    def test_run_signatures_match_the_celery_dispatch_contract(self):
+        # extensions.run_report imports api.reports.<name> and calls
+        # runner.run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_samples, params).
+        expected = ['format', 'species', 'genomic_datasets', 'genomic_samples', 'rep_datasets',
+                    'rep_samples', 'params']
+        for module in (download_rep_data, download_gen_data):
+            self.assertEqual(list(inspect.signature(module.run).parameters), expected)
+
+
+# ----------------------------------------------------------------- repertoire dispatch ------------
+
+
+class RepertoireDispatchTests(DownloadReportFixture):
+    """Every choice the registry declares for download_rep_data produces a real artefact."""
+
+    def seed_dataset(self, locus='IGH'):
+        database = self.register_repertoire_database(locus)
+        samples = seed_repertoire_samples(database, 'P_S1', {'S001': {}})
+        self.repertoire_alleles(database, 'S001', {'IGHV3-5*01': (GENE_NAME, REP_SEQ)})
+        return samples
+
+    def export_choice(self, choice):
+        """Run one declared choice against a fully populated repertoire dataset.
+
+        Named rather than ``run``: TestCase.run is what __call__ delegates to, so shadowing it would replace
+        setUp and the test method with this helper instead of extending them.
+        """
+
+        self.seed_dataset()
+        return download_rep_data.run('file', 'Human', [], [], ['IGH'], self.selection('IGH', 'S001'),
+                                     {'type': choice, 'filters': []})
+
+    def test_every_declared_choice_produces_an_artefact(self):
+        # The registry's choices are the only ones a client can send, so all four must be servable.
+        for choice in DECLARED_CHOICES:
+            with self.subTest(choice=choice):
+                result = self.export_choice(choice)
+                self.assertEqual(result['status'], 'ok')
+                self.assertTrue(self.artefact_path(result).exists())
+
+    def test_the_artefact_extension_matches_the_declared_choice(self):
+        # The registry says CSV/ZIP/FASTA; the written file must be of that kind, not merely have an
+        # extension picked for it.
+        expected = {'Sample info (CSV)': '.csv', 'Sample files (ZIP)': '.zip',
+                    'Gapped sequences (FASTA)': '.fasta', 'Ungapped sequences (FASTA)': '.fasta'}
+        for choice in DECLARED_CHOICES:
+            with self.subTest(choice=choice):
+                path = self.artefact_path(self.export_choice(choice))
+                self.assertEqual(path.suffix, expected[choice], choice)
+
+    def test_an_unsupported_choice_is_rejected_before_anything_is_written(self):
+        # A label outside the four declared choices must fail cleanly and leave no artefact behind, or a
+        # typo'd choice would silently emit whichever branch happened to match a substring.
+        self.repertoire_dataset('IGH_UNSUPPORTED', samples={'S001': {}})
+        before = set(os.listdir(backend.app.config['OUTPUT_PATH']))
+        with self.assertRaises(BadRequest) as ctx:
+            download_rep_data.run('file', 'Human', [], [], ['IGH_UNSUPPORTED'], self.selection('IGH_UNSUPPORTED', 'S001'),
+                                  {'type': 'Something else entirely', 'filters': []})
+        self.assertEqual(ctx.exception.description, 'No output from report')
+        self.assertEqual(set(os.listdir(backend.app.config['OUTPUT_PATH'])), before)
+
+    def test_no_samples_selected_is_rejected(self):
+        # The samples argument is what the API resolved; an empty one means nothing was ever ticked and
+        # no dataset lookup, file walk or sequence query should run against it.
+        self.repertoire_dataset('IGH_NO_SAMPLES', samples={'S001': {}})
+        with self.assertRaises(BadRequest) as ctx:
+            download_rep_data.run('file', 'Human', [], [], ['IGH_NO_SAMPLES'], [],
+                                  {'type': 'Sample info (CSV)', 'filters': []})
+        self.assertEqual(ctx.exception.description, 'No repertoire-derived genotypes were selected.')
+
+
+# --------------------------------------------------------- repertoire sample metadata ------------
+
+
+class RepertoireSampleInfoTests(DownloadReportFixture):
+    """The 'Sample info (CSV)' choice writes one row per dataset chunk, not per sample."""
+
+    def expected_headers(self):
+        """Every declared column with a model behind it; those are the ones queried and written."""
+
+        return [name for name, filter in sample_info_filters.items() if filter['model'] is not None]
+
+    def export(self, locus='IGH_GEN_INFO', columns=None, subject='P_S1'):
+        """Write the 'Sample info' CSV for one sample of a fresh repertoire dataset."""
+
+        self.repertoire_dataset(locus, subject=subject, samples=columns or {'S001': {}})
+        result = download_rep_data.run('file', 'Human', [], [], [locus], self.selection(locus, 'S001'),
+                                       {'type': 'Sample info (CSV)', 'filters': []})
+        path = self.artefact_path(result)
+        return path, self.csv_rows(path)
+
+    def test_header_row_is_the_declared_column_set(self):
+        path, rows = self.export('IGH_GEN_INFO_HEADER')
+        header_row = list(rows[0].keys())
+        self.assertEqual(header_row, self.expected_headers())
+        # Derived, not hardcoded: both sides read the same filter dictionary, so this fails when a column
+        # is added or dropped and nowhere else does. The literal count below is then the only thing that
+        # notices a column quietly losing its 'model' entry, which shrinks both sides together.
+        self.assertEqual(len(header_row), 141)
+
+    def test_only_the_wired_metadata_columns_are_populated(self):
+        # A case that seeds nothing beyond the sample's own name and its subject's patient/study rows must
+        # not report values for columns it never recorded — an empty cell is not a fabricated one.
+        path, rows = self.export('IGH_GEN_INFO_WIRED')
+        populated = {key: value for key, value in rows[0].items() if value not in ('', None)}
+        self.assertEqual(populated, {'sample_name': 'S001', 'patient_name': 'P_S1',
+                                     'study_name': 'DIGBY_STUDY'})
+
+    def test_dataset_is_not_a_declared_column_on_the_repertoire_side(self):
+        # find_vdjbase_samples sets dataset and the genomic report exports it as a column; the repertoire
+        # 'Sample info' branch does not, because its headers come from sample_info_filters alone. Pinned at
+        # reference behaviour: filed as issue #100, since which report is right about a shared concept is
+        # a product decision this ticket cannot make.
+        path, rows = self.export('IGH_GEN_INFO_DATASET')
+        self.assertNotIn('dataset', list(rows[0].keys()))
+        self.assertIn('dataset', genomic_sample_filters)
+
+    def test_one_row_per_selected_sample_and_order_is_the_querys_own(self):
+        # No ORDER BY here, so insertion order decides; asserted because a client lines rows up with samples
+        # by position and nothing else in this suite would catch the ordering going missing.
+        self.repertoire_dataset('IGH_GEN_INFO_ROWS', samples={'S001': {}, 'S002': {}})
+        result = download_rep_data.run('file', 'Human', [], [], ['IGH_GEN_INFO_ROWS'],
+                                       self.selection('IGH_GEN_INFO_ROWS', 'S001', 'S002'),
+                                       {'type': 'Sample info (CSV)', 'filters': []})
+        names = [row['sample_name'] for row in self.csv_rows(self.artefact_path(result))]
+        self.assertEqual(names, ['S001', 'S002'])
+
+    def test_csv_uses_the_excel_dialect_so_rows_are_crlf(self):
+        path, rows = self.export('IGH_GEN_INFO_CRLF')
+        raw = path.read_bytes()
+        # dialect='excel' terminates every written line with CRLF, header included.
+        self.assertEqual(raw.count(b'\r\n'), len(rows) + 1)
+
+    def test_attachment_name_is_the_declared_one(self):
+        # The client sees this name, so it must stay the name send_report was given. Nothing is written
+        # under the locus, so only the attachment name and its presence are pinned here.
+        self.repertoire_dataset('IGH_GEN_INFO_ATTACH', samples={'S001': {}})
+        result = download_rep_data.run('file', 'Human', [], [], ['IGH_GEN_INFO_ATTACH'],
+                                       self.selection('IGH_GEN_INFO_ATTACH', 'S001'),
+                                       {'type': 'Sample info (CSV)', 'filters': []})
+        self.assertEqual(result['filename'], 'sample_info.csv')
+        self.assertTrue(self.artefact_path(result).exists())
+
+
+# ---------------------------------------------------------- repertoire sample files --------------
+
+
+class RepertoireSampleFilesTests(DownloadReportFixture):
+    """The 'Sample files (ZIP)' choice archives the recorded directories and plot paths."""
+
+    def export(self, locus, columns=None):
+        """Seed the named samples with the given file columns, then run the ZIP choice on them."""
+
+        samples = columns if columns is not None else {'S001': {}}
+        self.repertoire_dataset(locus, samples=samples)
+        result = download_rep_data.run('file', 'Human', [], [], [locus], self.selection(locus, *samples.keys()),
+                                       {'type': 'Sample files (ZIP)', 'filters': []})
+        return self.artefact_path(result)
+
+    @staticmethod
+    def dataset_root(locus):
+        """The directory download_rep_data walks for a locus: the recorded path relative to it."""
+
+        base = Path(backend.app.config['STATIC_PATH']) / 'study_data' / 'VDJbase' / 'samples' / SPECIES
+        return base / locus
+
+    def test_a_recorded_genotype_directory_is_archived_in_full(self):
+        # The tree on disk, not the recorded value alone: a nested file is included because it exists.
+        root = self.dataset_root('IGH_FILES_A')
+        write_file(root / 'S001' / 'genotypes.tsv.gz', 'geno')
+        write_file(root / 'S001' / 'nested' / 'rc.csv', 'rc')
+        archive = self.export('IGH_FILES_A', {'S001': {'genotype': 'samples/S001/genotypes.tsv.gz'}})
+        # The dataset directory is stripped from every member, so names are relative to it rather than
+        # rooted: a leading separator would be an absolute path the client cannot use.
+        expected_members = ['IGH_FILES_A/S001/genotypes.tsv.gz', 'IGH_FILES_A/S001/nested/rc.csv']
+        self.assertEqual(self.zip_members(archive), expected_members)
+
+    def test_archive_members_round_trip_to_the_content_written_on_disk(self):
+        # Member names come from the recorded value with its prefix stripped, and contents must survive
+        # compression: a member that exists but reads back empty is not an archive.
+        root = self.dataset_root('IGH_FILES_B')
+        write_file(root / 'S001' / 'genotypes.tsv.gz', 'geno')
+        archive = self.export('IGH_FILES_B', {'S001': {'genotype': 'samples/S001/genotypes.tsv.gz'}})
+        self.assertEqual(self.zip_member_content(archive, 'IGH_FILES_B/S001/genotypes.tsv.gz'), 'geno')
+
+    def test_a_sample_with_no_genotype_file_contributes_nothing(self):
+        # Nothing recorded and nothing on disk: the archive is valid but empty rather than a crash or a
+        # guess at where files might be. A separate locus keeps this immune to leftover trees.
+        self.assertEqual(self.zip_members(self.export('IGH_FILES_EMPTY')), [])
+
+    def test_an_empty_recorded_path_is_skipped_rather_than_archived_as_the_root(self):
+        # An empty string is as good as no value here, and the distinction matters: joining one onto the
+        # walk root would archive every file under it for a sample whose files were never recorded.
+        root = self.dataset_root('IGH_FILES_UNSET')
+        write_file(root / 'S001' / 'genotypes.tsv.gz', 'geno')
+        write_file(root / 'S002' / 'genotypes.tsv.gz', 'geno')
+        samples = {'S001': {'genotype': 'samples/S001/genotypes.tsv.gz'}, 'S002': {'genotype': ''}}
+        archive = self.export('IGH_FILES_UNSET', samples)
+        self.assertEqual(self.zip_members(archive), ['IGH_FILES_UNSET/S001/genotypes.tsv.gz'])
+
+    def test_directories_already_walked_are_not_walked_again(self):
+        # Two samples recorded against one directory must yield one archive of it: the report guards on
+        # the list of directories already added, and a second copy would double every member.
+        root = self.dataset_root('IGH_FILES_C')
+        write_file(root / 'S001' / 'genotypes.tsv.gz', 'geno')
+        write_file(root / 'S001' / 'rc.csv', 'rc')
+        samples = {'S001': {'genotype': 'samples/S001/genotypes.tsv.gz'},
+                   'S002': {'genotype': 'samples/S001/genotypes.tsv.gz'}}
+        archive = self.export('IGH_FILES_C', samples)
+        expected_members = ['IGH_FILES_C/S001/genotypes.tsv.gz', 'IGH_FILES_C/S001/rc.csv']
+        self.assertEqual(self.zip_members(archive), expected_members)
+
+    def test_a_plot_stored_at_the_dataset_root_is_added_separately(self):
+        # The plot is recorded as a dataset-relative path and archived on its own line; no genotype
+        # directory is walked, because no sample points at one.
+        root = self.dataset_root('IGH_FILES_D')
+        write_file(root / 'plot.pdf', 'plot')
+        members = self.zip_members(self.export('IGH_FILES_D', {'S001': {'igsnper_plot_path': 'plot.pdf'}}))
+        self.assertEqual(members, ['IGH_FILES_D/plot.pdf'])
+
+    def test_a_plot_inside_the_genotype_directory_is_archived_twice(self):
+        # Finding 3 in the module docstring: the walk and the separate plot line both match it. Pinned at
+        # reference behaviour pending issue #98, including the warning zipfile emits for a repeated name.
+        root = self.dataset_root('IGH_FILES_E')
+        write_file(root / 'S001' / 'genotypes.tsv.gz', 'geno')
+        write_file(root / 'S001' / 'plot.pdf', 'plot')
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            archive = self.export('IGH_FILES_E', {'S001': {
+                'genotype': 'samples/S001/genotypes.tsv.gz', 'igsnper_plot_path': 'S001/plot.pdf'}})
+        members = self.zip_members(archive)
+        self.assertEqual(members.count('IGH_FILES_E/S001/plot.pdf'), 2, members)
+        # zipfile quotes the repeated member name in its warning; matching on a substring that excludes the
+        # quotes would let a differently-worded warning pass.
+        duplicate_warnings = [str(entry.message) for entry in caught
+                              if issubclass(entry.category, UserWarning) and 'Duplicate name' in str(entry.message)]
+        self.assertEqual(duplicate_warnings, ["Duplicate name: 'IGH_FILES_E/S001/plot.pdf'"])
+
+    def test_attachment_name_is_the_declared_one(self):
+        # The client sees this name, so it must stay the name send_report was given. Nothing is written
+        # under the locus, so only the attachment name is pinned here.
+        self.repertoire_dataset('IGH_FILES_F', samples={'S001': {}})
+        result = download_rep_data.run('file', 'Human', [], [], ['IGH_FILES_F'], self.selection('IGH_FILES_F', 'S001'),
+                                       {'type': 'Sample files (ZIP)', 'filters': []})
+        self.assertEqual(result['filename'], 'sample_data.zip')
+
+
+# --------------------------------------------------------- repertoire sequence export ------------
+
+
+class RepertoireSequenceTests(DownloadReportFixture):
+    """The two FASTA choices emit every allele the filters leave, in the order found."""
+
+    LOCUS = 'IGH_SEQ'
+
+    def seed(self, alleles=None):
+        """One sample of a fresh repertoire dataset holding ``{allele: (gene name, sequence)}``."""
+
+        database = self.register_repertoire_database(self.LOCUS)
+        samples = seed_repertoire_samples(database, 'P_S1', {'S001': {}})
+        return seed_alleles_for(database, samples['S001'], alleles or {'IGHV3-5*01': (GENE_NAME, REP_SEQ)})
+
+    def export(self, choice, filters=None):
+        """Run one FASTA choice against the dataset ``seed`` just created and read the records back."""
+
+        result = download_rep_data.run('file', 'Human', [], [], [self.LOCUS], self.selection(self.LOCUS, 'S001'),
+                                       {'type': choice, 'filters': filters or []})
+        return self.fasta_records(self.artefact_path(result))
+
+    def test_ungapped_strips_every_recorded_dot(self):
+        # UNGPED_SEQ is an independent literal of the same sequence with no dots, so a report that removed
+        # a dot from the wrong place would still fail here.
+        self.seed()
+        self.assertEqual(self.export('Ungapped sequences (FASTA)'),
+                         [('IGHV3-5*01|Human|IGH_SEQ', UNGPED_SEQ)])
+
+    def test_gapped_keeps_the_recorded_dots(self):
+        self.seed()
+        self.assertEqual(self.export('Gapped sequences (FASTA)'),
+                         [('IGHV3-5*01|Human|IGH_SEQ', REP_SEQ)])
+
+    def test_a_dot_free_sequence_is_identical_under_both_choices(self):
+        # Both exports must produce the same record for a sequence with no gaps recorded; that is what makes
+        # the two choices differ only where they should, rather than on every record.
+        alleles = {'IGHV3-5*01': (GENE_NAME, PLAIN_SEQ)}
+        self.seed(alleles)
+        self.assertEqual(self.export('Ungapped sequences (FASTA)'), [('IGHV3-5*01|Human|IGH_SEQ', PLAIN_SEQ)])
+        self.assertEqual(self.export('Gapped sequences (FASTA)'), [('IGHV3-5*01|Human|IGH_SEQ', PLAIN_SEQ)])
+
+    def test_record_identifiers_carry_name_species_dataset(self):
+        # The identifier is the report's own construction, not an IMGT convention: changing species or
+        # dataset must show up in it rather than silently reusing a stale one.
+        self.seed(TWO_REPERTOIRE_ALLELES)
+        self.assertEqual(self.export('Ungapped sequences (FASTA)'),
+                         [('IGHV3-5*01|Human|IGH_SEQ', UNGPED_SEQ), ('IGHV9-9*01|Human|IGH_SEQ', PLAIN_SEQ)])
+
+    def test_attachment_name_carries_the_species(self):
+        # The client sees this name, so it must stay the name send_report was given.
+        self.seed()
+        result = download_rep_data.run('file', 'Human', [], [], [self.LOCUS], self.selection(self.LOCUS, 'S001'),
+                                       {'type': 'Ungapped sequences (FASTA)', 'filters': []})
+        self.assertEqual(result['filename'], 'Human_sequences.fasta')
+
+    def test_selection_of_samples_does_not_narrow_allele_rows(self):
+        # Finding 4 in the module docstring, repertoire side. find_sequences recovers datasets only, so
+        # ticking one sample out of two changes which metadata rows come back but never which alleles.
+        database = self.register_repertoire_database('IGH_SCOPE')
+        samples = seed_repertoire_samples(database, 'P_S1', {'S001': {}, 'S002': {}})
+        seed_alleles_for(database, samples['S001'], TWO_REPERTOIRE_ALLELES)
+        both = download_rep_data.run('file', 'Human', [], [], ['IGH_SCOPE'], self.selection('IGH_SCOPE', 'S001', 'S002'),
+                                     {'type': 'Ungapped sequences (FASTA)', 'filters': []})
+        single = download_rep_data.run('file', 'Human', [], [], ['IGH_SCOPE'], self.selection('IGH_SCOPE', 'S001'),
+                                       {'type': 'Ungapped sequences (FASTA)', 'filters': []})
+        self.assertEqual(self.fasta_records(self.artefact_path(single)),
+                         self.fasta_records(self.artefact_path(both)))
+
+    def test_filters_restrict_which_sequences_are_exported(self):
+        # A filter must actually narrow the export, or every case that passes one would pass without it.
+        self.seed(TWO_REPERTOIRE_ALLELES)
+        records = self.export('Ungapped sequences (FASTA)', filters=[{'field': 'gene_name', 'op': '==',
+                                                                     'value': OTHER_GENE_NAME}])
+        self.assertEqual(records, [('IGHV9-9*01|Human|IGH_SEQ', PLAIN_SEQ)])
+
+    def test_a_filter_matching_nothing_exports_no_records(self):
+        # The boundary is an empty but valid artefact rather than a crash: the report writes what SeqIO has.
+        self.seed()
+        records = self.export('Ungapped sequences (FASTA)', filters=[{'field': 'name', 'op': 'ilike',
+                                                                     'value': 'ZZZ%'}])
+        self.assertEqual(records, [])
+
+
+# -------------------------------------------------------------------- genomic dispatch ------------
+
+
+class GenomicDispatchTests(DownloadReportFixture):
+    """Every choice the registry declares for download_gen_data produces a real artefact."""
+
+    def seed_dataset(self, locus='IGH'):
+        database = self.register_genomic_database(locus)
+        samples = seed_genomic_samples(database, 'P_G1', {'G001': {'annotation_path': 'samples_G001/anno.csv'}})
+        self.genomic_alleles(database, 'G001', {'IGHV3-5*01': (GENE_NAME, GENOMIC_SEQ, GENOMIC_GAPPED_SEQ)})
+        return samples
+
+    def export_choice(self, choice):
+        """Run one declared choice against a fully populated genomic dataset."""
+
+        self.seed_dataset()
+        return download_gen_data.run('file', 'Human', ['IGH'], [{'sample_name': 'G001'}], [], [],
+                                     {'type': choice, 'filters': []})
+
+    def test_every_declared_choice_produces_an_artefact(self):
+        for choice in DECLARED_CHOICES:
+            with self.subTest(choice=choice):
+                result = self.export_choice(choice)
+                self.assertEqual(result['status'], 'ok')
+                self.assertTrue(self.artefact_path(result).exists())
+
+    def test_the_artefact_extension_matches_the_declared_choice(self):
+        expected = {'Sample info (CSV)': '.csv', 'Sample files (ZIP)': '.zip',
+                    'Gapped sequences (FASTA)': '.fasta', 'Ungapped sequences (FASTA)': '.fasta'}
+        for choice in DECLARED_CHOICES:
+            with self.subTest(choice=choice):
+                self.assertEqual(self.artefact_path(self.export_choice(choice)).suffix, expected[choice], choice)
+
+    def test_an_unsupported_choice_is_rejected_before_anything_is_written(self):
+        self.genomic_dataset('IGH_UNSUPPORTED', samples={'G001': {'annotation_path': 'samples_G001/anno.csv'}})
+        before = set(os.listdir(backend.app.config['OUTPUT_PATH']))
+        with self.assertRaises(BadRequest) as ctx:
+            download_gen_data.run('file', 'Human', ['IGH_UNSUPPORTED'], [{'sample_name': 'G001'}], [], [],
+                                  {'type': 'Something else entirely', 'filters': []})
+        self.assertEqual(ctx.exception.description, 'No output from report')
+        self.assertEqual(set(os.listdir(backend.app.config['OUTPUT_PATH'])), before)
+
+    def test_no_samples_selected_is_rejected(self):
+        self.genomic_dataset('IGH_NO_SAMPLES', samples={'G001': {'annotation_path': 'samples_G001/anno.csv'}})
+        with self.assertRaises(BadRequest) as ctx:
+            download_gen_data.run('file', 'Human', ['IGH_NO_SAMPLES'], [], [], [],
+                                  {'type': 'Sample info (CSV)', 'filters': []})
+        self.assertEqual(ctx.exception.description, 'No genomic samples were selected.')
+
+
+# -------------------------------------------------------- genomic sample metadata ----------------
+
+
+class GenomicSampleInfoTests(DownloadReportFixture):
+    """The 'Sample info (CSV)' choice writes every declared column it can reach."""
+
+    def export(self, locus='IGH_GEN_INFO', columns=None, subject='P_G1'):
+        self.genomic_dataset(locus, subject=subject,
+                             samples=columns or {'G001': {'annotation_path': 'samples_G001/anno.csv'}})
+        result = download_gen_data.run('file', 'Human', [locus], [{'sample_name': 'G001'}], [], [],
+                                       {'type': 'Sample info (CSV)', 'filters': []})
+        return self.artefact_path(result), self.csv_rows(self.artefact_path(result))
+
+    def test_header_row_is_the_declared_column_set(self):
+        path, rows = self.export('IGH_GEN_INFO_HEADER')
+        header_row = list(rows[0].keys())
+        # Both reports' headers are asserted against the same filter dictionary they read; this fails when
+        # a declared column is added or dropped and nowhere else does. The literal count below is then the
+        # only thing that notices a column quietly losing its 'model' entry, which shrinks both sides
+        # together — it happens not to apply here, because genomic_sample_filters has no model gate.
+        self.assertEqual(header_row, list(genomic_sample_filters.keys()))
+        self.assertEqual(len(header_row), 130)
+
+    def test_only_the_wired_metadata_columns_are_populated(self):
+        path, rows = self.export('IGH_GEN_INFO_WIRED')
+        populated = {key: value for key, value in rows[0].items() if value not in ('', None)}
+        # The annotation path is rewritten to an absolute STATIC_LINK URL; the link itself is config, so it
+        # is asserted through that config value rather than hardcoded into this file.
+        expected_annotation = os.path.join(backend.app.config['STATIC_LINK'], 'study_data/Genomic/samples',
+                                           'Human', 'IGH_GEN_INFO_WIRED', 'samples_G001/anno.csv')
+        self.assertEqual(populated, {'sample_name': 'G001', 'annotation_path': expected_annotation,
+                                     'patient_name': 'P_G1', 'study_name': 'DIGBY_STUDY',
+                                     'dataset': 'IGH_GEN_INFO_WIRED'})
+
+    def test_a_recorded_http_annotation_path_is_left_as_it_is(self):
+        url = 'http://example.com/anno.csv'
+        path, rows = self.export('IGH_GEN_HTTP', {'G001': {'annotation_path': url}})
+        self.assertEqual(rows[0]['annotation_path'], url)
+
+    def test_a_missing_annotation_path_is_exported_as_an_empty_cell(self):
+        # find_genomic_samples logs the missing value and blanks it; the CSV must not carry 'None' or an
+        # empty path fragment into a client's download.
+        path, rows = self.export('IGH_GEN_NULL', {'G001': {}})
+        populated = {key: value for key, value in rows[0].items() if value not in ('', None)}
+        self.assertEqual(populated, {'sample_name': 'G001', 'patient_name': 'P_G1',
+                                     'study_name': 'DIGBY_STUDY', 'dataset': 'IGH_GEN_NULL'})
+        self.assertEqual(rows[0]['annotation_path'], '')
+
+    def test_dataset_is_a_declared_column_on_the_genomic_side(self):
+        # The counterpart to the repertoire pin in RepertoireSampleInfoTests, so the asymmetry is visible
+        # from one file rather than only discoverable by reading two reports.
+        path, rows = self.export('IGH_GEN_DATASET')
+        self.assertIn('dataset', list(rows[0].keys()))
+
+
+# ---------------------------------------------------------- genomic sample files ----------------
+
+
+class GenomicSampleFilesTests(DownloadReportFixture):
+    """The 'Sample files (ZIP)' choice archives the reference tree and recorded annotation files."""
+
+    def export(self, locus='IGH_GEN_FILES', reference=True):
+        self.genomic_dataset(locus, samples={'G001': {'annotation_path': 'samples_G001/anno.csv'}})
+        if reference:
+            self.seed_reference_files(locus)
+        result = download_gen_data.run('file', 'Human', [locus], [{'sample_name': 'G001'}], [], [],
+                                       {'type': 'Sample files (ZIP)', 'filters': []})
+        return self.artefact_path(result)
+
+    def test_reference_files_are_archived_with_no_leading_separator(self):
+        # The globs are absolute; the members are what a client will see, so they must not start with '/'.
+        members = self.zip_members(self.export('IGH_GEN_FILES_REF'))
+        root = 'study_data/Genomic/samples/Human/IGH_GEN_FILES_REF/'
+        self.assertEqual(members, [root + SPECIES + '_ref.fasta',
+                                   root + SPECIES + '_ref.gff3'])
+
+    def test_a_recorded_annotation_file_is_archived_under_the_reference_tree(self):
+        # The sample annotation file is reached through the rewritten path rather than by globbing, so its
+        # member name must match what the rewrite produced.
+        base = self.seed_reference_files('IGH_GEN_FILES_ANN')
+        write_file(base / 'samples_G001' / 'annotation.csv', 'anno')
+        members = self.zip_members(self.export('IGH_GEN_FILES_ANN'))
+        annotation_member = 'study_data/Genomic/samples/Human/' \
+            'IGH_GEN_FILES_ANN/samples_G001/annotation.csv'
+        self.assertIn(annotation_member, members)
+
+    def test_a_recorded_annotation_file_round_trips_to_its_content(self):
+        base = self.seed_reference_files('IGH_GEN_ROUND')
+        write_file(base / 'samples_G001' / 'annotation.csv', 'anno')
+        path = self.export('IGH_GEN_ROUND')
+        member = 'study_data/Genomic/samples/Human/IGH_GEN_ROUND/samples_G001/annotation.csv'
+        self.assertEqual(self.zip_member_content(path, member), 'anno')
+
+    def test_an_empty_static_tree_produces_an_empty_but_valid_archive(self):
+        # Nothing on disk to glob and nothing recorded: the archive is valid (just its end-of-archive
+        # record) rather than a crash or an invented listing, and must parse.
+        path = self.export('IGH_GEN_EMPTY_FILES', reference=False)
+        self.assertEqual(self.zip_members(path), [])
+        with zipfile.ZipFile(str(path)) as fo:
+            self.assertIsNone(fo.testzip())
+
+    def test_attachment_name_is_the_declared_one(self):
+        # The branch needs a selected sample to be reached at all, and the attachment name is part of the
+        # public contract. send_report is handed 'sample_data.zip' here, which is what a client will see;
+        # nothing is written under this locus, so only the name is pinned.
+        self.genomic_dataset('IGH_GEN_ATTACH', samples={'G001': {'annotation_path': 'samples_G001/anno.csv'}})
+        result = download_gen_data.run('file', 'Human', ['IGH_GEN_ATTACH'], [{'sample_name': 'G001'}], [], [],
+                                       {'type': 'Sample files (ZIP)', 'filters': []})
+        self.assertEqual(result['filename'], 'sample_data.zip')
+
+
+# --------------------------------------------------------- genomic sequence export --------------
+
+
+class GenomicSequenceTests(DownloadReportFixture):
+    """The two FASTA choices read different columns of the same reference rows."""
+
+    LOCUS = 'IGH_GEN_SEQ'
+    SAMPLE = 'G001'
+
+    def seed(self, alleles=None):
+        """One sample of a fresh genomic dataset holding ``{allele: (gene name, ungapped, gapped)}``."""
+
+        database = self.register_genomic_database(self.LOCUS)
+        samples = seed_genomic_samples(database, 'P_G1', {self.SAMPLE: {'annotation_path': 'anno.csv'}})
+        return seed_alleles_for_genomic(database, samples[self.SAMPLE],
+                                        alleles or {'IGHV3-5*01': (GENE_NAME, GENOMIC_SEQ, GENOMIC_GAPPED_SEQ)})
+
+    def export(self, choice, filters=None, sample_names=(SAMPLE,)):
+        """Run one FASTA choice against the dataset ``seed`` just created and read the records back.
+
+        ``sample_names`` is which ticked samples reach the query; seeding still decides the rows that exist.
+        """
+
+        samples = [{'sample_name': name} for name in sample_names]
+        params = {'type': choice, 'filters': filters or []}
+        result = download_gen_data.run('file', SPECIES, [self.LOCUS], samples, [], [], params)
+        return self.fasta_records(self.artefact_path(result))
+
+    def test_ungapped_reads_the_sequence_column(self):
+        # The two columns differ deliberately, so a report reading the wrong one cannot pass either case.
+        self.seed()
+        self.assertEqual(self.export('Ungapped sequences (FASTA)'),
+                         [('IGHV3-5*01|Human|IGH_GEN_SEQ', GENOMIC_SEQ)])
+
+    def test_gapped_reads_the_gapped_sequence_column(self):
+        self.seed()
+        self.assertEqual(self.export('Gapped sequences (FASTA)'),
+                         [('IGHV3-5*01|Human|IGH_GEN_SEQ', GENOMIC_GAPPED_SEQ)])
+
+    def test_record_identifiers_carry_name_species_dataset(self):
+        self.seed(TWO_GENOMIC_ALLELES)
+        self.assertEqual(self.export('Ungapped sequences (FASTA)'),
+                         [('IGHV3-5*01|Human|IGH_GEN_SEQ', GENOMIC_SEQ),
+                          ('IGHV9-9*01|Human|IGH_GEN_SEQ', PLAIN_SEQ)])
+
+    def test_attachment_name_carries_the_species(self):
+        self.seed()
+        result = download_gen_data.run('file', 'Human', [self.LOCUS], [{'sample_name': self.SAMPLE}], [], [],
+                                       {'type': 'Ungapped sequences (FASTA)', 'filters': []})
+        self.assertEqual(result['filename'], 'Human_sequences.fasta')
+
+    def test_selection_of_samples_does_not_narrow_sequence_rows(self):
+        # Finding 4 in the module docstring, genomic side: find_genomic_sequences takes datasets and filters
+        # only, so which sample is ticked changes nothing about which sequences come back. A run naming a
+        # sample that was never seeded returns the same records, which cannot be true if selection applied.
+        choice = 'Ungapped sequences (FASTA)'
+        self.seed()
+        named = self.export(choice, sample_names=[self.SAMPLE])
+        unknown = self.export(choice, sample_names=['G999'])
+        self.assertEqual(named, unknown)
+
+    def test_a_row_whose_selected_column_is_empty_is_skipped(self):
+        # An empty ungapped cell is skipped rather than written as an empty sequence; the export is then a
+        # valid but empty FASTA, which is what a client must be able to parse.
+        self.seed({'IGHV3-5*01': (GENE_NAME, '', GENOMIC_GAPPED_SEQ)})
+        self.assertEqual(self.export('Ungapped sequences (FASTA)'), [])
+
+    def test_a_filter_restricts_which_sequences_are_exported(self):
+        self.seed(TWO_GENOMIC_ALLELES)
+        gene_filter = {'field': 'gene_name', 'op': '==', 'value': OTHER_GENE_NAME}
+        records = self.export('Ungapped sequences (FASTA)', filters=[gene_filter])
+        self.assertEqual(records, [('IGHV9-9*01|Human|IGH_GEN_SEQ', PLAIN_SEQ)])
+
+    def test_a_filter_matching_nothing_exports_no_records(self):
+        self.seed()
+        name_filter = {'field': 'name', 'op': 'ilike', 'value': 'ZZZ%'}
+        records = self.export('Ungapped sequences (FASTA)', filters=[name_filter])
+        self.assertEqual(records, [])
+
+
+# ------------------------------------------------------------- download output -------------------
+
+
+class DownloadOutputTests(DownloadReportFixture):
+    """send_report's contract and the artefacts it points at, across both reports."""
+
+    def test_send_report_result_is_the_public_download_contract(self):
+        # The client gets status/filename/url; url is OUTPUT_REPORT_LINK plus the written file's name.
+        self.repertoire_dataset('IGH_OUTPUT', samples={'S001': {}})
+        result = download_rep_data.run('file', 'Human', [], [], ['IGH_OUTPUT'], self.selection('IGH_OUTPUT', 'S001'),
+                                       {'type': 'Sample info (CSV)', 'filters': []})
+        path = self.artefact_path(result)
+        self.assertEqual(set(result.keys()), {'status', 'filename', 'url'})
+        self.assertEqual(result['status'], 'ok')
+        self.assertTrue(path.exists())
+        self.assertEqual(result['url'], backend.app.config['OUTPUT_REPORT_LINK'] + os.path.basename(str(path)))
+
+    def test_each_run_writes_to_its_own_artefact_while_both_exist(self):
+        # make_output_file must not hand back the same name twice, or a second run would clobber the first
+        # client's download. Two runs of one report are the cheapest way to prove it.
+        self.repertoire_dataset('IGH_UNIQUE', samples={'S001': {}})
+        first = download_rep_data.run('file', 'Human', [], [], ['IGH_UNIQUE'], self.selection('IGH_UNIQUE', 'S001'),
+                                      {'type': 'Sample info (CSV)', 'filters': []})
+        second = download_rep_data.run('file', 'Human', [], [], ['IGH_UNIQUE'], self.selection('IGH_UNIQUE', 'S001'),
+                                       {'type': 'Sample info (CSV)', 'filters': []})
+        self.assertNotEqual(self.artefact_path(first), self.artefact_path(second))
+        self.assertTrue(self.artefact_path(first).exists())
+        self.assertTrue(self.artefact_path(second).exists())
+
+    def test_the_artefact_lands_under_output_path_with_a_matching_extension(self):
+        # A report writes only through make_output_file, so its artefact cannot appear anywhere else in the
+        # app's tree; asserting on that file's own name rather than the whole directory keeps this from
+        # turning into an assertion about other suites' leftovers.
+        self.genomic_dataset('IGH_OUTFILE', samples={'G001': {'annotation_path': 'samples_G001/anno.csv'}})
+        result = download_gen_data.run('file', 'Human', ['IGH_OUTFILE'], [{'sample_name': 'G001'}], [], [],
+                                       {'type': 'Sample info (CSV)', 'filters': []})
+        path = self.artefact_path(result)
+        self.assertEqual(path.parent, Path(backend.app.config['OUTPUT_PATH']))
+        self.assertEqual(path.suffix, '.csv')
+
+    def test_two_loci_do_not_share_static_files(self):
+        # The shared STATIC_PATH dependency stated in the module docstring, asserted rather than assumed: a
+        # run archives its own locus's tree and nothing else. Unregistered loci fail before any glob runs,
+        # which is the other half of the statement — the archive that comes back belongs to the first locus
+        # alone, and the second never gets one at all.
+        base = self.seed_reference_files('IGH_LOCUS_ONE')
+        write_file(base / 'samples_G001' / 'anno.csv', 'anno')
+        self.genomic_dataset('IGH_LOCUS_ONE', samples={'G001': {'annotation_path': 'samples_G001/anno.csv'}})
+        first = download_gen_data.run('file', 'Human', ['IGH_LOCUS_ONE'], [{'sample_name': 'G001'}], [], [],
+                                      {'type': 'Sample files (ZIP)', 'filters': []})
+        with self.assertRaises(BadRequest):
+            download_gen_data.run('file', 'Human', ['IGH_LOCUS_TWO'], [], [], [],
+                                  {'type': 'Sample files (ZIP)', 'filters': []})
+        members = self.zip_members(self.artefact_path(first))
+        root = 'study_data/Genomic/samples/Human/IGH_LOCUS_ONE/'
+        self.assertEqual(members, [root + SPECIES + '_ref.fasta', root + SPECIES + '_ref.gff3',
+                                   root + 'samples_G001/anno.csv'])
+
+
+if __name__ == '__main__':
+    unittest.main()
