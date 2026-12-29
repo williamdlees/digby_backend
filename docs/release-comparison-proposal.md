@@ -125,7 +125,8 @@ sample name `P1_I100_S1` (internal sample id `S100`). Request
 `/api/v1/airrseq/sample_metadata/Homo%20sapiens/IGH/P1_I100_S1` returned **200** with top-level key
 `Repertoire` and inner keys `data_processing`, `repertoire_description`, `repertoire_id`, `repertoire_name`,
 `sample`, `study`, `subject`. Using a non-`sample_name` identifier (the internal id, or a subject id in the
-sample position) returned **400** at reference level. Proposed concrete expected outcome for approval: 200 with
+sample position) returned **400** at reference level (re-verified during review;
+`prov/checks/d5_internal_id_output.txt`). Proposed concrete expected outcome for approval: 200 with
 exactly those seven `Repertoire` fields; 400 for identifiers that are not sample names. No payloads published.
 
 ### E. QTL
@@ -134,7 +135,7 @@ E1–E9 approved (stage 1 observations stand, including the bare-variant identif
 for approval** with the evidence below; the stage-1 framework-404 observation is superseded because the route
 was confirmed from the application's URL map rather than guessed.
 
-| ID | Operation | Status |
+| ID | Operation | Status after this stage |
 | --- | --- | --- |
 | E10 | Variant lookup route | **prepared for approval** — evidence below |
 
@@ -155,8 +156,9 @@ addition to the F7 sunburst). This stage identified representative tree scenario
 concrete expected outcomes, all **prepared for approval**:
 
 - **Selection rule (deterministic).** Representative ASCs must be genes present on both registered sources
-  with alleles on both: 90 such candidates exist in the approved snapshot. Rule: most combined alleles across
-  the two sources, then alphabetical — chosen **IGHV1-69** (76 airr alleles + 27 genomic functional alleles).
+  with more than one allele on each source: 90 such candidates exist in the approved snapshot. Rule: most
+  combined alleles across the two sources, then alphabetical — chosen **IGHV1-69** (76 airr alleles + 27 genomic
+  functional alleles).
   The rule is recorded so candidate-stage selection is reproducible and not re-chosen ad hoc.
 - **Representative tree.** `/api/refbook/asc_tree/Human/IGH/IGHV1-69` returned **200** with payload keys
   `asc`, `columns`, `duplicate_groups`, `gapped`, `informative_columns`, `labels`, `linkage`, `merges`,
@@ -164,11 +166,12 @@ concrete expected outcomes, all **prepared for approval**:
   `hamming_gapped`, `gapped` true. Dependencies: both the repertoire and genomic registries must be loaded
   (the tree merges alleles from both sources).
 - **Degenerate boundary.** Smallest shared gene by combined allele count is **IGHJ2** (2 airr + 1 genomic
-  functional): returned **200** with `labels` 1, `merges` 0, `order` 1, `columns` 53, `metric` `edit`,
-  `gapped` false. The metric changes with data shape (`hamming_gapped` vs `edit`) — that difference must be
-  compared exactly at candidate stage, not normalized away.
-- **Negative case.** Unknown ASC name returned **404** (both runs; the control request for IGHV1-69 reproduced
-  identical counts in a second independent process run).
+  functional; three genes tie at three combined alleles — `IGHJ2`, `IGHV3-19`, `IGHV3-NL1` — resolved
+  alphabetically per the selection rule): returned **200** with `labels` 1, `merges` 0, `order` 1, `columns`
+  53, `metric` `edit`, `gapped` false. The metric changes with data shape (`hamming_gapped` vs `edit`) — that
+  difference must be compared exactly at candidate stage, not normalized away.
+- **Negative case.** Unknown ASC name returned **404** at reference level (observed in the initial probe run);
+  a second independent process run re-ran the IGHV1-69 control request and reproduced identical counts.
 - Proposed concrete expected outcomes for approval: the exact key sets and counts above at reference level, to
   be compared exactly (first) against the candidate revision.
 
@@ -210,7 +213,8 @@ Derived expected records (pending approval; from code inspection, not execution)
   papered over with a synthetic novel case that has not been designed yet.
 
 **G2 — genomic builder fixture.** Input tree: `dataset.yml` (`Reference_set_version`, `Reference_sets`,
-`Studies` with the four required per-study keys; no `Reference_assemblies`, so dummy-reference behavior is a
+`Studies` with the five required per-study keys (`annotation_method`, `annotation_reference`, `metadata_file`,
+`annotation_file`, `bam_dir`); no `Reference_assemblies`, so dummy-reference behavior is a
 comparison check), `fixture_ref.fasta` (three records, including `IGHV3-16*01` **gapped with `.` markers** —
 required for V-sequences — and non-V genes without gaps), `metadata.csv` covering all 93 required_fields
 columns (study/patient/sample/tissuepro/seqprotocol/datapro groups; ontology JSON objects for species and
@@ -234,9 +238,9 @@ a pass; no mock counts. H2 runs only after all approvals.
 
 Unchanged from stage 1: SQLite-only on Sandcastle Linux (MySQL out of scope); report testing and background
 processing excluded by decision and not inferred from anywhere in this document. One **out-of-scope
-observation** is recorded for a future ticket, not fixed here: a leftover interactive `breakpoint()` at
-`api/genomic/genomic.py:349` in the candidate revision — it must not fire during comparisons, but its presence
-is a defect signal worth reporting separately.
+observation** has been reported as issue #107, not fixed here: a leftover interactive `breakpoint()` at
+`api/genomic/genomic.py:350` — present in both the reference revision and current master; it must not fire
+during comparisons, but its presence is a defect signal.
 
 ## Boundary-case inventory — real data versus synthetic, reported separately
 
@@ -247,7 +251,7 @@ snapshot:
 | Case | Real-data coverage (approved snapshot) | Status |
 | --- | --- | --- |
 | Multi-sample subjects (repertoire) | 12 subjects with >1 sample (`14711`, `26712`, `29612`, `30512`, `31012`, `34012`, `43113`, `43213`, `M2`–`M5`) | verifiable on real data (B boundary) |
-| Novel alleles (repertoire) | 550 rows with `allele.novel=1`; the API novels endpoint `/api/repseq/novels/Human/IGH` returns 95 IGH novel-allele keys; confidence categories include `Novel AA` (89), `Deletion on other chromosome` (41), `Inferred allele on both chromosomes` (2524) | verifiable on real data |
+| Novel alleles (repertoire) | 550 rows with `allele.novel=1`; the API novels endpoint `/api/repseq/novels/Human/IGH` returns 95 IGH novel-allele keys; allele-confidence report categories include `Novel AA` (89), `Deletion on other chromosome` (41), `Inferred allele on both chromosomes` (2524) | verifiable on real data |
 | Haplotype files | 1214 rows; haplotypes present for 786 distinct samples | verifiable on real data |
 | Novel genomic sequences | 714 rows with `novel=1` vs 3077 normal (`novel=0, deleted=0`) | verifiable on real data (C boundary) |
 | Deleted genomic sequences | **zero** rows with `deleted=1` in the genomic snapshot | **gap** — synthetic fixtures (G2) required; semantics unverified until then |
