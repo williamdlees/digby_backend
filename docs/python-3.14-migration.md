@@ -130,6 +130,14 @@ inventories deferred to the group migrations — is documented in [the web /
 authentication / database stack compatibility review](web-auth-db-compatibility.md).
 That document is likewise a record of measurements, not an approval.
 
+The version-compatibility review for the numerical/model library group — which
+pins can move together to Python 3.14-supported releases, what was measured on
+the intermediate stack across metadata, filtering, genotype, QTL, builder and
+registered-report scenarios, and the coupled constraints (receptor-utils vs
+biopython) carried forward to issue #45 — is documented in [the numerical and
+model library compatibility review](num-model-compatibility.md). That document
+is likewise a record of measurements, not an approval.
+
 Validate database startup and write/commit behavior on disposable development
 copies. Application startup can update older schemas. Retaining an old Python
 environment is not sufficient rollback protection if the new runtime changes
