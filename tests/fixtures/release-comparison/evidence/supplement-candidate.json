@@ -1,0 +1,82 @@
+{
+ "meta": {
+  "app_loaded": true,
+  "sql_sample_count": 1209
+ },
+ "scenarios": {
+  "B1c": {
+   "total_items": 1209,
+   "pages": 121,
+   "page_len": 10,
+   "sql_agrees": true,
+   "status": 200
+  },
+  "B2c": {
+   "total_items": 1,
+   "names": [
+    "P1_I100_S1"
+   ],
+   "status": 200
+  },
+  "B3c": {
+   "total_items": null,
+   "pages": null,
+   "raw_shape": "int('')",
+   "status": 200
+  },
+  "M5b": {
+   "top_keys": [
+    "GenotypeSet"
+   ],
+   "has_genotypeset": true,
+   "sha256": "e69fb8f079ceb0edd04bbdb565104c6a5be95d7473a3794df0cfddbbf0b4c630",
+   "sql_facts": {
+    "samples": [
+     [
+      "P10_I5",
+      "M5_cln",
+      "samples/P10/P10_I5_S2/P10_I5_S2_genotype.tsv",
+      2
+     ],
+     [
+      "P10_I5",
+      "M5_lesion",
+      "samples/P10/P10_I5_S3/P10_I5_S3_genotype.tsv",
+      2
+     ]
+    ],
+    "allele_counts": {
+     "P10_I5_S2": 106,
+     "P10_I5_S3": 103
+    },
+    "multi_subjects": [
+     "14711",
+     "26712",
+     "29612",
+     "30512",
+     "31012",
+     "34012",
+     "43113",
+     "43213",
+     "M2",
+     "M3",
+     "M4",
+     "M5"
+    ],
+    "multi_count": 12
+   },
+   "status": 200
+  },
+  "DEC_single": {
+   "decimal_warning": 0,
+   "seen_multiply": 0,
+   "sha256": "48b06535ce139d0a2d5a8809b2c6bb4914e45635dfe9b3deae93955171c97a09",
+   "status": 200
+  },
+  "DEC_all": {
+   "decimal_warning": 0,
+   "seen_multiply": 74,
+   "status": 200
+  }
+ }
+}
