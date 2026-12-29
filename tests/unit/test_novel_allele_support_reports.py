@@ -131,6 +131,17 @@ BOTH_READ_LENGTHS = READ_LENGTH_OPTIONS[1]
 CSV_HEADER_NOVEL_SAMPLES = ['name', 'sample', 'novel_count', 'total_count']
 CSV_HEADER_NOVEL_HAPLOTYPES = ['name', 'sample', 'hap_gene', 'counts', 'novel_count', 'total_count']
 
+NOVEL_SAMPLES_ATTACHMENT = '%s_novels_in_samples.csv' % SPECIES
+NOVEL_HAPLOTYPES_ATTACHMENT = '%s_haplotypes_in_samples.csv' % SPECIES
+
+# The two registered reports as one table: the module to run, the header line its CSV carries and
+# the attachment name send_report advertises. Scenarios that need both reports at once iterate this
+# so an edit to either catalogue entry surfaces in every scenario instead of half of them.
+REPORT_CASES = (
+    (novel_samples, CSV_HEADER_NOVEL_SAMPLES, NOVEL_SAMPLES_ATTACHMENT),
+    (novel_haplotypes, CSV_HEADER_NOVEL_HAPLOTYPES, NOVEL_HAPLOTYPES_ATTACHMENT),
+)
+
 
 def sample_dict(name='S1', dataset='IGH'):
     """A repertoire sample dict exactly as the report runner receives one."""
@@ -175,9 +186,11 @@ class RepertoireDatabase(InMemoryDatabase):
     def __init__(self):
         super().__init__(Base)
         # Sample.patient_id/study_id/seq_protocol_id/tissue_pro_id/data_pro_id are non-nullable, so
-        # each seeded sample hangs off its own study/patient (see seed_support_subject); these three
-        # join rows are shared. The protocol row here is the complete_sequences-NULL default; per-sample
-        # protocols with explicit read lengths are added by the seeding helper below instead.
+        # every seeded sample can only hang off rows that already exist: seed_support_subject()
+        # creates one shared Study/Patient per invocation (see that helper), and the three join rows
+        # below serve every assignment in this database. The protocol row here is the
+        # complete_sequences-NULL default; assignments with an explicit read length get their own
+        # protocol row there instead.
         self._join_ids = {row.__table__.name: row.id for row in
                           (self.seed(SeqProtocol()), self.seed(TissuePro()), self.seed(DataPro()))}
 
@@ -196,6 +209,8 @@ def seed_support_subject(db, assignments):
 
     join_ids = db.join_ids()
     study_row = db.seed(Study(study_name='DIGBY_STUDY'))
+    # One shared Study/Patient row per invocation; every assignment in the call hangs off it. The
+    # patient name is only a unique label — no report path here reads that column back.
     patient_row = db.seed(Patient(patient_name=assignments[0][0], study_id=study_row.id))
     samples = {}
     for name, read_length_protocol in assignments:
@@ -295,10 +310,10 @@ class SupportReportFixture(unittest.TestCase):
         """The report file send_report's url points at; the link is config plus a unique basename."""
 
         path = os.path.join(backend.app.config['OUTPUT_PATH'], os.path.basename(result['url']))
-        self.assertTrue(os.path.exists(path), "Missing output artifact: %s" % path)
+        self.assertTrue(os.path.exists(path), "Missing output artefact: %s" % path)
         return path
 
-    def artifact_bytes(self, result):
+    def artefact_bytes(self, result):
         with open(self.artefact(result), 'rb') as fo:
             return fo.read()
 
@@ -391,14 +406,11 @@ class RegistryResolutionTests(unittest.TestCase):
                 self.assertEqual(params['read_length']['options'], READ_LENGTH_OPTIONS)
 
     def test_read_length_options_line_up_with_the_substring_filter(self):
-        # Only the first declared option contains 'Only'; both modules substring-match against it, so
-        # the second option must pass through untouched.
-        for name in ('novel_samples', 'novel_haplotypes'):
-            options = self.declared_params(name)['read_length']['options']
-            with self.subTest(report=name):
-                self.assertEqual(options, READ_LENGTH_OPTIONS)
-                self.assertIn('Only', ONLY_READ_LENGTHS)
-                self.assertNotIn('Only', BOTH_READ_LENGTHS)
+        # run() substring-matches read_length against 'Only'; only the first declared option may
+        # contain it, so BOTH_READ_LENGTHS must pass through untouched. The declared option list
+        # itself is pinned by test_declared_selector_options_are_the_ones_run_compares_for.
+        self.assertIn('Only', ONLY_READ_LENGTHS)
+        self.assertNotIn('Only', BOTH_READ_LENGTHS)
 
     def test_registered_name_resolves_to_the_real_report_module(self):
         for name, module in (('novel_samples', novel_samples), ('novel_haplotypes', novel_haplotypes)):
@@ -428,27 +440,25 @@ class SupportReportValidationTests(SupportReportFixture):
                                    self.support_params())
                     self.assertEqual(ctx.exception.description, 'Invalid format requested')
 
-    def test_empty_selection_produces_an_empty_artifact(self):
+    def test_empty_selection_produces_an_empty_artefact(self):
         # write_csv returns without writing when rows are empty, so an empty selection is a 0-byte
         # file — not even a header row. Distinct from sequence_search's placeholder behaviour; pinned
         # here as the contract for these two reports.
-        for module, attachment in ((novel_samples, '%s_novels_in_samples.csv' % SPECIES),
-                                   (novel_haplotypes, '%s_haplotypes_in_samples.csv' % SPECIES)):
+        for module, _header, attachment in REPORT_CASES:
             result = self.run_report(module)
             self.assertEqual(result['status'], 'ok')
             self.assertEqual(result['filename'], attachment)
-            self.assertEqual(self.artifact_bytes(result), b'')
+            self.assertEqual(self.artefact_bytes(result), b'')
 
-    def test_unselected_sample_names_produce_an_empty_artifact(self):
+    def test_unselected_sample_names_produce_an_empty_artefact(self):
         # A selection naming samples that no dataset carries contributes nothing to any block.
         db = self.repertoire_dataset()
         seed_support_subject(db, [('S1', 'full')])
         rep_samples = [sample_dict(name='NOPE')]
-        for module, attachment in ((novel_samples, '%s_novels_in_samples.csv' % SPECIES),
-                                   (novel_haplotypes, '%s_haplotypes_in_samples.csv' % SPECIES)):
+        for module, _header, attachment in REPORT_CASES:
             result = self.run_report(module, rep_samples=rep_samples)
             self.assertEqual(result['status'], 'ok')
-            self.assertEqual(self.artifact_bytes(result), b'')
+            self.assertEqual(self.artefact_bytes(result), b'')
 
 
 class NovelSamplesContentTests(SupportReportFixture):
@@ -552,7 +562,7 @@ class NovelSamplesContentTests(SupportReportFixture):
         # whole IGHD5-18 gene disappears from wanted_genes and its novel inference with it. The empty
         # row list means write_csv writes nothing, so this pins a 0-byte artefact rather than a
         # header-only file.
-        self.assertEqual(self.artifact_bytes(result), b'')
+        self.assertEqual(self.artefact_bytes(result), b'')
 
     def test_pseudo_genes_are_included_when_requested(self):
         db = self.repertoire_dataset()
@@ -640,7 +650,7 @@ class NovelHaplotypesContentTests(SupportReportFixture):
              'counts': 'IGHV3-20*NOV1 (4), IGHK*02 (2)', 'novel_count': '4', 'total_count': '6'},
         ])
 
-    def test_novel_without_haplotype_evidence_produces_empty_artifact(self):
+    def test_novel_without_haplotype_evidence_produces_empty_artefact(self):
         # The report starts from novel alleles with measurements; a novel with no evidence record
         # contributes no rows at all, and write_csv leaves the artefact empty.
         db = self.repertoire_dataset()
@@ -650,8 +660,8 @@ class NovelHaplotypesContentTests(SupportReportFixture):
 
         result = self.run_novel_haplotypes([sample_dict(name='S1')])
         self.assertEqual(result['status'], 'ok')
-        self.assertEqual(result['filename'], '%s_haplotypes_in_samples.csv' % SPECIES)
-        self.assertEqual(self.artifact_bytes(result), b'')
+        self.assertEqual(result['filename'], NOVEL_HAPLOTYPES_ATTACHMENT)
+        self.assertEqual(self.artefact_bytes(result), b'')
 
     def test_evidence_without_measurement_does_not_surface_the_novel(self):
         # The novels query joins AllelesSample, so an evidence record alone can never bring a novel
@@ -808,8 +818,7 @@ class DocumentedNoOpParametersTests(SupportReportFixture):
         rep_samples = [sample_dict(name='S1'), sample_dict(name='S2')]
         return db, samples, nov1, nov2, rep_samples
 
-    def report_rows(self, module, rep_samples, params):
-        header = CSV_HEADER_NOVEL_SAMPLES if module is novel_samples else CSV_HEADER_NOVEL_HAPLOTYPES
+    def report_rows(self, module, rep_samples, params, header):
         result = self.run_report(module, rep_samples=rep_samples, params=params)
         return self.csv_rows(result, header=header)
 
@@ -817,11 +826,11 @@ class DocumentedNoOpParametersTests(SupportReportFixture):
         """Run both reports with baseline and variant parameters; assert identical sorted rows."""
 
         _db, _samples, _nov1, _nov2, rep_samples = self.seed_shared_dataset()
-        for module in (novel_samples, novel_haplotypes):
+        for module, header, _attachment in REPORT_CASES:
             baseline = self.sort_rows(
-                self.report_rows(module, rep_samples, self.support_params(**baseline_params)))
+                self.report_rows(module, rep_samples, self.support_params(**baseline_params), header))
             variant = self.sort_rows(
-                self.report_rows(module, rep_samples, self.support_params(**variant_params)))
+                self.report_rows(module, rep_samples, self.support_params(**variant_params), header))
             self.assertEqual(baseline, variant,
                              "%s changed output for %s" % (baseline_params, module.__name__))
 
@@ -843,9 +852,8 @@ class DocumentedNoOpParametersTests(SupportReportFixture):
         # must not add or remove rows anywhere in the output.
         _db, _samples, _nov1, _nov2, rep_samples = self.seed_shared_dataset()
         params = self.support_params()
-        for module, header in ((novel_samples, CSV_HEADER_NOVEL_SAMPLES),
-                               (novel_haplotypes, CSV_HEADER_NOVEL_HAPLOTYPES)):
-            baseline = self.sort_rows(self.report_rows(module, rep_samples, params))
+        for module, header, _attachment in REPORT_CASES:
+            baseline = self.sort_rows(self.report_rows(module, rep_samples, params, header))
             populated = self.sort_rows(
                 self.csv_rows(module.run('xls', SPECIES, ['GDS1'], [{'sample_name': 'GS1'}],
                                          [{'dataset': 'IGH'}], rep_samples, params), header=header))
@@ -866,21 +874,19 @@ class ArtefactContractTests(SupportReportFixture):
     def test_attachment_metadata_for_each_report(self):
         self.seed_baseline()
         rep_samples = [sample_dict(name='S1')]
-        expectations = ((novel_samples, '%s_novels_in_samples.csv'),
-                        (novel_haplotypes, '%s_haplotypes_in_samples.csv'))
-        for module, attachment_template in expectations:
+        for module, _header, attachment in REPORT_CASES:
             with self.subTest(report=module.__name__):
                 result = self.run_report(module, rep_samples=rep_samples)
                 self.assertEqual(result['status'], 'ok')
                 # attachment_filename is metadata only; the url points at the unique temp basename.
-                self.assertEqual(result['filename'], attachment_template % SPECIES)
+                self.assertEqual(result['filename'], attachment)
                 link = backend.app.config['OUTPUT_REPORT_LINK']
                 self.assertTrue(result['url'].startswith(link))
-                artifact = self.artefact(result)
-                self.assertEqual(os.path.basename(result['url']), os.path.basename(artifact))
+                artefact_path = self.artefact(result)
+                self.assertEqual(os.path.basename(result['url']), os.path.basename(artefact_path))
                 # The registry declares only 'xls' while both modules write CSV artefacts under a
                 # '.csv' suffix; pinned here as the current contract, not silently fixed.
-                self.assertTrue(artifact.endswith('.csv'))
+                self.assertTrue(artefact_path.endswith('.csv'))
 
     def test_integer_counts_render_without_decimal_point(self):
         # Neither report emits float output: counts are Integer columns written plainly. If this ever
@@ -900,7 +906,7 @@ class ArtefactContractTests(SupportReportFixture):
         self.seed_baseline()
         result = self.run_novel_haplotypes([sample_dict(name='S1')])
         counts_string = 'IGHV3-20*NOV1 (4), IGHK*02 (2)'
-        raw_bytes = self.artifact_bytes(result)
+        raw_bytes = self.artefact_bytes(result)
         quoted = ('"%s"' % counts_string).encode('utf-8')
         self.assertIn(quoted, raw_bytes)
         rows = self.csv_rows(result, header=CSV_HEADER_NOVEL_HAPLOTYPES)
