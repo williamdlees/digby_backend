@@ -154,7 +154,7 @@ snapshot's annotation BED files and dbSNP table under `QTL/annotation` and `QTL/
 | E5 | Variant detail for a bare variant identifier (`igh_61383`) | Variant, contig, position and maf; the identifier is bare and the contig is a separate field | 200 | proposed |
 | E6 | Region around that variant | Window of documented size centred on the variant | 200 with a 20000-position window | proposed |
 | E7 | Gene summary for the locus | Feature and gene breakdown with scanned count | 200 | proposed |
-| E8 | Pairing variants without the required selector argument | Validation failure naming the allowed values | 400, `conditional must be one of P(J|D), P(D|J)` | proposed |
+| E8 | Pairing variants without the required selector argument | Validation failure naming the allowed values | 400, `conditional must be one of P(J\|D), P(D\|J)` | proposed |
 | E9 | Search with an empty query | Empty result set rather than an error | 200 with empty variant and gene lists | proposed |
 | E10 | Variant lookup route | Needs the exact deployed path and argument shape confirmed; the attempted URL returned a framework 404 page | Framework 404 HTML | unverified |
 
