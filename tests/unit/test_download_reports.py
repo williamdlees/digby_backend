@@ -129,6 +129,11 @@ SPECIES = 'Human'
 DECLARED_CHOICES = ('Sample info (CSV)', 'Sample files (ZIP)', 'Gapped sequences (FASTA)',
                     'Ungapped sequences (FASTA)')
 
+#: The artefact extension each declared choice must produce, keyed by choice. Both dispatch suites assert
+#: against it, so adding or renaming a choice is one edit here rather than two per report.
+ARTEFACT_SUFFIXES = {'Sample info (CSV)': '.csv', 'Sample files (ZIP)': '.zip',
+                     'Gapped sequences (FASTA)': '.fasta', 'Ungapped sequences (FASTA)': '.fasta'}
+
 GENE_NAME = 'IGHV3-5'
 OTHER_GENE_NAME = 'IGHV9-9'
 GENE_TYPE = 'V'
@@ -140,6 +145,11 @@ PLAIN_SEQ = 'CCCCBBBBBBCC'                                      # no dots: both 
 
 GENOMIC_SEQ = 'ACGTAAAA'
 GENOMIC_GAPPED_SEQ = 'A.GCTACA.AAAA'
+
+#: The annotation file genomic samples record and the 'Sample files' branch archives, relative to the
+#: dataset's sample directory. Cases that need a real file on disk write this one name; cases that only
+#: seed metadata use it too, so one fixture concept has one spelling here.
+ANNOTATION_FILE = 'samples_G001/annotation.csv'
 
 #: One allele under the report's default gene and one under a second gene: the cases that need two rows
 #: seed this set rather than a hand-written dict, so every such case agrees on what the second allele is.
@@ -257,10 +267,21 @@ def write_file(path, content):
     return Path(path)
 
 
+def genomic_sample_tree(locus):
+    """Path components of one genomic dataset's sample tree, relative to STATIC_PATH or STATIC_LINK.
+
+    download_gen_data globs that tree on disk and find_genomic_samples rewrites a recorded annotation_path
+    into a STATIC_LINK URL under it, so archive members, the exported column value and the directory walk
+    all name the same place. One function states it, rather than each case retyping the components.
+    """
+
+    return ('study_data', 'Genomic', 'samples', SPECIES, locus)
+
+
 def static_genomic_samples_root(locus):
     """The directory download_gen_data globs for a species' reference tree."""
 
-    return (Path(backend.app.config['STATIC_PATH']) / 'study_data' / 'Genomic' / 'samples' / SPECIES / locus)
+    return Path(backend.app.config['STATIC_PATH'], *genomic_sample_tree(locus))
 
 
 # --------------------------------------------------------------------------- providers ------------
@@ -420,8 +441,8 @@ class DownloadReportFixture(unittest.TestCase):
         """
 
         base = static_genomic_samples_root(locus)
-        write_file(base / (SPECIES + '_ref.fasta'), 'ref')
-        write_file(base / (SPECIES + '_ref.gff3'), 'gff')
+        write_file(base / f'{SPECIES}_ref.fasta', 'ref')
+        write_file(base / f'{SPECIES}_ref.gff3', 'gff')
         return base
 
     @staticmethod
@@ -507,7 +528,7 @@ class RegistryResolutionTests(unittest.TestCase):
         for name in ('download_rep_data', 'download_gen_data'):
             params = reports[name]['params']
             with self.subTest(report=name):
-                self.assertEqual(len(params), 1, '%s declares %d parameters' % (name, len(params)))
+                self.assertEqual(len(params), 1, f'{name} declares {len(params)} parameters')
                 self.assertEqual([p['id'] for p in params], ['type'])
                 self.assertEqual(reports[name]['title'], 'Download Data')
                 self.assertEqual(params[0]['type'], 'select')
@@ -519,7 +540,7 @@ class RegistryResolutionTests(unittest.TestCase):
         # code under test are not looking at each other.
         for name, module in (('download_rep_data', download_rep_data),
                              ('download_gen_data', download_gen_data)):
-            self.assertIs(importlib.import_module('api.reports.%s' % name), module)
+            self.assertIs(importlib.import_module(f'api.reports.{name}'), module)
 
     def test_run_signatures_match_the_celery_dispatch_contract(self):
         # extensions.run_report imports api.reports.<name> and calls
@@ -564,12 +585,10 @@ class RepertoireDispatchTests(DownloadReportFixture):
     def test_the_artefact_extension_matches_the_declared_choice(self):
         # The registry says CSV/ZIP/FASTA; the written file must be of that kind, not merely have an
         # extension picked for it.
-        expected = {'Sample info (CSV)': '.csv', 'Sample files (ZIP)': '.zip',
-                    'Gapped sequences (FASTA)': '.fasta', 'Ungapped sequences (FASTA)': '.fasta'}
         for choice in DECLARED_CHOICES:
             with self.subTest(choice=choice):
                 path = self.artefact_path(self.export_choice(choice))
-                self.assertEqual(path.suffix, expected[choice], choice)
+                self.assertEqual(path.suffix, ARTEFACT_SUFFIXES[choice], choice)
 
     def test_an_unsupported_choice_is_rejected_before_anything_is_written(self):
         # A label outside the four declared choices must fail cleanly and leave no artefact behind, or a
@@ -860,7 +879,7 @@ class GenomicDispatchTests(DownloadReportFixture):
 
     def seed_dataset(self, locus='IGH'):
         database = self.register_genomic_database(locus)
-        samples = seed_genomic_samples(database, 'P_G1', {'G001': {'annotation_path': 'samples_G001/anno.csv'}})
+        samples = seed_genomic_samples(database, 'P_G1', {'G001': {'annotation_path': ANNOTATION_FILE}})
         self.genomic_alleles(database, 'G001', {'IGHV3-5*01': (GENE_NAME, GENOMIC_SEQ, GENOMIC_GAPPED_SEQ)})
         return samples
 
@@ -879,14 +898,13 @@ class GenomicDispatchTests(DownloadReportFixture):
                 self.assertTrue(self.artefact_path(result).exists())
 
     def test_the_artefact_extension_matches_the_declared_choice(self):
-        expected = {'Sample info (CSV)': '.csv', 'Sample files (ZIP)': '.zip',
-                    'Gapped sequences (FASTA)': '.fasta', 'Ungapped sequences (FASTA)': '.fasta'}
         for choice in DECLARED_CHOICES:
             with self.subTest(choice=choice):
-                self.assertEqual(self.artefact_path(self.export_choice(choice)).suffix, expected[choice], choice)
+                path = self.artefact_path(self.export_choice(choice))
+                self.assertEqual(path.suffix, ARTEFACT_SUFFIXES[choice], choice)
 
     def test_an_unsupported_choice_is_rejected_before_anything_is_written(self):
-        self.genomic_dataset('IGH_UNSUPPORTED', samples={'G001': {'annotation_path': 'samples_G001/anno.csv'}})
+        self.genomic_dataset('IGH_UNSUPPORTED', samples={'G001': {'annotation_path': ANNOTATION_FILE}})
         before = set(os.listdir(backend.app.config['OUTPUT_PATH']))
         with self.assertRaises(BadRequest) as ctx:
             download_gen_data.run('file', 'Human', ['IGH_UNSUPPORTED'], [{'sample_name': 'G001'}], [], [],
@@ -895,7 +913,7 @@ class GenomicDispatchTests(DownloadReportFixture):
         self.assertEqual(set(os.listdir(backend.app.config['OUTPUT_PATH'])), before)
 
     def test_no_samples_selected_is_rejected(self):
-        self.genomic_dataset('IGH_NO_SAMPLES', samples={'G001': {'annotation_path': 'samples_G001/anno.csv'}})
+        self.genomic_dataset('IGH_NO_SAMPLES', samples={'G001': {'annotation_path': ANNOTATION_FILE}})
         with self.assertRaises(BadRequest) as ctx:
             download_gen_data.run('file', 'Human', ['IGH_NO_SAMPLES'], [], [], [],
                                   {'type': 'Sample info (CSV)', 'filters': []})
@@ -910,34 +928,38 @@ class GenomicSampleInfoTests(DownloadReportFixture):
 
     def export(self, locus='IGH_GEN_INFO', columns=None, subject='P_G1'):
         self.genomic_dataset(locus, subject=subject,
-                             samples=columns or {'G001': {'annotation_path': 'samples_G001/anno.csv'}})
+                             samples=columns or {'G001': {'annotation_path': ANNOTATION_FILE}})
         result = download_gen_data.run('file', 'Human', [locus], [{'sample_name': 'G001'}], [], [],
                                        {'type': 'Sample info (CSV)', 'filters': []})
-        return self.artefact_path(result), self.csv_rows(self.artefact_path(result))
+        path = self.artefact_path(result)
+        return path, self.csv_rows(path)
 
     def test_header_row_is_the_declared_column_set(self):
         path, rows = self.export('IGH_GEN_INFO_HEADER')
         header_row = list(rows[0].keys())
-        # Both reports' headers are asserted against the same filter dictionary they read; this fails when
-        # a declared column is added or dropped and nowhere else does. The literal count below is then the
-        # only thing that notices a column quietly losing its 'model' entry, which shrinks both sides
-        # together — it happens not to apply here, because genomic_sample_filters has no model gate.
+        # Both reports' headers are asserted against the same filter dictionary they read, so this fails when
+        # a declared column is added or dropped. Unlike the repertoire side, these headers are the dictionary's
+        # keys rather than its model-gated entries — one entry ('dataset') has no model because
+        # find_genomic_samples sets that column itself — so a column losing its 'model' gate would shrink
+        # neither side here and the report would simply stop querying it. The literal count is pinned so a key
+        # appearing or vanishing on its own still fails.
         self.assertEqual(header_row, list(genomic_sample_filters.keys()))
         self.assertEqual(len(header_row), 130)
 
     def test_only_the_wired_metadata_columns_are_populated(self):
-        path, rows = self.export('IGH_GEN_INFO_WIRED')
+        locus = 'IGH_GEN_INFO_WIRED'
+        path, rows = self.export(locus)
         populated = {key: value for key, value in rows[0].items() if value not in ('', None)}
         # The annotation path is rewritten to an absolute STATIC_LINK URL; the link itself is config, so it
         # is asserted through that config value rather than hardcoded into this file.
-        expected_annotation = os.path.join(backend.app.config['STATIC_LINK'], 'study_data/Genomic/samples',
-                                           'Human', 'IGH_GEN_INFO_WIRED', 'samples_G001/anno.csv')
+        expected_annotation = os.path.join(backend.app.config['STATIC_LINK'], *genomic_sample_tree(locus),
+                                           ANNOTATION_FILE)
         self.assertEqual(populated, {'sample_name': 'G001', 'annotation_path': expected_annotation,
                                      'patient_name': 'P_G1', 'study_name': 'DIGBY_STUDY',
-                                     'dataset': 'IGH_GEN_INFO_WIRED'})
+                                     'dataset': locus})
 
     def test_a_recorded_http_annotation_path_is_left_as_it_is(self):
-        url = 'http://example.com/anno.csv'
+        url = f'http://example.com/{Path(ANNOTATION_FILE).name}'
         path, rows = self.export('IGH_GEN_HTTP', {'G001': {'annotation_path': url}})
         self.assertEqual(rows[0]['annotation_path'], url)
 
@@ -964,7 +986,9 @@ class GenomicSampleFilesTests(DownloadReportFixture):
     """The 'Sample files (ZIP)' choice archives the reference tree and recorded annotation files."""
 
     def export(self, locus='IGH_GEN_FILES', reference=True):
-        self.genomic_dataset(locus, samples={'G001': {'annotation_path': 'samples_G001/anno.csv'}})
+        # The recorded value names the file actually written below, so these cases exercise a recorded
+        # annotation path resolving to a real archive member rather than a bare directory walk.
+        self.genomic_dataset(locus, samples={'G001': {'annotation_path': ANNOTATION_FILE}})
         if reference:
             self.seed_reference_files(locus)
         result = download_gen_data.run('file', 'Human', [locus], [{'sample_name': 'G001'}], [], [],
@@ -974,25 +998,23 @@ class GenomicSampleFilesTests(DownloadReportFixture):
     def test_reference_files_are_archived_with_no_leading_separator(self):
         # The globs are absolute; the members are what a client will see, so they must not start with '/'.
         members = self.zip_members(self.export('IGH_GEN_FILES_REF'))
-        root = 'study_data/Genomic/samples/Human/IGH_GEN_FILES_REF/'
-        self.assertEqual(members, [root + SPECIES + '_ref.fasta',
-                                   root + SPECIES + '_ref.gff3'])
+        prefix = '/'.join(genomic_sample_tree('IGH_GEN_FILES_REF')) + '/'
+        self.assertEqual(members, [f'{prefix}{SPECIES}_ref.fasta', f'{prefix}{SPECIES}_ref.gff3'])
 
     def test_a_recorded_annotation_file_is_archived_under_the_reference_tree(self):
         # The sample annotation file is reached through the rewritten path rather than by globbing, so its
         # member name must match what the rewrite produced.
         base = self.seed_reference_files('IGH_GEN_FILES_ANN')
-        write_file(base / 'samples_G001' / 'annotation.csv', 'anno')
+        write_file(base / ANNOTATION_FILE, 'anno')
         members = self.zip_members(self.export('IGH_GEN_FILES_ANN'))
-        annotation_member = 'study_data/Genomic/samples/Human/' \
-            'IGH_GEN_FILES_ANN/samples_G001/annotation.csv'
+        annotation_member = '/'.join(genomic_sample_tree('IGH_GEN_FILES_ANN')) + f'/{ANNOTATION_FILE}'
         self.assertIn(annotation_member, members)
 
     def test_a_recorded_annotation_file_round_trips_to_its_content(self):
         base = self.seed_reference_files('IGH_GEN_ROUND')
-        write_file(base / 'samples_G001' / 'annotation.csv', 'anno')
+        write_file(base / ANNOTATION_FILE, 'anno')
         path = self.export('IGH_GEN_ROUND')
-        member = 'study_data/Genomic/samples/Human/IGH_GEN_ROUND/samples_G001/annotation.csv'
+        member = '/'.join(genomic_sample_tree('IGH_GEN_ROUND')) + f'/{ANNOTATION_FILE}'
         self.assertEqual(self.zip_member_content(path, member), 'anno')
 
     def test_an_empty_static_tree_produces_an_empty_but_valid_archive(self):
@@ -1007,7 +1029,7 @@ class GenomicSampleFilesTests(DownloadReportFixture):
         # The branch needs a selected sample to be reached at all, and the attachment name is part of the
         # public contract. send_report is handed 'sample_data.zip' here, which is what a client will see;
         # nothing is written under this locus, so only the name is pinned.
-        self.genomic_dataset('IGH_GEN_ATTACH', samples={'G001': {'annotation_path': 'samples_G001/anno.csv'}})
+        self.genomic_dataset('IGH_GEN_ATTACH', samples={'G001': {'annotation_path': ANNOTATION_FILE}})
         result = download_gen_data.run('file', 'Human', ['IGH_GEN_ATTACH'], [{'sample_name': 'G001'}], [], [],
                                        {'type': 'Sample files (ZIP)', 'filters': []})
         self.assertEqual(result['filename'], 'sample_data.zip')
@@ -1026,7 +1048,7 @@ class GenomicSequenceTests(DownloadReportFixture):
         """One sample of a fresh genomic dataset holding ``{allele: (gene name, ungapped, gapped)}``."""
 
         database = self.register_genomic_database(self.LOCUS)
-        samples = seed_genomic_samples(database, 'P_G1', {self.SAMPLE: {'annotation_path': 'anno.csv'}})
+        samples = seed_genomic_samples(database, 'P_G1', {self.SAMPLE: {'annotation_path': ANNOTATION_FILE}})
         return seed_alleles_for_genomic(database, samples[self.SAMPLE],
                                         alleles or {'IGHV3-5*01': (GENE_NAME, GENOMIC_SEQ, GENOMIC_GAPPED_SEQ)})
 
@@ -1126,7 +1148,7 @@ class DownloadOutputTests(DownloadReportFixture):
         # A report writes only through make_output_file, so its artefact cannot appear anywhere else in the
         # app's tree; asserting on that file's own name rather than the whole directory keeps this from
         # turning into an assertion about other suites' leftovers.
-        self.genomic_dataset('IGH_OUTFILE', samples={'G001': {'annotation_path': 'samples_G001/anno.csv'}})
+        self.genomic_dataset('IGH_OUTFILE', samples={'G001': {'annotation_path': ANNOTATION_FILE}})
         result = download_gen_data.run('file', 'Human', ['IGH_OUTFILE'], [{'sample_name': 'G001'}], [], [],
                                        {'type': 'Sample info (CSV)', 'filters': []})
         path = self.artefact_path(result)
@@ -1139,17 +1161,17 @@ class DownloadOutputTests(DownloadReportFixture):
         # which is the other half of the statement — the archive that comes back belongs to the first locus
         # alone, and the second never gets one at all.
         base = self.seed_reference_files('IGH_LOCUS_ONE')
-        write_file(base / 'samples_G001' / 'anno.csv', 'anno')
-        self.genomic_dataset('IGH_LOCUS_ONE', samples={'G001': {'annotation_path': 'samples_G001/anno.csv'}})
+        write_file(base / ANNOTATION_FILE, 'anno')
+        self.genomic_dataset('IGH_LOCUS_ONE', samples={'G001': {'annotation_path': ANNOTATION_FILE}})
         first = download_gen_data.run('file', 'Human', ['IGH_LOCUS_ONE'], [{'sample_name': 'G001'}], [], [],
                                       {'type': 'Sample files (ZIP)', 'filters': []})
         with self.assertRaises(BadRequest):
             download_gen_data.run('file', 'Human', ['IGH_LOCUS_TWO'], [], [], [],
                                   {'type': 'Sample files (ZIP)', 'filters': []})
         members = self.zip_members(self.artefact_path(first))
-        root = 'study_data/Genomic/samples/Human/IGH_LOCUS_ONE/'
-        self.assertEqual(members, [root + SPECIES + '_ref.fasta', root + SPECIES + '_ref.gff3',
-                                   root + 'samples_G001/anno.csv'])
+        prefix = '/'.join(genomic_sample_tree('IGH_LOCUS_ONE')) + '/'
+        self.assertEqual(members, [f'{prefix}{SPECIES}_ref.fasta', f'{prefix}{SPECIES}_ref.gff3',
+                                   f'{prefix}{ANNOTATION_FILE}'])
 
 
 if __name__ == '__main__':
