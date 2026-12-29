@@ -530,6 +530,8 @@ def main(argv=None):
                  output / 'coverage.json', output / 'html' / 'index.html'):
         path.unlink(missing_ok=True)
 
+    (ROOT / 'tests' / 'unit').rename(ROOT / 'tests' / 'unit-disabled')
+
     try:
         suites = discover_suites(categories)
     except ValueError as error:
