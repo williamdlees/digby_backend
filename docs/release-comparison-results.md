@@ -100,7 +100,12 @@ both revisions behave identically.
 
 Both builders were run to completion on both revisions from committed fixture
 trees with db dumps captured (`ref_db_dump.json` / `cand_db_dump.json` in the
-scratch evidence directories); stdout tails match between revisions.
+scratch evidence directories); stdout tails match between revisions. The
+reference-side dumps are also committed here as
+`tests/fixtures/release-comparison/evidence/g1-reference/db_dump.json` and
+`tests/fixtures/release-comparison/evidence/g2-reference/db_dump.json`; the
+candidate-side dumps stayed in the run workspace, since only reference-side
+builder evidence is published.
 
 - **G1: IDENTICAL** — exact record-level equality under the approved rule
   (`details.created_on` excluded; absolute 1e-9 tolerance on
@@ -151,7 +156,7 @@ and equivalence holds for all other probed shapes on both revisions.
 ## 5. Test-suite verification (candidate)
 
 `python tests/run_tests.py` under the candidate Python 3.14 environment at
-HEAD: **PASS — 565 tests, 0 skipped**; all 24 unit suites green; coverage gates
+HEAD: **PASS — 565 tests, 0 skipped**; all 23 unit suites green; coverage gates
 reported pending-approval only (proposed 51.0 line / 37.7 branch vs measured
 51.3/38.2), no gate failures. Test-tooling pins (`coverage==7.18.1`,
 `flake8==7.5.0`, etc.) were installed into the candidate environment from

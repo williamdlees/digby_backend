@@ -38,6 +38,15 @@ disposable workspace directories.
   dump (`db_dump.json`), and `build-output/` (the deterministic `samples/` artifacts:
   `FixtureStudy/missing.html`, the annotation split copy, header-only
   `Human_dummy*.gff3/.sam` files).
+- `evidence/supplement-reference.json`, `evidence/supplement-candidate.json` —
+  supplementary probe records for the issue #47 comparison at the reference
+  (`c258641`, Python 3.9) and candidate (Python 3.14) revisions: corrected
+  repertoire-listing request shapes (B1c/B2c/B3c), the M5 multi-sample boundary
+  record (M5b) and Decimal-warning checks (DEC_single/DEC_all). The two files are
+  identical apart from the M5b payload sha256, which differs because of issue #78's
+  deterministic sample selection; outcomes are summarized in
+  `docs/release-comparison-results.md`. These are committed copies of run output, so
+  they can be re-read without access to the disposable run workspace.
 
 ## Reference builder runs (how the evidence was produced)
 
