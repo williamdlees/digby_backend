@@ -228,6 +228,8 @@ class RunnerReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, \
                 patch('coverage.Coverage', return_value=stub), \
                 patch.object(run_tests, 'RESULTS', Path(directory)), \
+                patch.object(run_tests, 'load_coverage_floors',
+                             return_value={'line_percent': 20, 'branch_percent': 10}), \
                 patch.object(run_tests, 'discover_suites', return_value=[('unit', 'tests.example')]), \
                 patch.object(run_tests, 'run_suites', return_value=[
                     {'suite': 'tests.example', 'success': True, 'tests': 1, 'skipped': 0},

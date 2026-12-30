@@ -207,5 +207,5 @@ upgrade.
 The scenario checklist, the disagreements found while measuring it, the inspected
 missed branches and the measured coverage baseline are documented in
 [the Python 3.9 behavioral baseline](python-3.9-behavioral-baseline.md); none of that is
-approved there. Proposals live in [tests/gates.json](../tests/gates.json), where only
-`"approved": true` entries with an `approval` reference are enforced by the test runner.
+approved there. At the time, proposals were recorded in the former gate specification;
+see [the testing README](../tests/README.md) for the current coverage floors.

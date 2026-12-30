@@ -2,8 +2,9 @@
 
 **Historical record:** these measurements describe Python 3.9, not the current
 Python 3.14 runtime or current test results. Commands and approval status below
-reflect the original assessment. For current setup, coverage gates and release
-validation, see [the testing README](../tests/README.md).
+reflect the original assessment. Its gate schema and approval workflow have since
+been replaced; for current setup, coverage floors and release validation, see
+[the testing README](../tests/README.md).
 
 This document records the measurements and classifications that ticket 14 of
 [the migration plan](python-3.14-migration.md) asks for: a scenario checklist per prioritized area,
@@ -12,9 +13,7 @@ its missed branches inspected, and the floating-point tolerances and coverage fl
 be approved.
 
 It approves nothing. Every approval checkpoint sits in its own table at the end, and no number here
-is treated as a gate until a maintainer records the decision it belongs to. The machinery that
-enforces approved decisions lives in [tests/gates.json](../tests/gates.json) and is described below;
-what is recorded there today is evidence, not policy.
+is treated as a gate until a maintainer records the decision it belongs to. The gate machinery described below was the original proposal; it has since been replaced.
 
 ## What was measured, and how to reproduce it
 
@@ -201,9 +200,8 @@ flags — see below.
 
 ## Floating-point tolerances
 
-Three suites use approximate comparisons; 13 call sites in total. Every one of them is recorded in
-[tests/gates.json](../tests/gates.json) as **pending approval** with the justification it has today.
-Approving a tolerance means recording that decision against the entry, not widening an existing one.
+At the time, three suites used approximate comparisons at 13 call sites. They were recorded as
+pending approval in the former gate specification, with the justifications below.
 
 | Suite | Sites | What they relax | Recorded justification |
 | --- | --- | --- | --- |
@@ -212,15 +210,12 @@ Approving a tolerance means recording that decision against the entry, not widen
 | `test_vdjbase_database_build` | 4 (L430, L458, L503, L543) | `max_kdiff` / `kdiff` carried into the database row | Decimal columns read back as decimals while fixtures were Python floats; matches the existing "DECIMAL round-trip tolerance" comment at L503 |
 
 Discrete classifications stay exact. Membership sets, allele and genotype selection, significance
-flags, and column names are compared with `assertEqual`/`assertIn`, and no entry in the gate spec
-tolerates a change to them — so an unexpected float difference cannot quietly rewrite which alleles
-are selected. [test_baseline_gate.py](../tests/unit/test_baseline_gate.py) enforces that inventory:
-a suite using approximate comparisons must be declared, a declared suite must exist, and each entry
-must carry a justification.
+flags, and column names were compared with `assertEqual`/`assertIn`. The former gate test checked
+the suite-level inventory, not individual tolerance values.
 
-## Coverage floors and how they are enforced
+## Historical coverage gate (retired)
 
-`tests/gates.json` is the gate spec. Its shape is fixed by the loader (`GATE_SCHEMA_VERSION = 1`):
+The former `tests/gates.json` gate spec had a shape fixed by its loader (`GATE_SCHEMA_VERSION = 1`):
 approved `unit` floors under `line_percent` and `branch_percent`, plus the tolerance inventory. A
 foreign schema version, an unknown metric, a scope outside `('unit', 'all')`, an approved entry with
 no approval reference, or a value outside `(0, 100]` is rejected at load time rather than enforced
@@ -243,7 +238,7 @@ To approve a floor, set its `value` to the percentage being enforced, set `"appr
 the decision reference (issue or ticket) in `approval`. Do not reuse an entry that is still pending —
 approve it by changing those three fields, or add the decision as a new issue and record both.
 
-## Approval checkpoints (pending)
+## Approval checkpoints (pending at the time)
 
 Nothing below is approved by this document. Each is evidence-dependent and blocks migration
 comparison work:

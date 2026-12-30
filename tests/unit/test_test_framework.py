@@ -139,3 +139,69 @@ class TestFrameworkTests(unittest.TestCase):
         self.assertEqual(backend.madc_index, {})
         with self.assertRaisesRegex(RuntimeError, 'must mock outbound HTTP'):
             requests.get('https://example.invalid/')
+
+
+class CoverageFloorTests(unittest.TestCase):
+    def run_with_coverage(self, metrics, floors='{"line_percent": 50, "branch_percent": 40}', args=()):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / 'gates.json'
+            if floors is not None:
+                path.write_text(floors, encoding='utf-8')
+            errors = io.StringIO()
+            with patch.object(run_tests, 'RESULTS', root / 'results'), \
+                    patch.object(run_tests, 'GATES_PATH', path), \
+                    patch.object(run_tests, 'discover_suites', return_value=[('unit', 'tests.example')]), \
+                    patch.object(run_tests, 'run_suites', return_value=[
+                        {'suite': 'tests.example', 'success': True, 'tests': 1, 'skipped': 0},
+                    ]), \
+                    patch.object(run_tests, 'generate_coverage', return_value={'overall': metrics}), \
+                    redirect_stdout(io.StringIO()), redirect_stderr(errors):
+                status = run_tests.main(list(args))
+            scope = 'all' if '--all' in args else 'integration' if '--integration' in args else 'unit'
+            summary = json.loads((root / 'results' / scope / 'summary.json').read_text(encoding='utf-8'))
+            return status, summary, errors.getvalue()
+
+    def test_unit_floors_pass_at_the_boundary(self):
+        status, summary, _ = self.run_with_coverage({'line_percent': 50, 'branch_percent': 40})
+        self.assertEqual(status, 0)
+        self.assertTrue(summary['success'])
+        self.assertEqual(summary['coverage_gate']['failures'], [])
+
+    def test_each_floor_fails_below_its_boundary(self):
+        for metric, measured in [('line_percent', 49.9), ('branch_percent', 39.9)]:
+            with self.subTest(metric=metric):
+                metrics = {'line_percent': 50, 'branch_percent': 40}
+                metrics[metric] = measured
+                status, summary, errors = self.run_with_coverage(metrics)
+                self.assertEqual(status, 1)
+                self.assertFalse(summary['success'])
+                self.assertIn(metric, summary['coverage_gate']['failures'][0])
+                self.assertIn('COVERAGE FLOOR FAILED', errors)
+
+    def test_missing_coverage_metric_fails(self):
+        status, summary, errors = self.run_with_coverage({'line_percent': 50})
+        self.assertEqual(status, 1)
+        self.assertIn('branch_percent was not measured', summary['coverage_gate']['failures'])
+        self.assertIn('branch_percent was not measured', errors)
+
+    def test_missing_or_invalid_floor_file_fails_with_a_report(self):
+        invalid = (None, '{ not json', '{}', '{"line_percent": 50, "branch_percent": "40"}',
+                   '{"line_percent": true, "branch_percent": 40}',
+                   '{"line_percent": 50, "branch_percent": 101}',
+                   '{"line_percent": 50, "branch_percent": 40, "approved": false}')
+        for floors in invalid:
+            with self.subTest(floors=floors):
+                status, summary, errors = self.run_with_coverage(
+                    {'line_percent': 50, 'branch_percent': 40}, floors=floors)
+                self.assertEqual(status, 1)
+                self.assertTrue(summary['coverage_gate']['error'])
+                self.assertIn('ERROR loading coverage floors', errors)
+
+    def test_other_scopes_do_not_apply_unit_floors(self):
+        for args in (('--integration',), ('--all',)):
+            with self.subTest(args=args):
+                status, summary, _ = self.run_with_coverage(
+                    {'line_percent': 1, 'branch_percent': 1}, floors=None, args=args)
+                self.assertEqual(status, 0)
+                self.assertIsNone(summary['coverage_gate'])

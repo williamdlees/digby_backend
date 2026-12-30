@@ -11,7 +11,7 @@ including background processing, plus the executable checks that establish appli
 worker initialization in self-contained operation.
 
 The measurements below are historical evidence, not a claim that deployment has
-been verified. `tests/gates.json` continues to enforce only explicitly approved entries.
+been verified. Current coverage floors are described in [the testing README](../tests/README.md).
 
 ## Environment build
 
@@ -75,9 +75,8 @@ shape as `requirements.txt`, re-pinned to 3.14-compatible, supported versions.
   initialization check landed, so nothing regressed between them. `check_background_processing.py`
   contributes ~81 statements at 0% coverage to the overall denominator because unit suites do not
   import it; that is expected for a standalone executable and is why the overall figure moved down
-  while scoped report-code figures stayed flat. `tests/gates.json` holds proposed floors at these
-  levels with `"approved": false`, so the baseline gate still reports pending approval rather than
-  enforcing anything.
+  while scoped report-code figures stayed flat. At the time, the proposed coverage floors were
+  not enforced; see [the testing README](../tests/README.md) for the current floors.
 - **Frozen-reference cross-stack**: the edited suites (`test_vdjbases_stats`,
   `test_disposable_databases`, `test_qtl_results`) were re-run on `digby_backend39` and stayed
   green, confirming every adapted query shape is version-neutral.

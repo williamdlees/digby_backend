@@ -263,7 +263,7 @@ None of the following is approved by this document. Each is an evidence-dependen
 | Authoritative source revision and its installed dependency versions | Confirmation of the revision running in production, plus that environment's actual package versions | Pending — cannot be established from this repository |
 | Approval of the frozen manifest as the reference | A decision that reproducing from `c258641` is authoritative for comparison purposes | Pending |
 | Scenario checklist and domain-approved expected results | Per-area checklists with normal, empty/invalid and boundary cases (ticket 14); proposed in [the behavioral baseline](python-3.9-behavioral-baseline.md) | Pending — proposed, not approved |
-| Floating-point tolerances and coverage floors | Approval after measuring the baseline; measured figures are in [the behavioral baseline](python-3.9-behavioral-baseline.md), recorded as pending proposals in [tests/gates.json](../tests/gates.json) | Pending — nothing is enforced or approved here |
+| Floating-point tolerances and coverage floors | Approval after measuring the baseline; measured figures are in [the behavioral baseline](python-3.9-behavioral-baseline.md), and were pending proposals in the former gate specification | Pending at the time — see [the testing README](../tests/README.md) for current floors |
 | Approved representative datasets and reference outcomes | Prefer public study data; use authorized private data only for gaps (tickets 20, 47) | Pending |
 
 The integration suite cannot be included in any of this evidence in this environment: it requires

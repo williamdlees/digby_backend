@@ -220,35 +220,29 @@ line coverage (1779/9902 statements, 2.0% branches at 83/4186); registry-scoped 
 difference is nine unregistered implementations with zero measured coverage, not new tests
 passing. Always quote both numbers together when discussing a scope change.
 
-Coverage floors are enforced only when explicitly approved in [gates.json](gates.json).
 Inspect missed core branches and scenario coverage when evaluating changes; keep unit-only
 and combined results distinct because they measure different paths. Reports are ignored by
 Git and regenerated on each run.
 
-## Baseline gate
+## Coverage floors
 
-[gates.json](gates.json) is the machine-readable record of what has been measured,
-proposed, and approved for this repository. Its `floors` hold one entry per
-coverage metric and scope (`unit` or `all`); its `tolerances` inventory every suite
-that uses approximate comparisons, so a new tolerance cannot widen an existing
-approval unnoticed. The spec is validated strictly at load: a foreign schema version,
-an unknown metric, a value outside (0, 100], or an approved entry missing its
-`approval` reference is rejected before any floor is compared to anything.
+[gates.json](gates.json) sets the enforced floors for overall self-contained
+coverage: 52.0% line and 38.5% branch. They are slightly below the Python 3.14
+CI baseline of 52.8% line and 39.4% branch measured on commit `d751edc`
+([workflow run](https://github.com/williamdlees/digby_backend/actions/runs/52826804649)).
+The registry-scoped report figures remain informational.
 
-Only `"approved": true` entries with a non-empty `approval` decision reference are
-enforced against measured coverage — those print `GATE FAILED:` and fail the run. An
-unapproved entry instead prints `pending approval: unit line_percent awaits approval
-(proposed 51.0)` and changes no exit code, because a proposed floor that decides
-outcomes before review becomes policy by accident while a floor nobody checks looks
-like protection but does nothing. `summary.json` records both states separately under
-`gates.enforced` and `gates.pending`, so a summary cannot be read as claiming coverage
-was checked when it was only reported.
+The default test run fails if either floor is missed, a metric is unavailable,
+or the floor file is missing or invalid. `summary.json` records the floors and
+any failures or configuration error in `coverage_gate`. Integration-only and
+`--all` runs report coverage but do not apply the unit floors: they measure
+different paths. The CI unit job runs the default command, so floor failures
+also fail the Actions run.
 
-To approve a floor, set its `value` to the percentage being enforced, flip
-`"approved": true`, and put the decision reference (issue or ticket) in `approval`.
-Do not reuse an entry that is still pending for a different purpose. To add a
-tolerance, record it with the suite name, the calculations it relaxes and why; approve
-it the same way.
+Adjust floors deliberately when the measured code or test scope changes; coverage
+percentages alone do not demonstrate behavioral correctness. Floating-point
+tolerances remain in the individual test assertions, with their rationale in the
+tests; they are not controlled by the coverage-floor configuration.
 
 The historical baseline on which the initial proposals were based — 543 tests across 34 self-contained
 suites at 51.0% line and 37.7% branch coverage on Python 3.9.25, plus per-area scenario
@@ -275,7 +269,7 @@ MADC access; no such job is enabled until those prerequisites are available.
 Before release, use the Python 3.14 release candidate and:
 
 1. Run the self-contained suite and `python check_background_processing.py`, and
-   inspect failures, skips, coverage and pending gates. The background check uses
+   inspect failures, skips and coverage. The background check uses
    in-memory transports and does not verify deployed services.
 2. Run the integration suite against representative development copies of study
    data and MADC. Record the data and service context, results and any skips
