@@ -324,8 +324,8 @@ git -C $REPO archive c258641007d9542218213acccb4f8d4188e03c5c | tar -x -C $WS/tr
 git -C $REPO archive 6d8528fae27c8de3887d3221c880afb57af56fb1 | tar -x -C $WS/trees/cand-6d8528f
 
 # 1. Manifest re-check inside each environment (exit 0 required)
-/home/agent/miniconda/envs/digby_backend39/bin/python -I $FIX/manifest_check.py $REPO/requirements.txt 109
-$WS/envs/cand314/bin/python -I $FIX/manifest_check.py $REPO/requirements-python3.14.txt 73
+/home/agent/miniconda/envs/digby_backend39/bin/python -I $FIX/manifest_check.py $WS/trees/ref-c258641/requirements.txt 109
+$WS/envs/cand314/bin/python -I $FIX/manifest_check.py $WS/trees/cand-6d8528f/requirements-python3.14.txt 73
 
 # 2. Rebuild each side's static tree from digest-verified copies (example for one side)
 #    raw copies live in $WS/raw; approved digests are in section 2 and the fixture README.

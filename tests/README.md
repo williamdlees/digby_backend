@@ -12,11 +12,10 @@ The [Python 3.14 migration plan](../docs/python-3.14-migration.md) records the
 approved sequence and acceptance gates. This policy describes planned work,
 not additional tests or compatibility already established.
 
-- Reconcile and freeze the known-working Python 3.9 source/dependency reference
-  before accepting a behavioral baseline. [docs/python-3.9-reference.md](../docs/python-3.9-reference.md)
-  records that frozen manifest, its measured reproduction, warning baseline, and which approval
-  checkpoints remain open; keep it in step with `requirements.txt`, which
-  [test_reference_freeze.py](unit/test_reference_freeze.py) enforces.
+- The historical Python 3.9 reference and its measured reproduction are recorded
+  in [docs/python-3.9-reference.md](../docs/python-3.9-reference.md). The active
+  Python 3.14 runtime uses [requirements.txt](../requirements.txt), checked by
+  [test_requirements.py](unit/test_requirements.py).
 - Prioritize authentication, sample/sequence filtering, genotype computation,
   API v1 metadata, QTL/refbook results, and database-building paths affected by
   dependency upgrades.
@@ -50,32 +49,18 @@ The commands below use Windows Command Prompt (CMD). From the repository root:
 
 ```cmd
 cd /d D:\Research\digby_backend
-conda activate digby_backend39
-python -m pip install -r requirements-test.txt
-```
-
-Python 3.9 is the currently validated runtime. Do not switch this environment to
-Python 3.14 until the application dependency migration is complete.
-
-### Python 3.14 candidate environment
-
-Issue #45 builds the first clean Python 3.14 runtime and records it in
-[../docs/python-3.14-runtime.md](../docs/python-3.14-runtime.md), including its proposed
-dependency pins (pending approval) and the evidence behind them. From a fresh conda base:
-
-```cmd
 conda create -n digby_backend314 python=3.14
 conda activate digby_backend314
-python -m pip install -r requirements-test-3.14.txt
+python -m pip install -r requirements-test.txt
 python tests\run_tests.py
 python check_background_processing.py
 ```
 
+The runtime pins and their validation history are described in
+[docs/python-3.14-runtime.md](../docs/python-3.14-runtime.md).
 `check_background_processing.py` is the executable initialization check for the application and
 background processing; it overrides only the broker/backend transports for its worker probe, so
-no service is required, and it records what stays unverified until real integration runs. The
-frozen `digby_backend39` environment above remains fully supported in parallel while pins await
-approval.
+no service is required, and it records what stays unverified until real integration runs.
 
 ## Single-command test runs
 
@@ -100,7 +85,7 @@ The categories remain isolated, including in `--all` mode. Integration discovery
 does not reuse the unit tests' mocked application.
 
 Without activating Conda, prefix a command with
-`conda run --no-capture-output -n digby_backend39`. Run Conda commands sequentially.
+`conda run --no-capture-output -n digby_backend314`. Run Conda commands sequentially.
 
 ## Self-contained regression tests
 
@@ -110,13 +95,8 @@ statistics, QTL project links, and test-runner failure behavior.
 
 [test_system_auth.py](unit/test_system_auth.py) pins the auth contract through real Flask
 requests: accepted and rejected credentials, exact response fields for login and refresh success,
-and missing, malformed, expired, wrong-purpose and cross-secret tokens. The last group is pinned
-at *reference* behavior rather than approved contracts — the frozen Python 3.9 runtime answers
-those with HTTP 500 and a generic message because flask-restx's generic error handler wins over
-flask-jwt-extended's JSON callbacks. Their docstrings say so, and issue #71 tracks the change that
-should make them 401/422 rather than bundling it into this baseline. Non-`Bearer` `Authorization`
-values sit outside that pinning: they never reach token parsing, so they already answer the
-intended 401.
+and missing, malformed, expired, wrong-purpose and cross-secret tokens. Invalid-token responses
+are checked against the current 401/422 contracts rather than the old 3.9 reference behavior.
 
 [support.py](support.py) loads the application with [test_config.cfg](test_config.cfg),
 not your local `secret.cfg` or `config.cfg`. Database discovery and MADC startup

@@ -1,18 +1,17 @@
 # Python 3.14 runtime
 
+Python 3.14 is now the default runtime. The dependency pins described below are
+in [requirements.txt](../requirements.txt); [requirements-test.txt](../requirements-test.txt)
+adds the test tooling. Historical comparison manifests remain available in git.
+Deployment and service-backed checks are still separate from this change.
+
 Issue #45 of [the migration plan](python-3.14-migration.md) builds the first clean Python 3.14
 runtime: a reproducible environment with mutually compatible, supported dependency versions,
 including background processing, plus the executable checks that establish application and
 worker initialization in self-contained operation.
 
-This document is a record of measurements and proposals, not an approval. Final dependency pins
-are an explicit human-approval checkpoint under the plan; nothing here is approved by itself,
-and `tests/gates.json` continues to enforce only entries explicitly marked `"approved": true`.
-
-The frozen Python 3.9 reference stays intact throughout: [python-3.9-reference.md](python-3.9-reference.md),
-`requirements.txt`, and the `digby_backend39` environment are unchanged by this ticket, and every
-compatibility decision below keeps both stacks green so the reference remains a runnable
-comparison baseline rather than documentation only.
+The measurements below are historical evidence, not a claim that deployment has
+been verified. `tests/gates.json` continues to enforce only explicitly approved entries.
 
 ## Environment build
 
@@ -22,11 +21,11 @@ any supported CPython 3.14.x is accepted by the pins):
 ```cmd
 conda create -n digby_backend314 python=3.14
 conda activate digby_backend314
-python -m pip install -r requirements-test-3.14.txt
+python -m pip install -r requirements-test.txt
 ```
 
-`requirements-test-3.14.txt` layers test tooling on top of `requirements-python3.14.txt`, the
-proposed runtime manifest. Installing only the latter yields a runtime environment without test
+`requirements-test.txt` layers test tooling on top of `requirements.txt`, the
+runtime manifest. Installing only the latter yields a runtime environment without test
 dependencies. On Linux, prefix commands with `/path/to/conda/envs/digby_backend314/bin/python`
 when not activating the environment first.
 
@@ -37,21 +36,19 @@ python check_background_processing.py
 python tests\run_tests.py
 ```
 
-Both scripts run against either supported interpreter; `check_background_processing.py` exits 0
+`check_background_processing.py` exits 0
 only when every initialization check passes (see below). Neither needs RabbitMQ, Redis, a MySQL
-server, study datasets, or production credentials. The frozen reference keeps working with its own
-manifest and environment, so comparisons between the two stacks stay reproducible.
+server, study datasets, or production credentials.
 
 ## Manifest layout
 
-- `requirements-python3.14.txt` — proposed runtime manifest: every distribution recorded in the
+- `requirements.txt` — runtime manifest: every distribution recorded in the
   environment where the full suite passed, transitive pins included for exact reproducibility.
-- `requirements-test-3.14.txt` — test tooling plus `packaging`, which `tests/unit/test_reference_freeze.py`
-  imports to parse requirement pins and which some resolvers pull in only transitively.
+- `requirements-test.txt` — test tooling layered on the runtime manifest, including pytest.
 
 ## Dependency decisions
 
-Each group below lists the proposed pin, the evidence it rests on, and any carried-forward floor
+Each group below lists the selected pin, the evidence it rests on, and any carried-forward floor
 or constraint from earlier measurement tickets ([web-auth-db-compatibility.md](web-auth-db-compatibility.md),
 [num-model-compatibility.md](num-model-compatibility.md), [sqlalchemy-1.4-transition.md](sqlalchemy-1.4-transition.md)).
 
@@ -103,9 +100,7 @@ Recorded here so mocked startup is never mistaken for service correctness:
 - production-style MySQL access (`mysqlclient` install/import is verified; live-server queries are not).
 - deployment-stack validation under Windows development and the Linux deployment stack (Phase 5).
 
-## Approval status
+## Current status
 
-The pins above, and this environment's acceptance as a complete stack, are proposals pending
-human approval of "the authoritative source/dependency references and final dependency pins"
-checkpoint in the migration plan. Until approved, `requirements.txt` remains the production
-manifest and the frozen Python 3.9 reference stays the validated runtime.
+The Python 3.14 pins are now the default manifest. Production deployment and
+service-backed validation remain separate from that manifest change.

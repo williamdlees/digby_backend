@@ -1,18 +1,4 @@
-"""Keep the frozen Python 3.9 reference consistent with the dependency manifest.
-
-Ticket 1 of [the migration plan](../../docs/python-3.14-migration.md) freezes a reproducible
-source/dependency reference so that every later ticket compares behaviour against it rather
-than against whatever happens to be installed at the time. These checks guard the two properties
-that make such a freeze worth having:
-
-- the manifest is in a form ``pip`` can actually read; and
-- the pinned list recorded in [docs/python-3.9-reference.md](../../docs/python-3.9-reference.md)
-  still equals it exactly.
-
-A dependency change that does not update the freeze silently invalidates every comparison made
-against the reference, so drift has to fail loudly instead of passing unnoticed. These tests read
-committed files only; they do not install anything or depend on which environment is active.
-"""
+"""Check that the runtime dependency manifest is readable and consistently pinned."""
 
 import re
 import unittest
@@ -23,7 +9,6 @@ from packaging import version
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST_PATH = ROOT / 'requirements.txt'
-REFERENCE_DOC_PATH = ROOT / 'docs' / 'python-3.9-reference.md'
 
 #: A comment line may follow the ``#`` with no spaces, so match it at line start only.
 COMMENT_LINE = re.compile(r'^\s*#')
@@ -37,9 +22,6 @@ NORMALIZED_NAME = re.compile(r'[^a-z0-9_.\-]+')
 #: whitespace around ``==``, so both sides of the comparison keep one canonical form. Accepting
 #: a spaced pin would let the recorded list and the manifest drift apart in shape alone.
 PIN_LINE = re.compile(r'^([A-Za-z0-9_.\-\[\]]+)(?:\[[^\]]*\])?==(?!.*==)([^\s][^\s]*)$')
-
-#: The documented pin list is machine-extractable, so a prose edit cannot quietly diverge.
-PIN_BLOCK = re.compile(r'```pins\n(.+?)\n```', re.DOTALL)
 
 
 def normalized_name(name):
@@ -84,51 +66,15 @@ def parse_manifest(text, path=MANIFEST_PATH):
     return pins
 
 
-def documented_pins(doc_text):
-    """Return the ``(display_name, version)`` pairs listed in the reference document.
-
-    Both sides of the comparison are parsed with ``PIN_LINE``, so a prose edit cannot move one list
-    without the other changing meaning too.
-    """
-
-    match = PIN_BLOCK.search(doc_text)
-    if match is None:
-        raise ManifestError(f'{REFERENCE_DOC_PATH.name} contains no "```pins" block')
-    pins, malformed = [], []
-    for line in [line.strip() for line in match.group(1).splitlines() if line.strip()]:
-        found = PIN_LINE.match(line)
-        if found is None:
-            malformed.append(line)
-        else:
-            pins.append(found.groups())
-    if malformed:
-        raise ManifestError(
-            f'{REFERENCE_DOC_PATH.name} pin block has {len(malformed)} malformed lines, '
-            f'for example {malformed[0]!r}')
-    return pins
-
-
-def describe_difference(expected, actual):
-    """Render the first few mismatched pins so a failure says what to fix."""
-
-    expected_by_name = {normalized_name(name): (name, release) for name, release in expected}
-    actual_by_name = {normalized_name(name): (name, release) for name, release in actual}
-    differences = [key for key in sorted(set(expected_by_name) | set(actual_by_name))
-                   if expected_by_name.get(key) != actual_by_name.get(key)]
-    return '\n'.join(
-        f'  {key}: {expected_by_name.get(key) or "(absent)"} vs '
-        f'{actual_by_name.get(key) or "(absent)"}' for key in differences[:5])
-
-
-class ReferenceFreezeTests(unittest.TestCase):
-    """The committed freeze is readable by pip and matches requirements.txt."""
+class RequirementsManifestTests(unittest.TestCase):
+    """The runtime manifest is readable and contains unique, valid pins."""
 
     def test_manifest_is_utf8_without_byte_order_mark(self):
         """pip must be able to parse the manifest exactly as it is stored.
 
         A manifest saved as UTF-16 — what a Windows editor writes when it appends to a text file —
-        installs nothing: pip reads garbage and fails before any dependency question is asked, so
-        the reference cannot be reproduced from that state. Line endings are deliberately not
+        installs nothing: pip reads garbage and fails before any dependency question is asked.
+        Line endings are deliberately not
         checked here: they are decided by git's filter configuration for each checkout, not by what
         this repository commits, so asserting them would test the working copy rather than the
         manifest.
@@ -150,20 +96,6 @@ class ReferenceFreezeTests(unittest.TestCase):
         occurrences = Counter(normalized_name(name) for name, _ in pins)
         duplicates = sorted(key for key, count in occurrences.items() if count > 1)
         self.assertFalse(duplicates, f'duplicate distribution names: {duplicates}')
-
-    def test_documented_pin_record_matches_manifest(self):
-        """The reference document lists exactly the manifest's pins.
-
-        This is the drift guard: change a pin without updating docs/python-3.9-reference.md and
-        the recorded comparison baseline no longer describes this revision, while still looking
-        authoritative.
-        """
-
-        expected = parse_manifest(MANIFEST_PATH.read_text(encoding='utf-8'))
-        actual = documented_pins(REFERENCE_DOC_PATH.read_text(encoding='utf-8'))
-        self.assertEqual(sorted(expected), sorted(actual),
-                         'the pinned list in the reference document does not match requirements.txt:\n'
-                         + describe_difference(expected, actual))
 
 
 if __name__ == '__main__':

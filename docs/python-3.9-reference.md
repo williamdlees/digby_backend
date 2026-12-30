@@ -1,5 +1,8 @@
 # Frozen Python 3.9 reference
 
+This is a historical record. The current `requirements.txt` targets Python 3.14;
+the original Python 3.9 manifest is available at revision `c258641`.
+
 Ticket 1 of [the Python 3.14 migration plan](python-3.14-migration.md) freezes a reproducible
 source and dependency reference so that later tickets compare scientific results, public contracts
 and warnings against one agreed baseline instead of against whatever environment happens to be
@@ -35,9 +38,8 @@ reproduction from that revision also needs the development-side tooling to be su
 [requirements.txt](../requirements.txt) at the frozen revision pins 109 distributions and contains
 no comments or blank lines, which makes it a usable freeze: `requirements-test.txt` is exactly that
 manifest plus `coverage==7.10.7` and `flake8==7.3.0`. The complete pinned list is reproduced below
-in file order so a reader can see the freeze without opening the manifest;
-[test_reference_freeze.py](../tests/unit/test_reference_freeze.py) fails if this block and the
-manifest ever disagree, so the freeze cannot silently rot as dependencies move on.
+in file order so a reader can see the historical freeze without opening the
+manifest. It is no longer compared against the active Python 3.14 manifest.
 
 ```pins
 alembic==1.8.1
@@ -164,7 +166,7 @@ was chosen here — they are recorded so a reproduction attempt from either side
 | `gitignore-parser` | absent | `0.1.12` | No application or test module imports it (the only occurrence is the pin itself). It is a candidate for removal at the dependency review, not something this ticket changed. |
 | File encoding | UTF-16LE with BOM | UTF-8 without a byte-order mark | A manifest saved as UTF-16 cannot be parsed by `pip` at all: reproduction fails before any dependency question is asked. Normalize it first. |
 
-That last row is the reason [test_reference_freeze.py](../tests/unit/test_reference_freeze.py)
+That last row is the reason [test_requirements.py](../tests/unit/test_requirements.py)
 checks encoding and BOM explicitly rather than trusting that a manifest is readable.
 
 ### Reconciliation method, and a caveat that changes its answer
@@ -233,7 +235,7 @@ for appearing and the condition for removing it.
 | Warning | Origin | Why it appears | Disposition and removal condition |
 | --- | --- | --- | --- |
 | `DeprecationWarning`: `jsonschema.RefResolver` is deprecated as of v4.18.0 | [flask-restx](https://github.com/flask-restx/flask-restx) `api.py:23`, imported by every suite | Pinned interaction between `flask-restx==1.0.3` and `jsonschema==4.22.0`; the library still uses the removed-for-deprecation API | Not suppressible without changing one of those two pins, so leave it as an accepted baseline warning. Revisit when the web stack moves (Phase 3, group 1). |
-| `CoverageWarning`: no data was collected (`no-data-collected`) | `coverage/control.py`, one per suite that contributes nothing to the measured set | Artifact noise from running suites in separate processes; not a runtime warning and not an application problem | Accept. Do not turn it into a failure, do not confuse it with missing test coverage of real code, and do not treat its count as a metric — it moves with how many suite modules import nothing from the measured set (adding [test_reference_freeze.py](../tests/unit/test_reference_freeze.py) raised it from one to two). |
+| `CoverageWarning`: no data was collected (`no-data-collected`) | `coverage/control.py`, one per suite that contributes nothing to the measured set | Artifact noise from running suites in separate processes; not a runtime warning and not an application problem | Accept. Do not turn it into a failure, do not confuse it with missing test coverage of real code, and do not treat its count as a metric — it moves with how many suite modules import nothing from the measured set (adding the historical `test_reference_freeze.py` suite raised it from one to two). |
 
 Two further classes of warning are **not** observable from this baseline and must not be treated as
 absent:

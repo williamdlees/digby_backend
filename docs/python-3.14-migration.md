@@ -1,5 +1,8 @@
 # Python 3.14 migration and regression-test buildout
 
+The Python 3.14 manifest is now the default. This plan is retained as a historical
+record; deployment and service-backed validation remain separate work.
+
 ## Status and objective
 
 This is the agreed plan, not a claim that the migration or expanded test suite is
