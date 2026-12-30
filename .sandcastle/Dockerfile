@@ -58,7 +58,7 @@ RUN curl -O https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-x86_64.s
     bash Miniconda3-latest-Linux-x86_64.sh -b -p /home/agent/miniconda && \
     rm Miniconda3-latest-Linux-x86_64.sh
 
-# Create digby_backend39, the Python 3.9 environment that CI and tests validate against
+# Create digby_backend314, the Python 3.14 environment that CI and tests validate against
 # (see .github/workflows/tests.yml and tests/README.md), and install app + test
 # dependencies into it at build time so sandcastle agents can run tests/lint out
 # of the box. Build context is the repo root, so requirements are copied in first.
@@ -71,20 +71,20 @@ RUN /home/agent/miniconda/bin/conda tos accept --override-channels \
       --channel https://repo.anaconda.com/pkgs/main \
     && /home/agent/miniconda/bin/conda tos accept --override-channels \
       --channel https://repo.anaconda.com/pkgs/r \
-    && /home/agent/miniconda/bin/conda create -y -q -n digby_backend39 python=3.9 \
-    && /home/agent/miniconda/envs/digby_backend39/bin/pip install --no-input \
+    && /home/agent/miniconda/bin/conda create -y -q -n digby_backend314 python=3.14 \
+    && /home/agent/miniconda/envs/digby_backend314/bin/pip install --no-input \
       -r /home/agent/.repo-requirements/requirements-test.txt
 
-# Keep conda available interactively (`conda activate digby_backend39`) but disable the
-# default base activation, which would otherwise shadow digby_backend39 on PATH.
+# Keep conda available interactively (`conda activate digby_backend314`) but disable the
+# default base activation, which would otherwise shadow digby_backend314 on PATH.
 RUN /home/agent/miniconda/bin/conda config --set auto_activate_base false && \
     /home/agent/miniconda/bin/conda init bash
 
-# Make the digby_backend39 environment's python/pip/flake8 first on PATH: `python`
-# resolves directly to Python 3.9 in non-login shells (docker exec) without
+# Make the digby_backend314 environment's python/pip/flake8 first on PATH: `python`
+# resolves directly to Python 3.14 in non-login shells (docker exec) without
 # needing conda activation.
-ENV CONDA_PREFIX=/home/agent/miniconda/envs/digby_backend39 \
-  PATH="/home/agent/miniconda/envs/digby_backend39/bin:/home/agent/.local/bin:/home/agent/miniconda/bin:$PATH"
+ENV CONDA_PREFIX=/home/agent/miniconda/envs/digby_backend314 \
+  PATH="/home/agent/miniconda/envs/digby_backend314/bin:/home/agent/.local/bin:/home/agent/miniconda/bin:$PATH"
 
 # In worktree sandbox mode, Sandcastle bind-mounts the git worktree at
 # /home/agent/workspace and overrides the working directory to that path.
