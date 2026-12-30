@@ -21,7 +21,7 @@ from sqlalchemy import (
     Boolean, Column, Float, ForeignKey, Index, Integer, String, Text,
     UniqueConstraint,
 )
-from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import declarative_base
 
 from db.db_propertymixin import Details_Mixin
 

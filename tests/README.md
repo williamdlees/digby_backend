@@ -91,6 +91,17 @@ does not reuse the unit tests' mocked application.
 Without activating Conda, prefix a command with
 `conda run --no-capture-output -n digby_backend314`. Run Conda commands sequentially.
 
+## Generating AIRR models
+
+With the test requirements installed, run `python vdjbase_create_airr_classes.py`
+from the repository root. It regenerates [miairr_mixin.py](../db/miairr_mixin.py),
+[vdjbase_airr_model.py](../db/vdjbase_airr_model.py), and
+[genomic_airr_model.py](../db/genomic_airr_model.py) from
+[vdjbase_airr_schema_defs.csv](../db/vdjbase_airr_schema_defs.csv). Attribute
+names and generated Python syntax are checked before any output is written.
+Review generated changes rather than editing them by hand. The self-contained
+suite verifies that regeneration matches the checked-in models.
+
 ## Self-contained regression tests
 
 Unit suites live in [unit](unit). They cover Swagger declarations and endpoint
@@ -98,6 +109,11 @@ responses, authentication and refresh contracts, API v1 validation handling, VDJ
 statistics, QTL results, refbook results, database builders, registered reports,
 transactions, and test-runner failure behavior. The refbook suite exercises sunburst
 source counts and tree clustering through real routes and synthetic databases.
+[test_genomic_relationships.py](unit/test_genomic_relationships.py) checks association
+creation, metadata, deletion and mapper warnings. Genomic sample/sequence and
+feature/sequence collections are association proxies backed by link objects, not ORM
+`relationship()` attributes; ORM joins and eager-loader options should use the
+underlying association relationships instead.
 
 [test_system_auth.py](unit/test_system_auth.py) pins the auth contract through real Flask
 requests: accepted and rejected credentials, exact response fields for login and refresh success,

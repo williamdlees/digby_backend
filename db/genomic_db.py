@@ -1,6 +1,6 @@
 from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, BigInteger, Float, Text
-from sqlalchemy.orm import relationship
-from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.ext.associationproxy import association_proxy
+from sqlalchemy.orm import backref, declarative_base, relationship
 from db.db_propertymixin import Details_Mixin
 
 Base = declarative_base()
@@ -25,10 +25,7 @@ class RefSeq(Base):
     samples = relationship("Sample", backref='ref_seq')
 
 
-# The association proxy extension is used for many-many relationships: see
-# https://docs.sqlalchemy.org/en/13/orm/basic_relationships.html
-
-
+# Association objects own link writes and metadata; proxies expose related objects.
 class SampleSequence(Base):
     __tablename__ = 'sample_sequence'
     total_pos = Column(Integer, nullable=True)
@@ -45,8 +42,8 @@ class SampleSequence(Base):
 
     sample_id = Column(ForeignKey('sample.id'), primary_key=True)
     sequence_id = Column(ForeignKey('sequence.id'), primary_key=True)
-    sample = relationship('Sample', backref='sequence_associations', cascade="all")
-    sequence = relationship('Sequence', backref='sample_associations', cascade="all")
+    sample = relationship('Sample', backref=backref('sequence_associations', cascade='all, delete-orphan'))
+    sequence = relationship('Sequence', backref=backref('sample_associations', cascade='all, delete-orphan'))
     haplo_count = Column(Integer)
     haplotype = Column(String(50))
 
@@ -55,8 +52,8 @@ class SequenceFeature(Base):
     __tablename__ = 'sequence_feature'
     feature_id = Column(Integer, ForeignKey('feature.id'), primary_key=True)
     sequence_id = Column(Integer, ForeignKey('sequence.id'), primary_key=True)
-    feature = relationship('Feature', backref='sequence_associations', cascade="all")
-    sequence = relationship('Sequence', backref='feature_associations', cascade="all")
+    feature = relationship('Feature', backref=backref('sequence_associations', cascade='all, delete-orphan'))
+    sequence = relationship('Sequence', backref=backref('feature_associations', cascade='all, delete-orphan'))
 
 
 class Feature(Base):
@@ -75,7 +72,8 @@ class Feature(Base):
     parent_id = Column(Integer)
     refseq_id = Column(Integer, ForeignKey('ref_seq.id'))
     refseq = relationship('RefSeq', backref='features')
-    sequences = relationship('Sequence', secondary='sequence_feature', back_populates='features')
+    sequences = association_proxy('sequence_associations', 'sequence',
+                                  creator=lambda sequence: SequenceFeature(sequence=sequence))
 
 
 class Sequence(Base):
@@ -105,8 +103,10 @@ class Sequence(Base):
     alias_8 = Column(String(50))
     alias_9 = Column(String(50))
 
-    samples = relationship('Sample', secondary='sample_sequence', back_populates='sequences')
-    features = relationship('Feature', secondary='sequence_feature', back_populates='sequences')
+    samples = association_proxy('sample_associations', 'sample',
+                                creator=lambda sample: SampleSequence(sample=sample))
+    features = association_proxy('feature_associations', 'feature',
+                                 creator=lambda feature: SequenceFeature(feature=feature))
 
 
 class Assembly(Base):

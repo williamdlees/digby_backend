@@ -1,5 +1,8 @@
 # Create definitions for the MiAIRR SQLAlchemy classes, using the information from vdjbase_airr_schema_defs.csv
 
+from io import StringIO
+from keyword import iskeyword
+
 import stringcase
 
 from db.vdjbase_airr_common import read_definition_data
@@ -10,19 +13,18 @@ vdjbase_classes_file = 'db/vdjbase_airr_model.py'
 
 mixin_prelude = '''
 # Mixin classes defining MiAIRR fields
-# This file is created by vdjbase_create_classes.py. DO NOT UPDATE BY HAND
+# This file is created by vdjbase_create_airr_classes.py. DO NOT UPDATE BY HAND
 
-from sqlalchemy import Column, Integer, String, Boolean, Float
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String  # noqa: F401
 
 
 '''
 
 vdjbase_prelude = '''
 # MiAIRR class definitions, based on the MiAIRR schema definition with extensions as noted in vdjbase_airr_schema_defs.xls
-# This file is created by vdjbase_create_classes.py. DO NOT UPDATE BY HAND
+# This file is created by vdjbase_create_airr_classes.py. DO NOT UPDATE BY HAND
 
-
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, DateTime, Float
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String  # noqa: F401
 from sqlalchemy.orm import relationship
 
 from db.vdjbase_model import Base
@@ -32,12 +34,13 @@ from db.miairr_mixin import MiAIRR_SampleMixin, MiAIRR_StudyMixin, MiAIRR_Patien
 
 genomic_prelude = '''
 # AIRR-schema related classes in the VDJbase genomic database
-# This file is created by vdjbase_create_classes.py. DO NOT UPDATE BY HAND
+# This file is created by vdjbase_create_airr_classes.py. DO NOT UPDATE BY HAND
 
-from sqlalchemy import Boolean, Column, DECIMAL, DateTime, ForeignKey, Index, Integer, String, Table, Text, func, BigInteger, Float
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String  # noqa: F401
+from sqlalchemy.ext.associationproxy import association_proxy
 from sqlalchemy.orm import relationship
 
-from db.genomic_db import Base
+from db.genomic_db import Base, SampleSequence
 from db.miairr_mixin import MiAIRR_SampleMixin, MiAIRR_StudyMixin, MiAIRR_PatientMixin, MiAIRR_SeqProtocolMixin, MiAIRR_TissueProMixin, MiAIRR_DataProMixin, MiAIRR_GenoDetectionMixin
 
 
@@ -83,7 +86,8 @@ genomic_key_texts = {
     'Sample':
     """
     ref_seq_id = Column(Integer, ForeignKey('ref_seq.id'))
-    sequences = relationship('Sequence', secondary='sample_sequence', back_populates='samples')
+    sequences = association_proxy('sequence_associations', 'sequence',
+                                  creator=lambda sequence: SampleSequence(sequence=sequence))
     patient_id = Column(ForeignKey('patient.id'), nullable=False, index=True)
     seq_protocol_id = Column(ForeignKey('seq_protocol.id'), nullable=False, index=True)
     study_id = Column(ForeignKey('study.id'), nullable=False, index=True)
@@ -99,11 +103,12 @@ genomic_key_texts = {
 
 
 def write_prelude(fo, prelude):
-    fo.write(prelude)
+    fo.write(prelude.strip() + '\n\n')
 
 
 def write_table(fo, table_name, items, category, key_texts):
     mixin_table_name = f'MiAIRR_{table_name}Mixin'
+    names = set()
 
     if category != 'mixin':
         fo.write(f'''
@@ -140,10 +145,19 @@ class {mixin_table_name}(object):
                 print(f'Unrecognised type in {item} - skipped')
             continue
 
-        if item['simple_name'] in specials:
-            decl = specials[item['simple_name']]
+        name = item['simple_name']
+        if category == 'airrseq':
+            name = item.get('existing VDJbase attribute', '').strip() or name
+        if not name.isidentifier() or iskeyword(name):
+            raise ValueError(f'Invalid attribute {name!r} in {table_name}')
+        if name in names:
+            raise ValueError(f'Duplicate attribute {name!r} in {table_name}')
+        names.add(name)
 
-        fo.write(f"    {item['simple_name']} = {decl}\n")
+        if name in specials:
+            decl = specials[name]
+
+        fo.write(f"    {name} = {decl}\n")
 
     if table_name in key_texts:
         fo.write(key_texts[table_name])
@@ -153,21 +167,22 @@ class {mixin_table_name}(object):
 
 def main():
     defs = read_definition_data()
-
-    with open(mixin_classes_file, 'w', newline='') as fo:
-        write_prelude(fo, mixin_prelude)
+    outputs = []
+    for path, prelude, category, key_texts in (
+            (mixin_classes_file, mixin_prelude, 'mixin', mixin_key_texts),
+            (vdjbase_classes_file, vdjbase_prelude, 'airrseq', vdjbase_key_texts),
+            (genomic_classes_file, genomic_prelude, 'genomic', genomic_key_texts)):
+        fo = StringIO()
+        write_prelude(fo, prelude)
         for table, items in defs.items():
-            write_table(fo, table, items.values(), 'mixin', mixin_key_texts)
+            write_table(fo, table, items.values(), category, key_texts)
+        source = fo.getvalue().rstrip() + '\n'
+        compile(source, path, 'exec')
+        outputs.append((path, source))
 
-    with open(vdjbase_classes_file, 'w', newline='') as fo:
-        write_prelude(fo, vdjbase_prelude)
-        for table, items in defs.items():
-            write_table(fo, table, items.values(), 'airrseq', vdjbase_key_texts)
-
-    with open(genomic_classes_file, 'w', newline='') as fo:
-        write_prelude(fo, genomic_prelude)
-        for table, items in defs.items():
-            write_table(fo, table, items.values(), 'genomic', genomic_key_texts)
+    for path, source in outputs:
+        with open(path, 'w', encoding='utf-8', newline='') as fo:
+            fo.write(source)
 
 
 if __name__ == "__main__":

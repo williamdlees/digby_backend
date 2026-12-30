@@ -1,10 +1,7 @@
 """Startup, read-back, commit and failure behaviour on throwaway databases (issue #42).
 
-Ticket 15 of the python-314-regression-buildout. [The plan](../../docs/python-3.14-migration.md),
-Phase 3 step 1, is "use a temporary SQLAlchemy 1.4 transition on Python 3.9 to expose deprecated
-query/execution APIs and validate adapted transaction behavior", and Phase 3 closes it with the
-warning that application startup can update older schemas - so keeping an old environment is not
-rollback protection if the new runtime changes database contents incompatibly.
+Application startup can update older schemas, so an old environment alone is not rollback
+protection if database contents change incompatibly.
 
 Every database below is a SQLite *file* under a per-test temporary directory, driven through the code
 paths production uses rather than through in-memory engines:
@@ -23,33 +20,10 @@ Each test's directory is removed afterwards, so nothing survives a run and no pr
 opened. Files are also what make "a commit from another session is visible" and "a rolled-back insert
 is not" meaningful assertions rather than recollections.
 
-Where behaviour depends on the SQLAlchemy version in use, the assertion names a family both versions
-raise (`ResourceClosedError` for a connection that has been closed, `OperationalError` for a path that
-cannot be opened) instead of an exact class: this suite runs against the frozen 1.3 reference and
-against the 1.4 transition stack recorded in [docs/sqlalchemy-1.4-transition.md](../sqlalchemy-1.4-transition.md),
-so pinning a class only one of them shares would make the green run meaningless in the other. The same
-reasoning picked the read shapes below: startup goes through `Details.__table__.select()`, the one
-column read 1.3 takes without a list and 1.4 does not deprecate, while the catalogue's raw SQL goes
-through `text()` - a bare string reaches `execute()` on both versions today, which is why
-AdaptedReadsAreQuietTests runs those choices against 1.4's own review flag as well.
-
-Four tests look at what reaches the database rather than at what comes back, because that is where a
-transition actually breaks things:
-
-    CatalogueTests.test_every_statement_reaching_execute_is_a_text_construct -- plain SQL strings still
-        run on 1.3 and 1.4, so no assertion about results could ever have caught their removal in 2.0.
-        Recording what `execute()` is handed fails the moment a raw string comes back.
-    StartupTopUpTests.test_startup_reports_created_on_when_no_other_model_is_registered -- runs startup
-        in a fresh interpreter, which reproduces the import order `app.py` has: the AIRR `Sample` model
-        is not yet imported when `study_data_db_init` walks the tree, and on 1.4 that silently costs
-        every database its creation date (the read raises `InvalidRequestError` about an unresolvable
-        `'Sample'` relationship, caught by the `except`, so nothing is wrong-looking). On 1.3 it works.
-    StartupTopUpTests.test_the_top_up_sends_text_statements -- same reason as the catalogue one: the
-        `ALTER TABLE`s are still plain strings on both versions today.
-    AdaptedReadsAreQuietTests.test_startup_and_catalogue_reads_raise_no_deprecation_warnings -- runs
-        both adapted paths under 1.4's own review flag, so 1.4 rather than a guess says whether a read
-        still uses something that will be dropped. Silence is what the transition asks for; it proves
-        nothing about any other call site.
+The startup read must work before the AIRR `Sample` model is registered. A fresh-interpreter test
+checks that import order, and statement-recording tests ensure the top-up and catalogue send SQLAlchemy
+text constructs to `execute()`. A warning check covers these startup and catalogue paths on the
+current SQLAlchemy stack; it does not claim that every database path is warning-free.
 
 Expected values throughout were derived from what was inserted, not copied out of a response, and each
 test names the rule it came from.
@@ -68,7 +42,7 @@ from datetime import datetime
 from unittest.mock import patch
 
 from sqlalchemy import create_engine, inspect, text
-from sqlalchemy.exc import OperationalError, ResourceClosedError
+from sqlalchemy.exc import OperationalError, ResourceClosedError, SADeprecationWarning
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.sql.elements import TextClause
 
@@ -353,11 +327,7 @@ class StartupTopUpTests(DisposableDatabaseCase):
             provider.close()
 
     def test_the_top_up_sends_text_statements(self):
-        # The `ALTER TABLE`s are plain SQL strings, which SQLAlchemy 2.0 removes - they still run on
-        # 1.3 and 1.4, so nothing about a resulting schema can tell you whether that has been adapted.
-        # What can is the statement itself: recording what reaches `execute()` fails when a raw string
-        # comes back. Providers are wrapped before `study_data_db_init` builds any, because that is
-        # where the statements would be issued from.
+        # Record what reaches execute() so a bare SQL string cannot be reintroduced.
         root = self.startup_tree({'Human/IGH': startup_schema()})
 
         providers = []
@@ -382,8 +352,7 @@ class StartupTopUpTests(DisposableDatabaseCase):
         recorded = [statement for statements in providers for statement in statements]
         self.assertTrue(recorded, 'the top-up has to have issued DDL for this assertion to mean anything')
         for statement in recorded:
-            self.assertIsInstance(statement, TextClause,
-                                  'a plain string would only work until SQLAlchemy 2.0 removes it')
+            self.assertIsInstance(statement, TextClause, 'SQLAlchemy 2 requires an executable statement')
         databases['Human']['IGH'].close()
 
     def test_a_database_without_a_sample_table_is_left_alone(self):
@@ -454,12 +423,8 @@ class StartupTopUpTests(DisposableDatabaseCase):
             provider.close()
 
     def test_startup_reports_created_on_when_no_other_model_is_registered(self):
-        # `app.py` runs this before it imports any API module, so at startup the AIRR `Sample` model -
-        # which `db.vdjbase_model.Allele`'s relationship names - is not registered yet. On 1.3 that
-        # makes no difference to the read; on 1.4 an ORM-level statement then raises
-        # `InvalidRequestError: ... expression 'Sample' failed to locate a name`, which this function's
-        # `except` turns into a printed error and a missing creation date for every database in the
-        # tree. Only a fresh interpreter can reproduce that import order, so this runs startup in one.
+        # app.py reads the date before the AIRR Sample model is registered. A fresh interpreter
+        # reproduces that import order and catches a failed mapper configuration.
         root = self.startup_tree({'Human/IGH': startup_schema()})
         seed_details_row(self.database_path('Human', 'IGH'), created_on=datetime(2019, 4, 17, 8, 30, 15))
 
@@ -542,10 +507,7 @@ class CatalogueTests(DisposableDatabaseCase):
                          'a committed second study must appear as its own catalogue entry')
 
     def test_every_statement_reaching_execute_is_a_text_construct(self):
-        # Plain SQL strings are removed in SQLAlchemy 2.0 and still run on 1.3 and 1.4, so running the
-        # app cannot catch a regression here - only what is handed to `execute()` can. Recording it
-        # also means a change that reintroduces raw strings fails this test instead of failing later in
-        # production when the stack moves on.
+        # A recorded statement catches reintroduction of a bare SQL string.
         path = self.path_in('Human', 'recording')
         _, session = make_database(path, [QtlDetails.__table__, QtlRun.__table__])
         session.add(QtlDetails(species='Human', locus='IGK'))
@@ -561,19 +523,11 @@ class CatalogueTests(DisposableDatabaseCase):
         self.assertTrue(found, 'the read has to have happened for this assertion to mean anything')
         self.assertTrue(recording.statements, 'and it has to have reached `execute()`')
         for statement in recording.statements:
-            self.assertIsInstance(statement, TextClause,
-                                  'a plain string would only work until SQLAlchemy 2.0 removes it')
+            self.assertIsInstance(statement, TextClause, 'SQLAlchemy 2 requires an executable statement')
 
 
-class AdaptedReadsAreQuietTests(DisposableDatabaseCase):
-    """The two adapted read paths must not be named by the stack's own review flag."""
-
-    def setUp(self):
-        super().setUp()
-        # `SQLALCHEMY_WARN_20=1` makes 1.4 name every feature that 2.0 will drop, so a read can only be
-        # shown quiet by running it under the flag - and only fails this test if it stops being quiet.
-        self.addCleanup(os.environ.pop, 'SQLALCHEMY_WARN_20', None)
-        os.environ['SQLALCHEMY_WARN_20'] = '1'
+class StartupAndCatalogueWarningTests(DisposableDatabaseCase):
+    """Startup and catalogue reads should not use deprecated SQLAlchemy APIs."""
 
     def test_startup_and_catalogue_reads_raise_no_deprecation_warnings(self):
         root = self.startup_tree({'Human/IGH': startup_schema()})
@@ -587,17 +541,17 @@ class AdaptedReadsAreQuietTests(DisposableDatabaseCase):
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter('always')
             providers = study_data_db_init(root)
-            qtl._describe('IGH', _ProviderWithSession(session))
+            described = qtl._describe('IGH', _ProviderWithSession(session))
+            providers['Human']['IGH'].close()
             session.close()
             engine.dispose()
 
-        # Both reads have to have produced something, or "nothing was reported" would be trivial.
         self.assertIsNotNone(providers['Human']['IGH'].created, 'startup has to have read a date')
+        self.assertEqual(described, ('IGK', [None], {}))
 
         reported = ['%s: %s' % (warning.category.__name__, warning.message) for warning in caught
-                    if warning.category.__name__.startswith('RemovedIn')]
-        self.assertEqual(reported, [],
-                         '1.4 must not name a feature these two reads still use')
+                    if issubclass(warning.category, SADeprecationWarning)]
+        self.assertEqual(reported, [], 'startup and catalogue reads must not use deprecated APIs')
 
 
 if __name__ == '__main__':

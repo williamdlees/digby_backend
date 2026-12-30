@@ -1,7 +1,6 @@
 # coding: utf-8
 from sqlalchemy import Boolean, Column, DECIMAL, ForeignKey, Index, Integer, String, Text, func
-from sqlalchemy.orm import relationship
-from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import declarative_base, relationship
 from sqlalchemy.ext.hybrid import hybrid_property
 from db.db_propertymixin import Details_Mixin
 

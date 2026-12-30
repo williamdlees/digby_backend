@@ -6,3 +6,4 @@ mccabe==0.7.0
 pycodestyle==2.15.0
 pyflakes==4.1.0
 pytest
+stringcase==1.2.0

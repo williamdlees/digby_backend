@@ -1,7 +1,7 @@
 # Mixin classes defining MiAIRR fields
-# This file is created by vdjbase_create_classes.py. DO NOT UPDATE BY HAND
+# This file is created by vdjbase_create_airr_classes.py. DO NOT UPDATE BY HAND
 
-from sqlalchemy import Column, Integer, String, Boolean, Float
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String  # noqa: F401
 
 
 class MiAIRR_SampleMixin(object):

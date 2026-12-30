@@ -67,19 +67,11 @@ def study_data_db_init(vdjbase_db_path):
                         sqlite_dbs[species] = {}
                     sqlite_dbs[species][name] = ContentProvider(join(p, name, 'db.sqlite3'), description)
 
-                    # Read the table rather than the mapped class. At startup no API module has been
-                    # imported yet, so on SQLAlchemy 1.4 a mapper-bound expression fails to resolve
-                    # `Allele`'s `Sample` relationship name before it can reach the row;
-                    # `Details.__table__.select()` needs no mapper, and goes through this column's own
-                    # type binding, so callers keep getting a datetime from it (`genomic.py` and
-                    # `vdjbase.py` call `.strftime()` on what startup set). The alternatives rejected
-                    # for that reason are measured in docs/sqlalchemy-1.4-transition.md.
+                    # The Sample model is not yet registered at startup. A table-level read avoids
+                    # configuring unrelated mappers and still returns created_on as a datetime.
                     provider = sqlite_dbs[species][name]
-                    # The read must not leave its implicit transaction open on this connection: the
-                    # schema top-up below opens `connection.begin()` per database, and SQLAlchemy 1.3
-                    # refuses that over an open implicit transaction while 1.4 nests it as a
-                    # deprecated sub-transaction. End it per outcome - commit once the value has been
-                    # taken, roll back on error - so each top-up starts from clean.
+                    # End the read's transaction before the schema top-up begins a new one on the
+                    # same connection, committing on success and rolling back on error.
                     try:
                         row = provider.session.execute(Details.__table__.select()).fetchone()
                         provider.created = row.created_on if row is not None else None
@@ -120,11 +112,7 @@ def study_data_db_init(vdjbase_db_path):
 
             if 'asc_genotype' not in [col['name'] for col in cols]:
                 try:
-                    # DDL outside an explicit transaction runs on implicit autocommit, which SQLAlchemy
-                    # 1.4 names with RemovedIn20Warning(b8d9) and removes outright in 2.0. One explicit
-                    # transaction per database keeps today's all-or-nothing behaviour: a failed ALTER
-                    # leaves the schema as it was found, because the implicit transaction that
-                    # `session.commit()` used to end held every statement together.
+                    # An explicit transaction keeps the connection usable after the schema top-up.
                     with provider.connection.begin():
                         provider.connection.execute(
                             text('ALTER TABLE Sample ADD COLUMN asc_genotype text'))

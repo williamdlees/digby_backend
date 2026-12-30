@@ -897,7 +897,6 @@ class DatabaseTests(QtlCase):
         """
         db = two_study_dataset()
 
-        # `ResultProxy` is not a list of rows; iterating it is the 1.3 way to read one
         runs = sorted(row[0] for row in db.session.execute(text('select id from qtl_run')))
         self.assertEqual(runs, [1, 2])
         # `qtl_session` refuses the database; the guard says so out loud instead

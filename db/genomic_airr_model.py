@@ -1,10 +1,11 @@
 # AIRR-schema related classes in the VDJbase genomic database
-# This file is created by vdjbase_create_classes.py. DO NOT UPDATE BY HAND
+# This file is created by vdjbase_create_airr_classes.py. DO NOT UPDATE BY HAND
 
-from sqlalchemy import Column, ForeignKey, Integer, String
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String  # noqa: F401
+from sqlalchemy.ext.associationproxy import association_proxy
 from sqlalchemy.orm import relationship
 
-from db.genomic_db import Base
+from db.genomic_db import Base, SampleSequence
 from db.miairr_mixin import MiAIRR_SampleMixin, MiAIRR_StudyMixin, MiAIRR_PatientMixin, MiAIRR_SeqProtocolMixin, MiAIRR_TissueProMixin, MiAIRR_DataProMixin, MiAIRR_GenoDetectionMixin
 
 
@@ -17,7 +18,8 @@ class Sample(MiAIRR_SampleMixin, Base):
     reference_assembly = Column(String(100))
 
     ref_seq_id = Column(Integer, ForeignKey('ref_seq.id'))
-    sequences = relationship('Sequence', secondary='sample_sequence', back_populates='samples')
+    sequences = association_proxy('sequence_associations', 'sequence',
+                                  creator=lambda sequence: SampleSequence(sequence=sequence))
     patient_id = Column(ForeignKey('patient.id'), nullable=False, index=True)
     seq_protocol_id = Column(ForeignKey('seq_protocol.id'), nullable=False, index=True)
     study_id = Column(ForeignKey('study.id'), nullable=False, index=True)
