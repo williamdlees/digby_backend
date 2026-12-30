@@ -99,8 +99,7 @@ def get_species(type):
     except ValidationError:
         raise
     except Exception:
-        # Issue #83: log server-side and answer with a stable message, so exception text
-        # raised while serializing an already-built response never reaches the body.
+        # Issue #83: log server-side; a stable message keeps exception text out of the body.
         current_app.logger.exception('Error serializing the species response')
         return ErrorResponse(message='Unable to list species').model_dump_json(), 500
 
@@ -127,10 +126,10 @@ def get_species_datasets(type, species):
     dataset_response = DatasetsResponse(datasets=dataset_list)
     try:
         return dataset_response.model_dump_json(), 200
-
     except ValidationError:
         raise
     except Exception:
+        # Issue #83: log server-side; a stable message keeps exception text out of the body.
         current_app.logger.exception('Error serializing the dataset response')
         return ErrorResponse(message='Unable to list datasets').model_dump_json(), 500
 
@@ -139,19 +138,19 @@ def get_species_datasets(type, species):
 @digby_protected()
 @handle_model_validation_errors
 def get_subject_datasets(type, species, dataset):
+    """Get subject datasets for a species and dataset based on type."""
     species = common_lookup(species)
 
     if not species:
         error_response = ErrorResponse(message="species not found")
         return error_response.model_dump_json(), 500
-    """Get subject datasets for a species and dataset based on type."""
+
     if type == "genomic":
         try:
             subjects_list = genomic.SubjectsAPI(Resource)
             subjects_list = subjects_list.get(species, dataset)[0]
             dataset_list = []
             for sample in subjects_list.get('samples'):
-                subject_identifier = sample['sample_name'].split('_')[0:1]
                 subject_identifier = '_'.join(sample['sample_name'].rsplit('_', 1)[:-1])
 
                 subject_dataset_obj = SubjectDataset(id=sample['sample_id'],
@@ -166,8 +165,7 @@ def get_subject_datasets(type, species, dataset):
         except ValidationError:
             raise
         except Exception:
-            # Issue #83: log server-side and answer with a stable message, so exception text
-            # raised while calling the client or assembling rows never reaches the body.
+            # Issue #83: log server-side; a stable message keeps exception text out of the body.
             current_app.logger.exception('Error assembling subject datasets')
             return ErrorResponse(message='Unable to assemble subject datasets').model_dump_json(), 500
 
@@ -190,6 +188,7 @@ def get_subject_datasets(type, species, dataset):
         except ValidationError:
             raise
         except Exception:
+            # Issue #83: log server-side; a stable message keeps exception text out of the body.
             current_app.logger.exception('Error assembling subject datasets')
             return ErrorResponse(message='Unable to assemble subject datasets').model_dump_json(), 500
 

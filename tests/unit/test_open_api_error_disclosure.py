@@ -67,9 +67,7 @@ class GenericHandlerDisclosureTests(unittest.TestCase):
 
     def assert_logged(self, log, message, count):
         """Assert one server-side exception log per failed request, and nothing else."""
-        self.assertEqual(log.call_count, count)
-        for call in log.mock_calls:
-            self.assertEqual(call[1][0], message)
+        self.assertEqual([call.args[0] for call in log.mock_calls], [message] * count)
 
     def test_species_serialization_failure_is_logged_without_disclosure(self):
         # get_species wraps the serialization of an already-built response object, so a
@@ -98,8 +96,8 @@ class GenericHandlerDisclosureTests(unittest.TestCase):
         self.assert_logged(log, 'Error serializing the dataset response', 1)
 
     def test_subject_datasets_client_failure_is_logged_without_disclosure(self):
-        # Both dataset types branch on the URL's dataset type and then share one handler
-        # body per branch, so each must answer with the same stable message.
+        # Each dataset type carries its own generic handler, so both branches have to
+        # answer with the same stable message.
         with contextlib.ExitStack() as stack:
             log = stack.enter_context(patch.object(backend.app.logger, 'exception'))
             stack.enter_context(patch.object(open_api, 'common_lookup', return_value='Example'))
