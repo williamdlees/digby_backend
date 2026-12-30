@@ -17,11 +17,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.9"
+          python-version: "3.14"
           cache: pip
           cache-dependency-path: requirements-test.txt
       - name: Install lint dependencies
-        run: python -m pip install flake8==7.3.0
+        run: python -m pip install flake8==7.5.0
       # Reports are non-blocking while the pre-existing baseline is triaged.
       # Remove continue-on-error once findings reach zero or only F-codes.
       - name: Run flake8
@@ -35,14 +35,14 @@ jobs:
           path: flake8-report.txt
 
   unit-tests:
-    name: Unit tests (Python 3.9)
+    name: Regression and coverage (Python 3.14)
     runs-on: ubuntu-22.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.9"
+          python-version: "3.14"
           cache: pip
           cache-dependency-path: |
             requirements.txt
@@ -59,6 +59,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: unit-test-reports-python39
+          name: regression-test-reports-python314
           path: tests/results/unit/
           if-no-files-found: warn

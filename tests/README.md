@@ -227,33 +227,17 @@ above come from.
 ## GitHub Actions
 
 [tests.yml](../.github/workflows/tests.yml) runs the same unit-test command on pushes,
-pull requests, and manual dispatch, using Python 3.9 on Ubuntu. It installs the
+pull requests, and manual dispatch, using Python 3.14 on Ubuntu. It installs the
 application/test requirements and uploads test/coverage reports even after test
-failures. It does not need repository secrets or live study data.
-
-[tests-3.14.yml](../.github/workflows/tests-3.14.yml) runs the identical regression
-and coverage command on Python 3.14 (issue #46). This workflow exists to validate the
-Python 3.14 migration stack and enable temporary comparison between the frozen 3.9
-reference and the 3.14 candidate. It does not create permanent dual-runtime support;
-once migration Phase 5 completes, this workflow will be replaced or retired in favor
-of the approved runtime.
-
-To require passing tests before merging, configure a repository branch protection
-rule or ruleset to require status checks after their first run:
-- For Python 3.9 validation: require `Unit tests (Python 3.9)` from [tests.yml](../.github/workflows/tests.yml)
-- For Python 3.14 validation: require `Regression and coverage (Python 3.14)` from [tests-3.14.yml](../.github/workflows/tests-3.14.yml)
-
-Adding the workflow alone does not enable merge protection. Branch protection requires
-repository admin permissions and GitHub OAuth token scopes beyond standard PAT access;
-configure it manually through repository settings or with elevated credentials.
+failures. A separate lint job uploads its report and remains non-blocking while
+existing findings are triaged. Neither job needs repository secrets or live study
+data. The workflow reports failures after a push and does not itself protect or
+block the branch.
 
 Real-data integration tests remain opt-in locally, but required integration
 evidence is not optional for release approval. Every deployed critical capability
 needs an executed passing scenario; a skip is acceptable only when that capability
 is genuinely absent from the deployment. Missing prerequisites are not passes.
 
-A separate integration CI job
-requires provisioned, non-sensitive fixtures and MADC access; no such job is
-enabled until those prerequisites are available. Python 3.14 is now available in CI
-via [tests-3.14.yml](../.github/workflows/tests-3.14.yml) for migration validation,
-but full integration testing requires the same provisioned fixtures as Python 3.9.
+A separate integration CI job requires provisioned, non-sensitive fixtures and
+MADC access; no such job is enabled until those prerequisites are available.
