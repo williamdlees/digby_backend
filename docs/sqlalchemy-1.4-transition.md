@@ -1,5 +1,10 @@
 # SQLAlchemy 1.4 transition bridge
 
+**Historical migration review:** the temporary Python 3.9 environments, commands
+and pending decisions below are not current setup guidance. See
+[the Python 3.14 runtime](python-3.14-runtime.md) and
+[the testing README](../tests/README.md) for current guidance.
+
 Ticket 15 of [the Python 3.14 migration plan](python-3.14-migration.md) builds a temporary
 environment whose only job is to make deprecated database APIs visible while they still run, so that
 the final SQLAlchemy 2.x stack in [ticket 16](https://github.com/williamdlees/digby_backend/issues/43)
@@ -25,8 +30,8 @@ SQLAlchemy and filters, not about everything else that happened to move.
 
 Neither environment is a deployment target. The plan's Phase 3 explicitly says SQLAlchemy 2.x for
 Python 3.14 is where this ends, and the intermediate version is not an additional permanent runtime.
-[requirements.txt](../requirements.txt) still pins `SQLAlchemy==1.3.19` and `sqlalchemy-filters==0.12.0`,
-and [the frozen reference](python-3.9-reference.md) still documents those pins.
+At the time, the runtime manifest pinned `SQLAlchemy==1.3.19` and `sqlalchemy-filters==0.12.0`;
+[the frozen reference](python-3.9-reference.md) documents those historical pins.
 
 ### Creating the environments
 

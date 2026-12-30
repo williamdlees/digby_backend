@@ -18,7 +18,7 @@ to an in-memory cache for the duration of this check only. Delivery over the con
 full report execution through the deployed queue, remain unverified until genuine integration runs; they are tracked
 by issue #48.
 
-Run from a checkout root with either supported interpreter (Python 3.9 frozen reference or Python 3.14 runtime):
+Run from a checkout root with the Python 3.14 environment:
 
     python check_background_processing.py
 

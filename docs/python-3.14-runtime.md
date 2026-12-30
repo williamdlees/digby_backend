@@ -15,8 +15,8 @@ been verified. `tests/gates.json` continues to enforce only explicitly approved 
 
 ## Environment build
 
-Create the new runtime from a clean conda base (Python 3.14.10 was used for the measurements;
-any supported CPython 3.14.x is accepted by the pins):
+Create the runtime from a clean conda base (the measurements below used Python 3.14.10 and
+3.14.11):
 
 ```cmd
 conda create -n digby_backend314 python=3.14

@@ -5,6 +5,8 @@ The default group is called **self-contained regression tests**: it may exercise
 Flask requests and real in-memory databases without relying on a deployed service
 or externally provisioned study data. The directory and command names remain `unit`.
 Legacy `test_runner.py` and its report definitions are not part of this framework.
+Python 3.14 is the default runtime for development and CI; Python 3.9 measurements
+elsewhere in this repository are historical, not the current test baseline.
 
 ## Regression-test policy
 
@@ -14,7 +16,8 @@ historical buildout sequence and acceptance gates.
 - The historical Python 3.9 reference and its measured reproduction are recorded
   in [docs/python-3.9-reference.md](../docs/python-3.9-reference.md). The active
   Python 3.14 runtime uses [requirements.txt](../requirements.txt), checked by
-  [test_requirements.py](unit/test_requirements.py).
+  [test_requirements.py](unit/test_requirements.py). Test dependencies, including
+  pytest, are installed from [requirements-test.txt](../requirements-test.txt).
 - Prioritize authentication, sample/sequence filtering, genotype computation,
   API v1 metadata, QTL/refbook results, and database-building paths affected by
   dependency upgrades.
@@ -44,7 +47,9 @@ This is separate from the excluded legacy `test_runner.py` and `test_def.yaml`.
 
 ## Setup
 
-The commands below use Windows Command Prompt (CMD). From the repository root:
+The commands below use Windows Command Prompt (CMD). From the repository root,
+create the Python 3.14 environment once; if it already exists, skip `conda create`
+and activate it:
 
 ```cmd
 cd /d D:\Research\digby_backend
@@ -96,8 +101,11 @@ source counts and tree clustering through real routes and synthetic databases.
 
 [test_system_auth.py](unit/test_system_auth.py) pins the auth contract through real Flask
 requests: accepted and rejected credentials, exact response fields for login and refresh success,
-and missing, malformed, expired, wrong-purpose and cross-secret tokens. Invalid-token responses
-are checked against the current 401/422 contracts rather than the old 3.9 reference behavior.
+and missing, malformed, expired, wrong-purpose and cross-secret tokens. For the refresh endpoint,
+missing or expired credentials return 401; malformed, wrong-purpose and foreign-signature tokens
+return 422. The protected-route decorator can also return 403 for unauthorized requests; do not
+assume refresh responses apply to every route. These are current contracts, not the historical
+3.9 invalid-refresh 500 responses.
 
 The one-off 3.9/3.14 comparison scripts, fixtures and reports are retired; their
 last tracked versions are available in Git at revision `d15cb75`. The #112
@@ -112,6 +120,9 @@ not your local `secret.cfg` or `config.cfg`. Database discovery and MADC startup
 are mocked, external logging is disabled, output files use a temporary directory,
 and unmocked outbound HTTP requests fail explicitly. No running Flask server,
 study datasets, RabbitMQ, Redis, R, or production credentials are needed.
+The test configuration leaves the username and password empty, permitting anonymous access to
+protected routes; authentication tests temporarily configure synthetic credentials and signing
+keys to exercise login and refresh behavior. Do not use the test configuration for deployment.
 
 To run a single suite without coverage:
 
@@ -193,13 +204,10 @@ line coverage (1779/9902 statements, 2.0% branches at 83/4186); registry-scoped 
 difference is nine unregistered implementations with zero measured coverage, not new tests
 passing. Always quote both numbers together when discussing a scope change.
 
-There is no minimum coverage gate initially. Baseline acceptance is based on an
-approved scenario checklist covering normal behavior, relevant empty/invalid
-inputs, and decision boundaries for each prioritized area. Inspect missed core
-branches and approve any coverage floors after measuring that baseline, before
-migration begins. Keep unit-only and combined results
-distinct when comparing coverage; they measure different sets of exercised paths.
-Reports are ignored by Git and regenerated on each run.
+Coverage floors are enforced only when explicitly approved in [gates.json](gates.json).
+Inspect missed core branches and scenario coverage when evaluating changes; keep unit-only
+and combined results distinct because they measure different paths. Reports are ignored by
+Git and regenerated on each run.
 
 ## Baseline gate
 
@@ -226,12 +234,12 @@ Do not reuse an entry that is still pending for a different purpose. To add a
 tolerance, record it with the suite name, the calculations it relaxes and why; approve
 it the same way.
 
-The measured baseline this spec proposes against — 543 tests across 34 self-contained
+The historical baseline on which the initial proposals were based — 543 tests across 34 self-contained
 suites at 51.0% line and 37.7% branch coverage on Python 3.9.25, plus per-area scenario
 checklists, disagreement classifications and inspected missed branches — is documented
 in [docs/python-3.9-behavioral-baseline.md](../docs/python-3.9-behavioral-baseline.md).
-That document approves nothing; the approval checkpoints it lists are where the gates
-above come from.
+It is not a current Python 3.14 measurement or an approval; use the latest generated
+reports for current results.
 
 ## GitHub Actions
 
@@ -243,10 +251,26 @@ existing findings are triaged. Neither job needs repository secrets or live stud
 data. The workflow reports failures after a push and does not itself protect or
 block the branch.
 
-Real-data integration tests remain opt-in locally, but required integration
-evidence is not optional for release approval. Every deployed critical capability
-needs an executed passing scenario; a skip is acceptable only when that capability
-is genuinely absent from the deployment. Missing prerequisites are not passes.
-
 A separate integration CI job requires provisioned, non-sensitive fixtures and
 MADC access; no such job is enabled until those prerequisites are available.
+
+## Release validation
+
+Before release, use the Python 3.14 release candidate and:
+
+1. Run the self-contained suite and `python check_background_processing.py`, and
+   inspect failures, skips, coverage and pending gates. The background check uses
+   in-memory transports and does not verify deployed services.
+2. Run the integration suite against representative development copies of study
+   data and MADC. Record the data and service context, results and any skips
+   without publishing private data or credentials. A missing prerequisite is
+   unverified, not a pass.
+3. Exercise deployed critical capabilities on the actual deployment stack,
+   including database access, server and worker startup, and real broker/result
+   services and report processing where used. A skip is acceptable only when the
+   capability is genuinely absent from the deployment.
+4. Check the existing backup and recovery plan before deployment, especially
+   because startup may update database schemas.
+
+Self-contained CI alone does not establish release readiness; retain the
+integration and deployment evidence alongside the release decision.

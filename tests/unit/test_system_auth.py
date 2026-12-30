@@ -1,8 +1,7 @@
 """Authentication and refresh contracts exercised through real Flask requests (issue #29).
 
-`RefreshAuthenticationTests` below keeps the cases already recorded in the frozen Python 3.9
-reference; the classes after it pin the wider surface ticket #29 asks to verify on that same
-runtime, using small synthetic credentials rather than any deployed secret.
+The tests pin the current login and refresh contracts using small synthetic credentials rather
+than any deployed secret. Some cases originated in the historical Python 3.9 reference.
 
 No case stubs request handling or authentication logic. Each issues a real request through the
 test client and asserts the status code and public response fields the application returns, so

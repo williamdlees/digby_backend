@@ -1,7 +1,10 @@
 # Frozen Python 3.9 reference
 
-This is a historical record. The current `requirements.txt` targets Python 3.14;
-the original Python 3.9 manifest is available at revision `c258641`.
+**Historical record:** the commands, measurements and approval status below
+describe the Python 3.9 reference, not current setup or test results. The current
+`requirements.txt` targets Python 3.14; the original Python 3.9 manifest is
+available at revision `c258641`. See [the testing README](../tests/README.md)
+for current setup and release validation.
 
 Ticket 1 of [the Python 3.14 migration plan](python-3.14-migration.md) freezes a reproducible
 source and dependency reference so that later tickets compare scientific results, public contracts

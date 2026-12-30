@@ -1,5 +1,10 @@
 # Python 3.9 behavioral baseline (issue #41)
 
+**Historical record:** these measurements describe Python 3.9, not the current
+Python 3.14 runtime or current test results. Commands and approval status below
+reflect the original assessment. For current setup, coverage gates and release
+validation, see [the testing README](../tests/README.md).
+
 This document records the measurements and classifications that ticket 14 of
 [the migration plan](python-3.14-migration.md) asks for: a scenario checklist per prioritized area,
 an inventory of the disagreements those cases surfaced, the measured self-contained coverage with

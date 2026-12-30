@@ -1,12 +1,17 @@
 # Web / authentication / database stack compatibility review
 
+**Historical migration review:** versions, commands and pending decisions below
+reflect the intermediate Python 3.9 assessment, not current runtime pins or
+authentication behavior. See [the Python 3.14 runtime](python-3.14-runtime.md)
+and [the testing README](../tests/README.md) for current guidance.
+
 Ticket 16 of [the Python 3.14 migration plan](python-3.14-migration.md) ([issue #43](https://github.com/williamdlees/digby_backend/issues/43)) reviews the versions of the web, authentication and database stacks that must move together when the plan reaches Phase 3 step 2: a supported SQLAlchemy 2.x stack on Python 3.14. It records three things the plan asks for and nothing more:
 
 - which pinned versions are mutually compatible today, and which pairs are tightly coupled enough that they cannot be upgraded independently;
 - what was measured on an intermediate stack to validate authentication, public request contracts, database startup, queries, writes and commits against the accepted reference;
 - every new warning the stack's own review flag names, with its call site, classified as adapted here, deferred to a group migration, or out of scope for this migration.
 
-Like [the SQLAlchemy 1.4 transition record](sqlalchemy-1.4-transition.md), this is a record of measurements, not an approval. No dependency pin in this repository was changed; [requirements.txt](../requirements.txt) still pins the frozen reference stack exactly as documented in [python-3.9-reference.md](python-3.9-reference.md). Where a version decision could not be made from evidence measured here, it is marked as pending rather than assumed.
+Like [the SQLAlchemy 1.4 transition record](sqlalchemy-1.4-transition.md), this is a record of measurements, not an approval. The review did not change dependency pins; its frozen reference stack is documented in [python-3.9-reference.md](python-3.9-reference.md). Where a version decision could not be made from evidence measured here, it is marked as pending rather than assumed.
 
 ## The environment this review was measured on
 

@@ -1,16 +1,18 @@
 # Python 3.14 migration and regression-test buildout
 
-The Python 3.14 manifest is now the default. This plan is retained as a historical
-record; deployment and service-backed validation remain separate work. The one-off
-comparison assets are available in Git at revision `d15cb75`, subject to the
+**Historical plan:** the phases, proposed approvals and future-tense instructions
+below describe the original migration and are not current setup or rollout instructions.
+Python 3.14 is now the default; see [the testing README](../tests/README.md) for
+current setup, CI and release validation. Deployment and service-backed validation
+remain separate work. The one-off comparison assets are available in Git at revision
+`d15cb75`, subject to the
 provenance and external-data limitations documented in [the testing README](../tests/README.md).
 
 ## Status and objective
 
-This is the agreed plan, not a claim that the migration or expanded test suite is
-complete. Python 3.14 will replace Python 3.9. Retain the known-working deployment
-and environment temporarily for reference and rollback; permanent support for both
-runtimes is not the objective.
+The original plan proposed replacing Python 3.9 with Python 3.14, temporarily
+retaining the known-working deployment and environment for reference and rollback.
+Permanent support for both runtimes was not its objective.
 
 Preserve public endpoint contracts and scientific results. Intentional behavior,
 schema, or scientific-data changes require separate approval and must not be

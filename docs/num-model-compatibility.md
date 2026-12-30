@@ -1,12 +1,17 @@
 # Numerical and model library compatibility review
 
+**Historical migration review:** versions, commands and pending decisions below
+reflect the intermediate Python 3.9 assessment, not current runtime pins or setup.
+See [the Python 3.14 runtime](python-3.14-runtime.md) and
+[the testing README](../tests/README.md) for current guidance.
+
 Ticket 17 of [the Python 3.14 migration plan](python-3.14-migration.md) ([issue #44](https://github.com/williamdlees/digby_backend/issues/44)) reviews the numerical and model dependencies pinned today when the plan reaches Phase 3 step 4: the group upgrade of NumPy/pandas/SciPy/Biopython/lxml/receptor-utils/xlwt. It records what the plan asks for and nothing more:
 
 - which of those pins can move together to Python 3.14-supported versions, and which pairs are coupled tightly enough that they cannot be moved independently;
 - what was measured on an intermediate stack to validate metadata, filtering, genotype, QTL, builder and registered-report scenarios against the accepted reference;
 - every deprecation-class warning observed under review flags — classified as originating from an upgraded library (none were), adapted here (none needed), pre-existing and deferred to a group migration (two), or out of scope — plus the dependency constraints that no measurement here could settle.
 
-Like [the web/auth/database compatibility review](web-auth-db-compatibility.md) before it, this is a record of measurements, not an approval. No pin in [requirements.txt](../requirements.txt) was changed; the final selection belongs to issue #45 together with the rest of the coordinated stack.
+Like [the web/auth/database compatibility review](web-auth-db-compatibility.md) before it, this records measurements, not an approval. The review did not change runtime pins; the final selection was made separately in issue #45.
 
 ## The environments this review was measured on
 
