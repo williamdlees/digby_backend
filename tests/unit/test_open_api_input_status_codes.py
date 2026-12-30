@@ -77,9 +77,9 @@ class InvalidInputStatusTests(unittest.TestCase):
         self.assertEqual(payload['message'], message)
 
     def test_unsupported_dataset_types_are_client_errors(self):
-        # Both dataset-type checks reject before touching the registry, so seeding a registry that
-        # would answer a valid request successfully is what makes each of these a validation
-        # failure rather than an empty response.
+        # Both dataset-type checks reject before they touch the registry, so these requests are
+        # answered by validation alone; the seeded registry is what a valid request answers from
+        # (see test_valid_dataset_types_and_scientific_names_are_unchanged).
         with contextlib.ExitStack() as stack:
             log = stack.enter_context(patch.object(backend.app.logger, 'exception'))
             stack.enter_context(patch.object(open_api, 'genomic_dbs', self.registry()))
@@ -102,10 +102,13 @@ class InvalidInputStatusTests(unittest.TestCase):
             log = stack.enter_context(patch.object(backend.app.logger, 'exception'))
             stack.enter_context(patch.object(open_api, 'genomic_dbs', self.registry()))
 
-            # Reaching either client class would mean the token had been accepted.
-            clients = [stack.enter_context(
-                patch.object(api_class, 'get', side_effect=AssertionError('unresolved species reached a client')))
-                for api_class in (open_api.genomic.SubjectsAPI, open_api.vdjbase.SamplesApi)]
+            # Reaching either client class would mean the token had been accepted, so each side's
+            # client is mocked to fail loudly and then asserted never to have been called.
+            rejected_call = AssertionError('unresolved species reached a client')
+            genomic_client = stack.enter_context(
+                patch.object(open_api.genomic.SubjectsAPI, 'get', side_effect=rejected_call))
+            airrseq_client = stack.enter_context(
+                patch.object(open_api.vdjbase.SamplesApi, 'get', side_effect=rejected_call))
 
             responses = [(self.client.get('/api/v1/genomic/subjects/Human/IGH'), '/genomic/subjects/Human/IGH'),
                          (self.client.get('/api/v1/airrseq/subjects/Human/IGH'), '/airrseq/subjects/Human/IGH')]
@@ -115,8 +118,8 @@ class InvalidInputStatusTests(unittest.TestCase):
                 self.assert_rejected(response, SPECIES_NOT_FOUND)
 
         # The token never resolves, so neither dataset type attempted a client call.
-        for client in clients:
-            self.assertEqual(client.call_count, 0)
+        self.assertEqual(genomic_client.call_count, 0)
+        self.assertEqual(airrseq_client.call_count, 0)
         self.assertEqual(log.call_count, 0)
 
     def test_valid_dataset_types_and_scientific_names_are_unchanged(self):
