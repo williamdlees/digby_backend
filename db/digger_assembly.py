@@ -15,9 +15,6 @@ from db.genomic_db_functions import (
 def process_digger_record(session, species, assembly, dataset_dir, subject, annotation_file, reference_features):
     print(f"Importing assembly {assembly.identifier} for subject {subject.identifier}")
 
-    ref_seq = save_genomic_ref_seq(session, assembly.identifier, assembly.sequence, assembly.reference,
-                                   assembly.chromosome, assembly.start, assembly.end)
-
     shutil.copy(annotation_file, os.path.join(dataset_dir, 'samples'))
 
     # all records will be of the same sense. We'll use the sense when preparing the assembly file for gff
@@ -25,10 +22,19 @@ def process_digger_record(session, species, assembly, dataset_dir, subject, anno
     with open(os.path.join(dataset_dir, annotation_file), 'r') as fi:
         reader = csv.DictReader(fi)
         feature_id = 1
+        ref_seq = None
         for row in reader:
             if assembly.identifier in row['contig']:
                 # all records will be of the same sense. We'll use the sense when preparing the assembly file for gff
                 sense = row['sense']
+
+                if ref_seq is None:
+                    # save_genomic_ref_seq() records the sense in which the assembly is presented. The assembly
+                    # record declares no sense of its own, so the first matching annotation record supplies it -- all
+                    # records of one assembly share the declared sense.
+                    ref_seq = save_genomic_ref_seq(
+                        session, assembly.identifier, assembly.sequence, assembly.reference,
+                        assembly.chromosome, assembly.start, assembly.end, sense)
 
                 # swap forward and reverse co-ords as analysis is on anti-sense
                 if sense == '-':
@@ -58,6 +64,12 @@ def process_digger_record(session, species, assembly, dataset_dir, subject, anno
                         allele = find_or_assign_allele(session, row['seq'], 'V' in row['cirelli_match'], functional)
                     else:
                         continue  # poor sequence, probably truncated alignment
+
+                # A gene that no source can resolve cannot be stored: find_or_assign_allele() has already reported it
+                # once, so without an allele there is nothing to link or annotate and this record is skipped rather
+                # than crashing the import (issue #95).
+                if allele is None:
+                    continue
 
                 name = allele.name
 
