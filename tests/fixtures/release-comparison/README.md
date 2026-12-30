@@ -157,3 +157,9 @@ a release-readiness gap for maintainer review, reported per issue #112 rules
 rather than worked around (no code fix applied to either revision). See
 `docs/release-comparison-qtl-refbook.md` section 4 for the discrepancy note
 against the earlier issue #47 candidate record.
+
+The subsequent rerun after issue #109 used candidate `ed34b1d` and recorded
+22 PASS, 0 FAIL and 0 UNVERIFIED. Compact, path-redacted evidence is under
+`evidence/qtl-refbook-rerun-20261230/`; the rerun method, independently checked
+input digests, warnings and remaining limitations are documented in
+`docs/release-comparison-qtl-refbook.md`.

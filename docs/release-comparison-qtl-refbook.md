@@ -15,6 +15,59 @@ repository; full payload dumps stayed in a disposable scratch directory outside
 this repo (`/home/agent/comparison-112/evidence/ref/payload-*.json`) and can be
 regenerated with the commands in section 6.
 
+## Rerun after issue #109
+
+On 2026-12-30 the comparisons were repeated from fresh inputs against the fixed
+candidate `ed34b1d289454e1cb0fe82b869c46a86e314babc`. The reference remained
+`c258641007d9542218213acccb4f8d4188e03c5c`. Both revisions were extracted
+independently with `git archive` and run sequentially in Ubuntu 20.04 WSL:
+
+| Side | Python | SQLAlchemy | Manifest verification |
+|---|---|---|---|
+| Reference | 3.9.23 | 1.3.19 | 109 of 109 pinned distributions matched |
+| Candidate | 3.14.11 | 2.0.59 | 73 of 73 pinned distributions matched |
+
+Both sides started successfully and executed every approved case: **22 PASS,
+0 FAIL, 0 UNVERIFIED**. Statuses, checked facts and SHA-256 digests of
+sorted-key JSON matched exactly; no tolerance or metadata exclusion was used.
+The new reference payload digests also match the earlier reference run in all
+22 cases. The per-case statuses, digests and verdicts are in
+[comparison.md](../tests/fixtures/release-comparison/evidence/qtl-refbook-rerun-20261230/comparison.md);
+the [comparison JSON](../tests/fixtures/release-comparison/evidence/qtl-refbook-rerun-20261230/comparison.json)
+and compact [reference](../tests/fixtures/release-comparison/evidence/qtl-refbook-rerun-20261230/probe-ref.json)
+and [candidate](../tests/fixtures/release-comparison/evidence/qtl-refbook-rerun-20261230/probe-cand.json)
+records retain the evidence without detailed payloads. Local tree and static
+paths in the published probe records were replaced with descriptive labels.
+
+The AIRR, Genomic and QTL database digests before each startup were independently
+checked against all three approved digests in section 2; the QTL archive also
+matched its approved digest. SQLite `quick_check` returned `ok` for all three.
+The QTL annotation and dbSNP archives came from `digby_data` revision
+`788a870fd7659f6b12c023d9b0ff6b4163ea16cc`, with SHA-256 respectively
+`acb902b85f48b5c6af1e440e394e013e72617359b460e972ccd1d939a608c0a9` and
+`9f33de98990c98d836f688f3cab26435b883facf8b2669085775cd67bc1bf067`;
+each extracted auxiliary file was checked against both copies. Each side
+started from an independent static tree. After startup, the two Genomic and
+VDJbase database digests matched across sides, both `Sample.asc_genotype`
+top-ups were present, and the QTL database remained unchanged. The live MADC
+index summaries matched, including 1,084 Human IGH entries.
+
+The candidate emitted three SQLAlchemy `MovedIn20Warning` warnings during
+startup and eight relationship-overlap `SAWarning` warnings when the refbook
+mapper was configured. These warnings did not prevent the recorded comparisons;
+their effect outside these read-only cases has not been assessed. The reference
+emitted two `jsonschema.RefResolver` deprecation warnings during startup.
+
+The comparator checks that the two recorded digest maps match, but does not
+itself verify that they are the complete approved set. For this run that
+requirement was checked independently against the approved values before
+accepting the verdicts. The #47 provenance discrepancy in section 4 remains
+unresolved. QTL rebuilding, Celery-driven reports and the deployed environment
+were not tested by this rerun.
+
+The sections below retain the historical results for the earlier, unfixed
+candidate; their 22 UNVERIFIED verdicts are not the outcome of this rerun.
+
 ## 1. Revisions, environments and manifests rechecked at execution time
 
 | Role | Revision | Python | SQLAlchemy | Flask | flask-restx | PyJWT | receptor_utils |

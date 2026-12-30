@@ -1,0 +1,116 @@
+{
+  "cand_python": "3.14.11 | packaged by conda-forge | (main, Dec  9 2026, 01:04:24) [GCC 15.3.0]",
+  "cand_revision": "ed34b1d289454e1cb0fe82b869c46a86e314babc",
+  "counts": {
+    "FAIL": 0,
+    "PASS": 22,
+    "UNVERIFIED": 0
+  },
+  "provenance": {
+    "cand_databases_changed_at_startup": [
+      "study_data/Genomic/db/Human/IGH/db.sqlite3",
+      "study_data/VDJbase/db/Human/IGH/db.sqlite3"
+    ],
+    "madc_index_summary_match": true,
+    "post_startup_digests_match_across_sides": true,
+    "pre_startup_digests_match": true,
+    "ref_databases_changed_at_startup": [
+      "study_data/Genomic/db/Human/IGH/db.sqlite3",
+      "study_data/VDJbase/db/Human/IGH/db.sqlite3"
+    ],
+    "schema_topup_agreement": true
+  },
+  "ref_python": "3.9.23 | packaged by conda-forge | (main, Jun  4 2025, 17:57:12) \n[GCC 13.3.0]",
+  "ref_revision": "c258641007d9542218213acccb4f8d4188e03c5c",
+  "scenarios": {
+    "E1": {
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "E10a": {
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "E10b": {
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "E2": {
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "E3": {
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "E4": {
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "E5": {
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "E6": {
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "E7": {
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "E8a": {
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "E8b": {
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "E9": {
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "F1": {
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "F2": {
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "F3": {
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "F4": {
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "F5": {
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "F6": {
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "F7": {
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "T1": {
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "T2": {
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "T3": {
+      "reasons": [],
+      "verdict": "PASS"
+    }
+  },
+  "side_error": null
+}
