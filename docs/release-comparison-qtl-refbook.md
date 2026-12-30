@@ -161,12 +161,15 @@ Root cause verified directly this session:
   stack cannot boot against the approved Genomic snapshot, deterministically, at
   import time — before any scenario can run.
 
+The subsequent fix for issue #109 guards the `Allele` inspection in the current
+code. The historical candidate revision above is unchanged; the comparisons
+remain unverified until repeated against a candidate containing the fix.
+
 Per issue #112 rules ("if a required integration cannot be established, report
 affected cases as unverified, not passed"), all 22 scenarios are reported
 **UNVERIFIED**, and no candidate outcome is claimed for anything. Per the same
-rules this was **not** worked around: no code fix was applied to either revision —
-a guard change belongs in a maintainer decision, documented as a release-readiness
-gap below.
+rules this was **not** worked around: no code fix was applied to either tested
+revision.
 
 With review finding 3 fixed, the failing startup now records post-startup state on
 the candidate side too (previously it exited before recording anything). The record
@@ -232,16 +235,11 @@ offline against synthetic bundles):
 
 Remaining release-readiness gaps, for maintainer review:
 
-1. **SQLAlchemy 2.x startup regression on databases without an `Allele` table.**
-   `db/vdjbase_db.py` reflects `get_columns('Allele')` unguarded after the
-   `sample` guard; SQLAlchemy 2.0 raises where 1.3 silently returned `[]`. Any
-   study database flavour with a `Sample` table but no `Allele` table (the
-   approved genomic snapshot is one) crashes the whole application at import on
-   the candidate stack. Fix belongs upstream (guard via
-   `inspector.has_table` / table-name check, matching the `sample` guard), and it
-   changes behavior only on the 2.x stack — maintainer decision, not applied here.
-2. **All 22 QTL/refbook scenarios remain unverified** until gap 1 is resolved or
-   the approved inputs change; re-run with section 6 commands after any fix.
+1. **SQLAlchemy 2.x startup regression in the tested candidate.** The current
+   code now guards the missing `Allele` table (issue #109), but the historical
+   candidate revision tested here remains unchanged.
+2. **All 22 QTL/refbook scenarios remain unverified** until the comparison is
+   repeated against a candidate containing the fix.
 3. **Provenance discrepancy with the #47 candidate record** (section 4): needs
    maintainer awareness; affects how earlier "candidate boots" evidence should be
    read.

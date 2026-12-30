@@ -112,7 +112,8 @@ def study_data_db_init(vdjbase_db_path):
             # Was gated on the path not containing "genomic", which assumed every
             # other kind of database has a Sample table. Ask the database instead,
             # so a flavour without one is simply skipped.
-            if 'sample' not in {name.lower() for name in inspector.get_table_names()}:
+            table_names = {name.lower() for name in inspector.get_table_names()}
+            if 'sample' not in table_names:
                 continue
 
             cols = inspector.get_columns('Sample')
@@ -131,6 +132,8 @@ def study_data_db_init(vdjbase_db_path):
                     print(f"Error {e} adding asc_genotype column to {species} {locus} sample table")
 
             # same for the allele cluster.
+            if 'allele' not in table_names:
+                continue
             allele_cols = [col['name'] for col in inspector.get_columns('Allele')]
             missing = [(name, decl) for name, decl in (('asc', 'text'), ('asc_inferred', 'boolean'))
                        if name not in allele_cols]
