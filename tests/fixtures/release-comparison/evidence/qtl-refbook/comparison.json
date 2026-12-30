@@ -1,5 +1,5 @@
 {
-  "cand_python": "3.14.10 | packaged by Anaconda, Inc. | (main, Oct 27 2026, 01:15:40) [GCC 14.3.0]",
+  "cand_python": "3.14.11 | packaged by Anaconda, Inc. | (main, Dec 11 2026, 17:37:56) [GCC 14.3.0]",
   "cand_revision": "6d8528fae27c8de3887d3221c880afb57af56fb1",
   "counts": {
     "FAIL": 0,
@@ -7,14 +7,18 @@
     "UNVERIFIED": 22
   },
   "provenance": {
-    "databases_topped_up_at_startup": [
+    "cand_databases_changed_at_startup": [
       "study_data/Genomic/db/Human/IGH/db.sqlite3",
       "study_data/VDJbase/db/Human/IGH/db.sqlite3"
     ],
     "madc_index_summary_match": false,
-    "post_startup_digests_match_across_sides": false,
+    "post_startup_digests_match_across_sides": true,
     "pre_startup_digests_match": true,
-    "schema_topup_agreement": false
+    "ref_databases_changed_at_startup": [
+      "study_data/Genomic/db/Human/IGH/db.sqlite3",
+      "study_data/VDJbase/db/Human/IGH/db.sqlite3"
+    ],
+    "schema_topup_agreement": true
   },
   "ref_python": "3.9.25 (main, Nov  3 2025, 22:33:05) \n[GCC 11.2.0]",
   "ref_revision": "c258641007d9542218213acccb4f8d4188e03c5c",

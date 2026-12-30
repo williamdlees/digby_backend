@@ -23,7 +23,10 @@ output, and only public data leaves this process.
 
 Provenance: database digests are recorded before application startup (the
 approved-input copies) and again after startup (repository code tops up schema at
-load). Any drift is reported, not hidden.
+load). Any drift is reported, not hidden. Post-startup state is recorded even
+when startup fails: a crashing startup can still have written to the databases,
+and without that record the comparison report cannot say what each side changed
+(issue #112 review finding).
 """
 
 import argparse
@@ -330,6 +333,15 @@ def main():
         handle.write(startup_log.getvalue())
 
     if error is not None:
+        # Record post-startup state before returning: the databases may have been
+        # partially mutated by the startup that failed, and the comparison report
+        # needs that record to say what this side changed.
+        try:
+            record['db_digests_post_startup'] = db_digests(static)
+            record['sample_asc_genotype_column'] = sample_column_check(static)
+        except Exception as exc:
+            record['post_startup_error'] = '%s: %s' % (exc.__class__.__name__, exc)
+        record['madc_index_summary'] = None
         record['error'] = error
         record['status'] = 'UNVERIFIED'
         with open(os.path.join(args.out, 'probe.json'), 'w') as handle:

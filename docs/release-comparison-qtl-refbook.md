@@ -1,29 +1,36 @@
 # QTL / refbook comparison at Python 3.9 vs 3.14 (issue #112)
 
 Executed 2026-12-30 against the approved Human IGH public data and the approved
-scenario list for issue #112. This document publishes methods and non-sensitive
-outcomes only: statuses, counts, key shapes, sha256 digests of sorted-key JSON
-payloads, record indices and field names. No credentials and no detailed
-request/response payloads are published here or committed to the repository;
-full payload dumps stayed in a disposable scratch directory outside this repo
-(`/home/agent/comparison-112/evidence/ref/payload-*.json`) and can be regenerated
-with the commands in section 6.
+scenario list for issue #112, and re-executed the same day after the maintainer's
+review found three defects in the comparison tooling (see section 5): unverified
+inputs could pass, scenario lists could shrink to zero, and candidate-side startup
+mutations went unrecorded. All three are fixed and covered by regression tests
+(`tests/unit/test_qtl_refbook_comparison_tooling.py`); this document and the
+committed evidence reflect the re-run with the fixed tools. Outcomes are unchanged
+by the fixes: 0 PASS, 0 FAIL, 22 UNVERIFIED. This document publishes methods and
+non-sensitive outcomes only: statuses, counts, key shapes, sha256 digests of
+sorted-key JSON payloads, record indices and field names. No credentials and no
+detailed request/response payloads are published here or committed to the
+repository; full payload dumps stayed in a disposable scratch directory outside
+this repo (`/home/agent/comparison-112/evidence/ref/payload-*.json`) and can be
+regenerated with the commands in section 6.
 
 ## 1. Revisions, environments and manifests rechecked at execution time
 
 | Role | Revision | Python | SQLAlchemy | Flask | flask-restx | PyJWT | receptor_utils |
 |---|---|---|---|---|---|---|---|
-| Reference | `c258641007d9542218213acccb4f8d4188e03c5c` (git worktree) | 3.9.25 | 1.3.19 | 2.1.2 | 1.0.3 | 2.8.0 | 0.0.67 |
-| Candidate | `6d8528fae27c8de3887d3221c880afb57af56fb1` (git worktree) | 3.14.10 | 2.0.59 | 3.1.3 | 1.3.2 | 2.15.1 | 0.0.69 |
+| Reference | `c258641007d9542218213acccb4f8d4188e03c5c` (extracted via `git archive`) | 3.9.25 | 1.3.19 | 2.1.2 | 1.0.3 | 2.8.0 | 0.0.67 |
+| Candidate | `6d8528fae27c8de3887d3221c880afb57af56fb1` (extracted via `git archive`) | 3.14.11 | 2.0.59 | 3.1.3 | 1.3.2 | 2.15.1 | 0.0.69 |
 
 Environments: reference `/home/agent/miniconda/envs/digby_backend39`; candidate
-`/home/agent/comparison-112/envs/cand314` (provisioned from
-`requirements-python3.14.txt`). Both were re-checked against their pinned
-manifests with `tests/fixtures/release-comparison/qtl-refbook/manifest_check.py`
-at execution time: reference 109 pins, candidate 73 pins — zero missing, zero
-mismatched in both. The real configured MADC service (`https://madc.vdjbase.org`,
-read-only) and the Human IGH index were loaded at application startup on the
-reference side and recorded; see section 3.
+`/home/agent/comparison-112/envs/cand314`, a fresh conda environment (Python
+3.14.11) provisioned from `requirements-python3.14.txt` for this re-run. Both
+were re-checked against their pinned manifests with
+`tests/fixtures/release-comparison/qtl-refbook/manifest_check.py` at execution
+time: reference 109 pins, candidate 73 pins — zero missing, zero mismatched in
+both. The real configured MADC service (`https://madc.vdjbase.org`, read-only)
+and the Human IGH index were loaded at application startup on the reference side
+and recorded; see section 3.
 
 The revision-to-revision diff touches only `api/` and `db/` (no files added or
 removed); `app.py`, `extensions.py` and `tests/support.py` are byte-identical.
@@ -119,6 +126,12 @@ Numerical values were compared exactly first; no tolerance was applied anywhere
 (`status: RECORDED`) but records nothing by itself as a pass — a pass requires
 the candidate side to produce a byte-identical payload, which did not happen.
 
+The re-run after the tooling fixes reproduced every payload sha256 in this table
+byte-for-byte (verified against the pre-review evidence committed in git history),
+so scenario execution on the reference stack is deterministic across runs; only
+the candidate-side record changed, gaining the post-startup digests described in
+section 4.
+
 ## 4. Candidate side: blocked at application startup — all 22 scenarios UNVERIFIED
 
 The candidate probe (same script, candidate worktree, fresh static tree, same
@@ -151,10 +164,21 @@ Root cause verified directly this session:
 Per issue #112 rules ("if a required integration cannot be established, report
 affected cases as unverified, not passed"), all 22 scenarios are reported
 **UNVERIFIED**, and no candidate outcome is claimed for anything. Per the same
-rules this was **not** worked around: the approved inputs were left byte-identical
-(post-run digests confirm only the reference-side top-up changed files), and no
-code fix was applied to either revision — a guard change belongs in a maintainer
-decision, documented as a release-readiness gap below.
+rules this was **not** worked around: no code fix was applied to either revision —
+a guard change belongs in a maintainer decision, documented as a release-readiness
+gap below.
+
+With review finding 3 fixed, the failing startup now records post-startup state on
+the candidate side too (previously it exited before recording anything). The record
+shows the crash happens **after** the `Sample.asc_genotype` ALTER commits: the
+candidate's VDJbase and Genomic databases were mutated in place exactly as on the
+reference side, ending byte-identical to the reference's post-topup state (post
+digests `26ce8b9e…` / `d83c0be0…` on both sides; `Sample.asc_genotype` present in
+both), while the QTL database stayed at the approved digest on both sides. Both
+sides' pre-startup digests still equal the approved values — the fix changes what
+is *recorded* about startup mutation, not when or how much it happens; the prior
+run's claim that "only reference databases changed" is superseded: the candidate
+startup also mutated its databases before failing, identically.
 
 ### Discrepancy note against the issue #47 record (unresolved; flagged for review)
 
@@ -178,10 +202,33 @@ comparison in this issue cannot be claimed from it.
 `qtl-refbook/compare_results.py --ref evidence/ref --cand evidence/cand` over the
 two `probe.json` records classifies **0 PASS, 0 FAIL, 22 UNVERIFIED** (committed
 copy: `tests/fixtures/release-comparison/evidence/qtl-refbook/comparison.json` +
-`comparison.md`). Provenance comparison fields recorded: pre-startup digests
-match across sides (`true`); post-startup digests and top-up agreement are
-`false` only because the candidate side never booted; MADC summary match `false`
-for the same reason.
+`comparison.md`). Provenance comparison fields recorded this run: pre-startup
+digests match across sides (`true`); each side's startup mutations are recorded
+per side (`ref_databases_changed_at_startup` /
+`cand_databases_changed_at_startup`, identical lists: Genomic + VDJbase); post
+digests and top-up agreement are `true` because the crashed candidate startup had
+already committed the same top-ups as the reference (section 4); MADC summary
+match remains `false` only because the candidate side never booted to record one.
+
+### Tooling fixes applied after the maintainer review (issue #112)
+
+All three review findings are fixed in `compare_results.py` and
+`probe_qtl_refbook.py`, each locked by a regression test in
+`tests/unit/test_qtl_refbook_comparison_tooling.py` (8 tests, stdlib-only, run
+offline against synthetic bundles):
+
+1. **Unverified inputs can pass** — a verdict of PASS now additionally requires
+   *established input identity*: pre-startup database digests present on both
+   sides and equal across them. Missing or differing pre-startup digests force
+   every scenario to UNVERIFIED, regardless of payload agreement.
+2. **Scenarios can disappear** — the compared case list is taken from the single
+   approved scenario table in `probe_qtl_refbook.APPROVED` (unioned with any ids
+   recorded on either side), so even if both startups fail the comparison reports
+   all 22 approved scenarios as UNVERIFIED instead of zero cases.
+3. **Candidate mutations unrecorded** — a startup that fails is now recorded with
+   post-startup database digests and `Sample.asc_genotype` presence before the
+   error is returned, so the report can state what each side changed at startup
+   (section 4 shows this working on the real crashing path).
 
 Remaining release-readiness gaps, for maintainer review:
 
@@ -215,6 +262,11 @@ and after.
 REPO=/home/agent/workspace                 # repo root on this machine
 WS=/home/agent/comparison-112              # disposable workspace
 FIX=$REPO/tests/fixtures/release-comparison/qtl-refbook
+
+# 0. Extract both revisions into separate trees (fresh, empty directories)
+mkdir -p $WS/trees/ref-c258641 $WS/trees/cand-6d8528f
+git -C $REPO archive c258641007d9542218213acccb4f8d4188e03c5c | tar -x -C $WS/trees/ref-c258641
+git -C $REPO archive 6d8528fae27c8de3887d3221c880afb57af56fb1 | tar -x -C $WS/trees/cand-6d8528f
 
 # 1. Manifest re-check inside each environment (exit 0 required)
 /home/agent/miniconda/envs/digby_backend39/bin/python -I $FIX/manifest_check.py $REPO/requirements.txt 109

@@ -5,27 +5,42 @@
         --out comparison.json [--markdown comparison.md]
 
 Reads probe.json from each side's evidence directory and classifies every
-scenario:
+approved scenario (the case list comes from probe_qtl_refbook.APPROVED, so a
+side that recorded nothing - both startups failed, say - still reports all 22
+approved cases as UNVERIFIED rather than zero cases):
 
   PASS       - same HTTP status on both sides, matching the approved expectation,
-               all approved facts held on both sides, and identical canonicalized
-               payload digests.
+               all approved facts held on both sides, identical canonicalized
+               payload digests, AND established input identity: the pre-startup
+               database digests recorded by both sides must be present and equal.
   FAIL       - any of those broke; differences are recorded verbatim, with no
                tolerance applied (issue #112: a new tolerance needs prior
                maintainer approval).
-  UNVERIFIED - one side failed to start or the request errored, so the case was
-               never established rather than passed.
+  UNVERIFIED - one side failed to start, the request errored, or input identity
+               is not established (missing or differing pre-startup digests), so
+               the case was never established rather than passed. Comparing two
+               different inputs proves nothing, so mismatched inputs downgrade
+               every verdict to UNVERIFIED instead of PASS.
 
-Also compares side-level provenance: database digests before and after startup,
-the startup schema top-up column, and the MADC index shape summary. Payload files
-stay in their evidence directories for inspection; only hashes and recorded
-facts cross into this report, which keeps request/response payloads out of the
-repository while still letting any difference be chased down on disk.
+Also compares side-level provenance: database digests before and after startup
+(including which databases each side changed at startup), the startup schema
+top-up column, and the MADC index shape summary. Payload files stay in their
+evidence directories for inspection; only hashes and recorded facts cross into
+this report, which keeps request/response payloads out of the repository while
+still letting any difference be chased down on disk.
 """
 
 import argparse
 import json
+import os
 import sys
+
+# The approved scenario table is single-sourced from the probe script next to
+# this one; -I invocations keep this directory off sys.path, so add it back.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from probe_qtl_refbook import APPROVED  # noqa: E402
+
+APPROVED_IDS = tuple(sorted(APPROVED))
 
 
 def load_side(path):
@@ -71,6 +86,11 @@ def classify(ref_scenario, cand_scenario):
     return 'PASS', []
 
 
+def _changed_at_startup(pre, post):
+    """Databases whose digest changed between the pre- and post-startup records."""
+    return sorted(rel for rel, digest in post.items() if pre.get(rel) != digest)
+
+
 def provenance_comparison(ref, cand):
     """Side-level facts that must hold for the comparison to mean anything."""
     out = {}
@@ -81,9 +101,12 @@ def provenance_comparison(ref, cand):
     ref_post = ref.get('db_digests_post_startup', {})
     cand_post = cand.get('db_digests_post_startup', {})
     out['post_startup_digests_match_across_sides'] = ref_post == cand_post and bool(ref_post)
-    changed = sorted({rel for rel, digest in ref_post.items()
-                      if ref_pre.get(rel) != digest})
-    out['databases_topped_up_at_startup'] = changed
+    # Each side's startup mutations are recorded separately: a report that only
+    # lists the reference side's changes cannot say what the candidate did (and
+    # probe_qtl_refbook.py records post-startup digests even when startup fails,
+    # because a crashing startup can still have written to the databases).
+    out['ref_databases_changed_at_startup'] = _changed_at_startup(ref_pre, ref_post)
+    out['cand_databases_changed_at_startup'] = _changed_at_startup(cand_pre, cand_post)
 
     out['schema_topup_agreement'] = (ref.get('sample_asc_genotype_column')
                                      == cand.get('sample_asc_genotype_column'))
@@ -109,14 +132,27 @@ def main():
     if cand.get('error'):
         side_error = dict(side_error or {}, cand=cand['error'])
 
-    ids = sorted(set(ref.get('scenarios', {})) | set(cand.get('scenarios', {})))
+    provenance = provenance_comparison(ref, cand)
+    # Issue #112 review finding: mismatched (or missing) pre-startup input
+    # digests must never leave a PASS on the table - two different inputs cannot
+    # establish equivalence, so every scenario is downgraded to UNVERIFIED.
+    inputs_unverified = not provenance['pre_startup_digests_match']
+
+    ids = sorted(set(APPROVED_IDS)
+                 | set(ref.get('scenarios', {})) | set(cand.get('scenarios', {})))
     results = {}
     counts = {'PASS': 0, 'FAIL': 0, 'UNVERIFIED': 0}
     for sid in ids:
         verdict, reasons = classify(ref.get('scenarios', {}).get(sid),
                                     cand.get('scenarios', {}).get(sid))
+        blockers = []
         if side_error:
-            verdict, reasons = 'UNVERIFIED', list(reasons) + ['side startup failed: ' + json.dumps(side_error)]
+            blockers.append('side startup failed: ' + json.dumps(side_error))
+        if inputs_unverified:
+            blockers.append('pre-startup input digests differ across sides or are '
+                            'missing; see provenance.pre_startup_digests_match')
+        if blockers:
+            verdict, reasons = 'UNVERIFIED', reasons + blockers
         results[sid] = {'verdict': verdict, 'reasons': reasons}
         counts[verdict] += 1
 
@@ -126,7 +162,7 @@ def main():
         'ref_python': ref.get('python'),
         'cand_python': cand.get('python'),
         'side_error': side_error,
-        'provenance': provenance_comparison(ref, cand),
+        'provenance': provenance,
         'scenarios': results,
         'counts': counts,
     }
