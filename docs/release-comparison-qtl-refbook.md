@@ -1,13 +1,17 @@
 # QTL / refbook comparison at Python 3.9 vs 3.14 (issue #112)
 
-Executed 2026-12-30 against the approved Human IGH public data and the approved
-scenario list for issue #112, and re-executed the same day after the maintainer's
-review found three defects in the comparison tooling (see section 5): unverified
-inputs could pass, scenario lists could shrink to zero, and candidate-side startup
-mutations went unrecorded. All three are fixed and covered by regression tests
-(`tests/unit/test_qtl_refbook_comparison_tooling.py`); this document and the
-committed evidence reflect the re-run with the fixed tools. Outcomes are unchanged
-by the fixes: 0 PASS, 0 FAIL, 22 UNVERIFIED. This document publishes methods and
+The latest comparison, executed 2026-12-30 after the issue #109 fix, produced
+**22 PASS, 0 FAIL, 0 UNVERIFIED** against the approved Human IGH public data
+and issue #112 scenario list. See the rerun section below for the revisions,
+provenance and remaining limitations.
+
+The earlier candidate failed at startup, leaving all 22 scenarios UNVERIFIED.
+The maintainer's review also found three defects in the comparison tooling (see
+section 5): unverified inputs could pass, scenario lists could shrink to zero,
+and candidate-side startup mutations went unrecorded. All three were fixed and
+covered by regression tests (`tests/unit/test_qtl_refbook_comparison_tooling.py`).
+
+This document publishes methods and
 non-sensitive outcomes only: statuses, counts, key shapes, sha256 digests of
 sorted-key JSON payloads, record indices and field names. No credentials and no
 detailed request/response payloads are published here or committed to the
