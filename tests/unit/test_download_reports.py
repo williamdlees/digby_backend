@@ -1039,10 +1039,11 @@ class GenomicSampleFilesTests(DownloadReportFixture):
     def test_a_selection_with_no_annotation_paths_still_exports_the_reference_tree(self):
         # Issue #97: find_genomic_samples logs 'No annotation path for sample %s' when a row's path is None,
         # and that log line indexes sample_id. The ZIP query must select it alongside annotation_path or the
-        # export dies with KeyError('sample_id') before any file is archived. An unannotated selection
+        # export dies with KeyError('sample_id') before the sample files are archived. An unannotated selection
         # contributes no member of its own; the reference tree still does.
         self.seed_reference_files('IGH_GEN_NO_ANNOTATION')
-        self.genomic_dataset('IGH_GEN_NO_ANNOTATION', samples={'G001': {'annotation_path': None}})
+        self.genomic_dataset('IGH_GEN_NO_ANNOTATION',
+                             samples={'G001': {'sample_id': 'G001', 'annotation_path': None}})
         result = download_gen_data.run('file', 'Human', ['IGH_GEN_NO_ANNOTATION'], [{'sample_name': 'G001'}], [], [],
                                        {'type': 'Sample files (ZIP)', 'filters': []})
         path = self.artefact_path(result)
@@ -1054,10 +1055,11 @@ class GenomicSampleFilesTests(DownloadReportFixture):
     def test_a_mixed_selection_archives_only_the_annotated_sample(self):
         # The unannotated row is the one that used to crash; it must contribute no member while its annotated
         # neighbour still does, so a fix cannot pass by dropping whole rows.
-        self.seed_reference_files('IGH_GEN_MIXED')
-        write_file(static_genomic_samples_root('IGH_GEN_MIXED') / ANNOTATION_FILE, 'anno')
-        self.genomic_dataset('IGH_GEN_MIXED', samples={'G001': {'annotation_path': ANNOTATION_FILE},
-                                                       'G002': {'annotation_path': None}})
+        base = self.seed_reference_files('IGH_GEN_MIXED')
+        write_file(base / ANNOTATION_FILE, 'anno')
+        samples = {'G001': {'sample_id': 'G001', 'annotation_path': ANNOTATION_FILE},
+                   'G002': {'sample_id': 'G002', 'annotation_path': None}}
+        self.genomic_dataset('IGH_GEN_MIXED', samples=samples)
         selected = [{'sample_name': 'G001'}, {'sample_name': 'G002'}]
         result = download_gen_data.run('file', 'Human', ['IGH_GEN_MIXED'], selected, [], [],
                                        {'type': 'Sample files (ZIP)', 'filters': []})
