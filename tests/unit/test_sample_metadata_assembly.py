@@ -566,6 +566,38 @@ class SampleMetadataEndpointTests(unittest.TestCase):
 
         self.assertEqual(log.call_count, 2)
 
+    def test_serialization_failure_stays_inside_the_guard_on_both_routes(self):
+        # Issue #84: both metadata routes build their response document inside the
+        # guarded block, so a failure raised by custom_jsonify() is answered with the
+        # route's stable message instead of escaping the view. The single-sample route
+        # has always behaved this way; pinning it for all-samples keeps the two routes'
+        # contracts identical. Validation failures keep reaching
+        # handle_model_validation_errors unchanged (see test_open_api_validation.py),
+        # since serialization only runs on the success path.
+        with contextlib.ExitStack() as stack:
+            log = stack.enter_context(patch.object(backend.app.logger, 'exception'))
+            stack.enter_context(patch.object(open_api, 'common_lookup', return_value='Example'))
+            stack.enter_context(patch.object(open_api.vdjbase.SampleInfoApi, 'get',
+                                             return_value=(metadata_row(), 200)))
+            stack.enter_context(patch.object(open_api.vdjbase.AllSamplesInfoApi, 'get',
+                                             return_value=([metadata_row()], 200)))
+            stack.enter_context(patch.object(
+                open_api, 'custom_jsonify',
+                side_effect=TypeError('Object of type X is not JSON serializable')))
+
+            single_sample = self.client.get('/api/v1/airrseq/sample_metadata/Example/IGH/S1')
+            all_samples = self.client.get('/api/v1/airrseq/all_samples_metadata/Example/IGH')
+
+        for response, stable_message in [
+                (single_sample, 'Unable to assemble sample metadata'),
+                (all_samples, 'Unable to assemble samples metadata')]:
+            self.assertEqual(response.status_code, 500)
+            payload = response.get_json(force=True)
+            self.assertEqual(list(payload), ['message'])
+            self.assertEqual(payload['message'], stable_message)
+
+        self.assertEqual(log.call_count, 2)
+
 
 class QuerySessionDatabase(GenomicDatabase):
     """A dataset provider matching the contract this route's select relies on.

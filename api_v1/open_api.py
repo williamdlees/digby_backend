@@ -328,14 +328,18 @@ def get_all_samples_metadata(type, species, dataset):
 
         repertoires = [create_repertoire_obj(s) for s in sample_info[0]]
         rep_obj = AllSamplesMetadataResponse(Repertoire=repertoires)
+        # Issue #84: response construction is guarded like assembly and the client
+        # call, so an encoder failure is answered with the stable envelope instead
+        # of escaping the view. The single-sample route guards its serialization
+        # this way too; keep both routes identical. ValidationError still re-raises
+        # above, so handle_model_validation_errors keeps owning validation failures.
+        return custom_jsonify(rep_obj.model_dump(by_alias=True)), 200
     except ValidationError:
         raise
     except Exception:
         current_app.logger.exception('Error assembling samples metadata')
         error_response = ErrorResponse(message='Unable to assemble samples metadata')
         return error_response.model_dump_json(), 500
-
-    return custom_jsonify(rep_obj.model_dump(by_alias=True)), 200
 
 
 def create_repertoire_obj(subject_info):
