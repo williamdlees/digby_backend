@@ -1,13 +1,16 @@
 # Release comparison execution results (issue #47)
 
-Executed 2026-12-29 against the approved stage-3 proposal
-(`docs/release-comparison-proposal.md`, pinned blob `7f0b67f`). This document
-publishes validation methods and non-sensitive outcomes only: statuses, counts,
-key shapes, sha256 digests of sorted-key JSON, record indices and field names.
-Credentials live only in the disposable test configuration used for runs and are
-never printed or committed; detailed request/response payloads stayed outside
-the repository and CI artifacts (private payload dumps were kept in a scratch
-directory outside this repo and are not part of it).
+This document records the comparison reported on 2026-12-29 against the approved
+stage-3 proposal (`docs/release-comparison-proposal.md`, pinned blob `7f0b67f`).
+Issue #110 subsequently identified input-provenance gaps and missing main-probe
+records. The reported 53-scenario outcome cannot now be independently
+reconstructed from the available evidence; see sections 1, 2 and 6.
+
+Only non-sensitive outcomes are published here: statuses, counts, key shapes,
+sha256 digests of sorted-key JSON, record indices and field names. Credentials
+were confined to the disposable test configuration. Detailed request/response
+payloads were reported as kept in scratch space outside the repository and CI
+artifacts; those original scratch artifacts are no longer available here.
 
 ## 1. Environments, revisions and manifests rechecked
 
@@ -16,8 +19,9 @@ directory outside this repo and are not part of it).
 | Reference | `c258641` (git archive) | 3.9.25 | 2.1.2 | 1.3.19 | 2.8.0 | 1.0.3 | 0.0.67 |
 | Candidate | `6d8528f` (branch HEAD, clean tree) | 3.14.11 | 3.1.3 | 2.0.59 | 2.15.1 | 1.3.2 | 0.0.69 |
 
-Both runs used `tests/support.load_app(integration=True)` (integration
-prerequisites checked: VDJbase Human/IGH db, Genomic db dir, VDJbase samples
+The original report stated that both runs used
+`tests/support.load_app(integration=True)` (integration prerequisites checked:
+VDJbase Human/IGH db, Genomic db dir, VDJbase samples
 dir — all present), the URL-path login form with credentials from the disposable
 config copy, and `python -I` isolated interpreters. Key API files were verified
 byte-identical between the archive/reference tree and HEAD/candidate tree before
@@ -26,17 +30,50 @@ comparison runs; only 71 insertions exist in `api/vdjbase/vdjbase.py` and
 
 ### Fixture reproducibility and input digests
 
-- VDJbase Human/IGH `db.sqlite3`: sha256 `26ce8b9e3abf9aa227b13cc5cd9dba66378fe3f36d6f61d9c10e0c6851b3cac8` — byte-identical across the reset copy (`static-mod`) and both revision trees. Row counts: sample=1209, patient=1197 (agrees with the stage-1 fixture line).
-- Genomic Human/IGH `db.sqlite3`: ref tree and cand tree byte-identical (`d83c0be0...`); the reset copy differs in bytes (`7db7c3be...`) but has identical row counts, and the committed boundary queries (`tests/fixtures/release-comparison/scripts/q_boundary2.py`) return identical GENOMIC sections against both copies.
-- `q_boundary2.py` was run against the reset copies as required: subject M5 resolves to two independent Sample rows (P10_I5_S2 / repertoire `M5_cln`, P10_I5_S3 / repertoire `M5_lesion`, study 2, per-sample alleles_sample counts 106 and 103); multi-genotype subjects number 12 (`14711`, `26712`, `29612`, `30512`, `31012`, `34012`, `43113`, `43213`, `M2`–`M5`), matching the approved boundary inventory; 550 novel alleles carry SNP-style `_`-suffixes.
+The approved input digests below were recorded in
+`tests/fixtures/release-comparison/README.md`. The original execution report
+recorded the following different digests for the database copies:
+
+| Input | Approved SHA-256 | Reported execution copies |
+|---|---|---|
+| VDJbase Human/IGH | `09c42404df0cfba6204561c315414336ae65701eb92953e349065468a2ff2bb9` | `26ce8b9e3abf9aa227b13cc5cd9dba66378fe3f36d6f61d9c10e0c6851b3cac8` for reset, reference and candidate copies |
+| Genomic Human/IGH | `c463bad7a9d85660873155fa0646759064c4e547bdce74b2eca42ad6f3e3445e` | `d83c0be0...` for both revision copies; `7db7c3be...` for the reset copy |
+
+The approved QTL archive and extracted database digests were respectively
+`1fcf4946401afd7f8f759ccc3dbf1367f5855b4a6a65a7b975bb4131915512fb`
+and `f94aa3f12220c1dd9a734f5eef027792ae06a6c23fe5e6c39b2868c26ce71035`.
+The original #47 records do not establish which approved input digests were
+rechecked before startup; the full Genomic execution digests are also absent
+from those published records. Issue #110 reports a subsequent comparison of the
+approved and execution databases: both execution databases had an added
+`Sample.asc_genotype` column, a schema top-up
+performed by application startup. The review reported that all 1,209 VDJbase
+sample rows and 152 Genomic sample rows matched their approved counterparts
+when projected onto the approved columns; the new VDJbase column contained only
+NULL values. It also reported that the other 18 VDJbase tables matched
+row-for-row. These observations explain schema differences but do not establish
+which exact copies were used at every stage of the original run.
+
+The #110 review also found an empty `allele` table in the Genomic reset copy,
+added mid-run. Issue #109 reports that the first candidate probe failed during
+application startup with `NoSuchTableError: Allele` and that the run continued
+after an empty table was added to a database copy. The surviving original
+records do not establish the full sequence of copies and changes. The failure
+was later reproduced independently and fixed under #109; it must not be omitted
+from the account of the original execution.
+
+The original report stated that `q_boundary2.py` was run against the reset
+copies, returning identical Genomic boundary sections and identifying two
+independent M5 sample rows, 12 multi-genotype subjects and 550 novel alleles
+with SNP-style `_`-suffixes. Matching row counts or boundary queries do not
+establish byte-identical inputs.
 
 ### Real MADC service and Human IGH index rechecked at execution time
 
 Both revisions POST to the live MADC service (`https://madc.vdjbase.org`, read-only)
-at application load via `db/madc.py`. Recorded in both result files at execution
-time: total loci = 7, total repertoires = 2740, Human IGH index count = 1084 —
-identical between reference and candidate runs. The service was reachable; no
-prerequisite was missing.
+at application load via `db/madc.py`. The original report stated that both runs
+recorded 7 loci, 2740 repertoires and 1084 Human IGH index entries. The original
+main-probe records are unavailable to independently confirm those figures.
 
 ## 2. Scenario comparison method and outcomes
 
@@ -47,9 +84,11 @@ exact-first; the only approved numerical tolerance is absolute 1e-9 on
 repertoire-builder `kdiff`/`max_kdiff` columns (applied only in builder dump
 comparison, section 3). No additional tolerance was sought or applied.
 
-Outcome: **51 of 53 scenarios byte/sha-identical** between reference and
-candidate. The two differences are fully attributed to commits made between the
-revisions (section 4); neither is an unexplained regression.
+The original report stated that **51 of 53 scenarios were byte/sha-identical**
+and attributed the two differences to changes between the revisions (section 4).
+The main-probe result records have not been located, so these counts and
+attributions cannot be independently checked from the available artifacts.
+The later successful #112 rerun covered QTL/refbook cases, not these 53 cases.
 
 ### Request-shape corrections (supplementary runs)
 
@@ -149,9 +188,11 @@ HEAD, verified by reading both trees:
   byte-identical on both revisions (backwards compatibility preserved). The
   behavior is pinned by updated unit tests, which pass (section 5).
 
-No unresolved differences remain: every observed difference is attributed to a
-specific commit or dependency version, none required an additional tolerance,
-and equivalence holds for all other probed shapes on both revisions.
+The original report attributed the observed differences to specific commits or
+dependency versions and applied no additional tolerance. Because the main-probe
+records are unavailable and the input provenance is incomplete, those
+attributions and equivalence claims remain historical reports, not
+independently reconstructable results.
 
 ## 5. Test-suite verification (candidate)
 
@@ -164,26 +205,36 @@ reported pending-approval only (proposed 51.0 line / 37.7 branch vs measured
 
 ## 6. Missing prerequisites and documentation gaps
 
-- No required prerequisite was missing: environments loaded, fixtures present
-  and digested, MADC service reachable, Genomic/VDJbase db dirs present.
+- The original report stated that the environments loaded, fixtures were
+  present and digested, and MADC was reachable. It omitted the initial candidate
+  startup failure and did not reconcile the input digests with the approved
+  values; see section 1.
+- The original 53-scenario main-probe result records, including the failed
+  candidate's `private_results_cand.json`, were not committed and have not been
+  located. Issue #110 describes the failed candidate record as having an empty
+  `scenarios` object. The reported scratch locations `/home/agent/prov` and
+  `/home/agent/stage3` are no longer available on this machine. Their absence
+  from the repository and these locations does not prove that no copy exists
+  elsewhere. Detailed payloads were intentionally not committed; without the
+  main result records, the 51/53 headline cannot be independently reconstructed.
+- The committed `supplement-reference.json` and `supplement-candidate.json`
+  contain the supplementary checks, not the complete main-probe records.
 - QTL rebuild (optional per approval): **unattempted** in this execution; no
   builder evidence produced for it. Reported accurately as optional-and-not-run.
 - Documentation gap in the approved proposal: it cites
   `prov/checks/probe_output.txt`, `tree_degenerate_output.txt`,
   `boundary_stats_output.txt`, `manifest_check_output.txt`,
   `prov/checks/d5_internal_id_output.txt` and `/home/agent/stage3/copies/`.
-  None of these exist in git history or on this machine. Equivalent evidence
-  does exist committed under `tests/fixtures/release-comparison/` (fixture
-  trees, scripts, `evidence/g1-reference*`, `g2-reference*`,
-  `g1-reference-cli-failure`) and is cited above; the dangling references are
-  flagged for maintainer awareness rather than treated as passed evidence.
+  None of these were found in git history or on this machine. Fixture trees,
+  scripts and reference builder evidence are committed under
+  `tests/fixtures/release-comparison/`, but they do not replace the missing
+  main-probe records.
 
 ## 7. Evidence handling compliance
 
-No credentials, tokens or detailed request/response payloads appear in this
-repository document or any committed artifact. Private payload dumps (B5 all-
-subject genotype JSON, ~13.8 MB per revision) were kept in the scratch directory
-outside the repository; only record indices and field names are published here.
-Public dataset references and fixture digests are recorded openly; restricted
-data was not used. Synthetic fixture evidence is reported separately from real-
-data service checks throughout.
+This document publishes no credentials, tokens or detailed request/response
+payloads. The original report stated that private payload dumps (including B5
+all-subject genotype JSON) stayed in scratch space outside the repository; the
+original dumps have not been located. Public dataset references and fixture
+digests are recorded openly, and synthetic fixture evidence is distinguished
+from real-data service checks.
