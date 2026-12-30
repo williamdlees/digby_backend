@@ -113,6 +113,36 @@ class CompareResultsVerdictTests(unittest.TestCase):
             for entry in comparison['scenarios'].values():
                 self.assertEqual(entry['verdict'], 'PASS')
 
+    def test_payload_mismatch_fails_when_inputs_are_established(self):
+        # The startup/input blockers must not swallow a genuine failure: inputs
+        # match and neither side errored, so differing payload digests stay FAIL
+        # instead of being downgraded to UNVERIFIED.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            digests = {'study_data/VDJbase/db/Human/IGH/db.sqlite3': 'a' * 64}
+            ref = write_side(root, 'ref', {
+                'revision': 'refrev', 'python': 'py', 'error': None,
+                'db_digests_pre_startup': digests,
+                'db_digests_post_startup': dict(digests),
+                'scenarios': scenarios_for(APPROVED_IDS),
+            })
+            cand = write_side(root, 'cand', {
+                'revision': 'candrev', 'python': 'py', 'error': None,
+                'db_digests_pre_startup': dict(digests),
+                'db_digests_post_startup': dict(digests),
+                'scenarios': {sid: {**recorded_scenario(), 'payload_sha256': '2' * 64}
+                              for sid in APPROVED_IDS},
+            })
+            process, comparison = run_compare(ref, cand, root / 'comparison.json')
+            self.assertEqual(process.returncode, 0, process.stderr)
+            self.assertTrue(comparison['provenance']['pre_startup_digests_match'])
+            self.assertEqual(comparison['counts'],
+                             {'PASS': 0, 'FAIL': len(APPROVED_IDS), 'UNVERIFIED': 0})
+            for sid, entry in comparison['scenarios'].items():
+                self.assertEqual(entry['verdict'], 'FAIL', 'sid %s' % sid)
+                self.assertTrue(any('payload digests differ' in reason
+                                    for reason in entry['reasons']), 'sid %s' % sid)
+
     def test_mismatched_input_digests_cannot_produce_pass(self):
         # Review finding 1: identical scenario records on both sides, but the two
         # sides ran on different inputs. Every verdict must be UNVERIFIED.

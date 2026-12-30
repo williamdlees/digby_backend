@@ -5,9 +5,10 @@
         --out comparison.json [--markdown comparison.md]
 
 Reads probe.json from each side's evidence directory and classifies every
-approved scenario (the case list comes from probe_qtl_refbook.APPROVED, so a
-side that recorded nothing - both startups failed, say - still reports all 22
-approved cases as UNVERIFIED rather than zero cases):
+approved scenario (the case list comes from probe_qtl_refbook.APPROVED plus any
+extra ids recorded on either side, so a side that recorded nothing - both
+startups failed, say - still reports all 22 approved cases as UNVERIFIED rather
+than zero cases):
 
   PASS       - same HTTP status on both sides, matching the approved expectation,
                all approved facts held on both sides, identical canonicalized
@@ -133,10 +134,17 @@ def main():
         side_error = dict(side_error or {}, cand=cand['error'])
 
     provenance = provenance_comparison(ref, cand)
-    # Issue #112 review finding: mismatched (or missing) pre-startup input
-    # digests must never leave a PASS on the table - two different inputs cannot
-    # establish equivalence, so every scenario is downgraded to UNVERIFIED.
-    inputs_unverified = not provenance['pre_startup_digests_match']
+    # Issue #112 review findings: a side startup failure and mismatched (or
+    # missing) pre-startup input digests each downgrade EVERY scenario to
+    # UNVERIFIED regardless of its own verdict - two different inputs cannot
+    # establish equivalence, so no PASS may survive. Built once before the
+    # loop: these reasons never vary per scenario id.
+    blockers = []
+    if side_error:
+        blockers.append('side startup failed: ' + json.dumps(side_error))
+    if not provenance['pre_startup_digests_match']:
+        blockers.append('pre-startup input digests differ across sides or are '
+                        'missing; see provenance.pre_startup_digests_match')
 
     ids = sorted(set(APPROVED_IDS)
                  | set(ref.get('scenarios', {})) | set(cand.get('scenarios', {})))
@@ -145,12 +153,6 @@ def main():
     for sid in ids:
         verdict, reasons = classify(ref.get('scenarios', {}).get(sid),
                                     cand.get('scenarios', {}).get(sid))
-        blockers = []
-        if side_error:
-            blockers.append('side startup failed: ' + json.dumps(side_error))
-        if inputs_unverified:
-            blockers.append('pre-startup input digests differ across sides or are '
-                            'missing; see provenance.pre_startup_digests_match')
         if blockers:
             verdict, reasons = 'UNVERIFIED', reasons + blockers
         results[sid] = {'verdict': verdict, 'reasons': reasons}
