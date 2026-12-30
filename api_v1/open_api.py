@@ -78,8 +78,9 @@ def common_lookup(binomial):
 def get_species(type):
     """Get species list based on type."""
     if type not in ['genomic', 'airrseq']:
+        # Issue #111: rejected client input is a client error (#47 approved 400), not a server error.
         error_response = ErrorResponse(message="dataset type not valid")
-        return error_response.model_dump_json(), 500
+        return error_response.model_dump_json(), 400
 
     species_list = []
     ontology_list = []
@@ -110,8 +111,9 @@ def get_species(type):
 def get_species_datasets(type, species):
     """Get datasets for a species based on type."""
     if type not in ['genomic', 'airrseq']:
+        # Issue #111: rejected client input is a client error (#47 approved 400), not a server error.
         error_response = ErrorResponse(message="dataset type not valid")
-        return error_response.model_dump_json(), 500
+        return error_response.model_dump_json(), 400
 
     dataset_list = []
     lookup_dbs = genomic_dbs if type == "genomic" else vdjbase_dbs
@@ -142,8 +144,9 @@ def get_subject_datasets(type, species, dataset):
     species = common_lookup(species)
 
     if not species:
+        # Issue #111: an unresolved species token is rejected input, like the dataset-type checks.
         error_response = ErrorResponse(message="species not found")
-        return error_response.model_dump_json(), 500
+        return error_response.model_dump_json(), 400
 
     if type == "genomic":
         try:
