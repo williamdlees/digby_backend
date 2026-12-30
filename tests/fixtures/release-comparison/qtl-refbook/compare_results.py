@@ -133,6 +133,7 @@ def main():
 
     with open(args.out, 'w') as handle:
         json.dump(report, handle, indent=2, sort_keys=True)
+        handle.write('\n')
 
     if args.markdown:
         lines = ['| Scenario | Verdict | Detail |', '| --- | --- | --- |']

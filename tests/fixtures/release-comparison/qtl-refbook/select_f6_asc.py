@@ -25,7 +25,7 @@ import sqlite3
 import sys
 
 
-def union_by_gene(db_path, table, functional_filter=False):
+def union_by_gene(db_path, functional_filter=False):
     conn = sqlite3.connect('file:%s?mode=rw' % db_path, uri=True)
     try:
         if functional_filter:
@@ -50,8 +50,8 @@ def main():
         return 2
     airr_db, genomic_db = sys.argv[1], sys.argv[2]
 
-    vdjbase = union_by_gene(airr_db, 'allele')
-    genomic = union_by_gene(genomic_db, 'sequence', functional_filter=True)
+    vdjbase = union_by_gene(airr_db)
+    genomic = union_by_gene(genomic_db, functional_filter=True)
 
     matches = []
     for gene in sorted(set(vdjbase) | set(genomic)):

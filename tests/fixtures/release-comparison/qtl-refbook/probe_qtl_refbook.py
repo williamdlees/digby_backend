@@ -37,6 +37,7 @@ import os
 import sqlite3
 import sys
 import warnings
+from urllib.parse import urlencode
 
 
 APPROVED = {
@@ -132,7 +133,7 @@ def dig(obj, path):
     return value
 
 
-def evaluate(sid, payload, status):
+def evaluate(sid, payload):
     """(facts_ok, failed_facts, recorded_notes). Facts are approved #112 expectations."""
     path, _params, expected_status, facts = APPROVED[sid]
     failed = []
@@ -267,7 +268,6 @@ def madc_summary(madc_index):
 
 
 def run_request(client, path, params):
-    from urllib.parse import urlencode
     url = path + ('?' + urlencode(params) if params else '')
     response = client.get(url)
     try:
@@ -316,7 +316,6 @@ def main():
     record['db_digests_pre_startup'] = db_digests(static)
 
     startup_log = io.StringIO()
-    captured_warnings = []
     error = None
     with contextlib.redirect_stdout(startup_log), contextlib.redirect_stderr(startup_log), \
             warnings.catch_warnings(record=True) as caught:
@@ -335,6 +334,7 @@ def main():
         record['status'] = 'UNVERIFIED'
         with open(os.path.join(args.out, 'probe.json'), 'w') as handle:
             json.dump(record, handle, indent=2, sort_keys=True)
+            handle.write('\n')
         print('startup failed for side %s: %s' % (args.side, error), file=sys.stderr)
         return 1
 
@@ -369,9 +369,10 @@ def main():
                               'notes': {}}
             with open(os.path.join(args.out, 'payload-%s.json' % sid), 'w') as handle:
                 json.dump({'_error': repr(exc)}, handle, indent=2)
+                handle.write('\n')
             continue
 
-        facts_ok, failed_facts, notes = evaluate(sid, payload, status)
+        facts_ok, failed_facts, notes = evaluate(sid, payload)
         scenarios[sid] = {
             'path': path,
             'params': params,
@@ -384,11 +385,14 @@ def main():
         }
         with open(os.path.join(args.out, 'payload-%s.json' % sid), 'w') as handle:
             json.dump(payload, handle, indent=2, sort_keys=True)
+            handle.write('\n')
 
     record['scenarios'] = scenarios
-    record['status'] = 'RECORDED' if error is None else 'UNVERIFIED'
+    # A startup failure already returned above, so this side reached the record path.
+    record['status'] = 'RECORDED'
     with open(os.path.join(args.out, 'probe.json'), 'w') as handle:
         json.dump(record, handle, indent=2, sort_keys=True)
+        handle.write('\n')
 
     print('side %s recorded: %d scenarios, startup log %d bytes, %d warning categories'
           % (args.side, len(scenarios), len(startup_log.getvalue()), len(warning_summary)))
