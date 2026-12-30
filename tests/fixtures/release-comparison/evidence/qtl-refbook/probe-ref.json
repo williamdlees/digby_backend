@@ -1,0 +1,421 @@
+{
+  "db_digests_post_startup": {
+    "study_data/Genomic/db/Human/IGH/db.sqlite3": "d83c0be0065502521d09e6263aa88ac5d8858dcc49b95ed3d865477657c6874f",
+    "study_data/QTL/db/Human/IGH/db.sqlite3": "f94aa3f12220c1dd9a734f5eef027792ae06a6c23fe5e6c39b2868c26ce71035",
+    "study_data/VDJbase/db/Human/IGH/db.sqlite3": "26ce8b9e3abf9aa227b13cc5cd9dba66378fe3f36d6f61d9c10e0c6851b3cac8"
+  },
+  "db_digests_pre_startup": {
+    "study_data/Genomic/db/Human/IGH/db.sqlite3": "c463bad7a9d85660873155fa0646759064c4e547bdce74b2eca42ad6f3e3445e",
+    "study_data/QTL/db/Human/IGH/db.sqlite3": "f94aa3f12220c1dd9a734f5eef027792ae06a6c23fe5e6c39b2868c26ce71035",
+    "study_data/VDJbase/db/Human/IGH/db.sqlite3": "09c42404df0cfba6204561c315414336ae65701eb92953e349065468a2ff2bb9"
+  },
+  "madc_index_summary": {
+    "taxids": {
+      "NCBITAXON:9544": {
+        "IGH": 106,
+        "IGK": 106,
+        "IGL": 106
+      },
+      "NCBITAXON:9606": {
+        "IGH": 1084,
+        "IGK": 156,
+        "IGL": 156,
+        "TRB": 1026
+      }
+    }
+  },
+  "packages": {
+    "Babel": "2.15.0",
+    "Deprecated": "1.2.14",
+    "Flask": "2.1.2",
+    "Flask-Admin": "1.6.0",
+    "Flask-Babel": "2.0.0",
+    "Flask-BabelEx": "0.9.4",
+    "Flask-Bootstrap": "3.3.7.1",
+    "Flask-Cors": "3.0.10",
+    "Flask-JWT-Extended": "4.4.4",
+    "Flask-Login": "0.6.2",
+    "Flask-Mail": "0.9.1",
+    "Flask-Migrate": "4.0.0",
+    "Flask-Principal": "0.4.0",
+    "Flask-SQLAlchemy": "2.5.1",
+    "Flask-Security-Too": "3.4.5",
+    "Flask-Table": "0.5.0",
+    "Flask-WTF": "1.0.1",
+    "Jinja2": "3.1.4",
+    "Mako": "1.3.5",
+    "MarkupSafe": "2.1.5",
+    "PyGithub": "2.1.1",
+    "PyJWT": "2.8.0",
+    "PyNaCl": "1.5.0",
+    "PyYAML": "6.0.1",
+    "Pygments": "2.21.1",
+    "SQLAlchemy": "1.3.19",
+    "WTForms": "2.3.3",
+    "Werkzeug": "2.2.3",
+    "alembic": "1.8.1",
+    "amqp": "5.2.0",
+    "aniso8601": "9.0.1",
+    "annotated-types": "0.7.0",
+    "anyio": "4.4.0",
+    "argcomplete": "3.4.0",
+    "async-timeout": "4.0.3",
+    "attrs": "23.2.0",
+    "billiard": "3.6.4.0",
+    "biopython": "1.85",
+    "black": "24.4.2",
+    "blinker": "1.8.2",
+    "celery": "5.2.7",
+    "certifi": "2024.6.2",
+    "cffi": "1.16.0",
+    "charset-normalizer": "2.1.1",
+    "click": "8.1.7",
+    "click-didyoumean": "0.3.1",
+    "click-plugins": "1.1.1",
+    "click-repl": "0.3.0",
+    "colorama": "0.4.6",
+    "coverage": "7.10.7",
+    "cryptography": "43.0.0",
+    "datamodel-code-generator": "0.25.7",
+    "dnspython": "2.6.1",
+    "dominate": "2.9.1",
+    "email_validator": "2.2.0",
+    "exceptiongroup": "1.2.1",
+    "flake8": "7.3.0",
+    "flask-restx": "1.0.3",
+    "flask-swagger-ui": "4.11.1",
+    "genson": "1.3.0",
+    "gitignore_parser": "0.1.12",
+    "gunicorn": "22.0.0",
+    "h11": "0.14.0",
+    "httpcore": "1.0.5",
+    "httpx": "0.27.0",
+    "idna": "3.7",
+    "importlib_metadata": "8.0.0",
+    "inflect": "5.6.2",
+    "iniconfig": "2.1.0",
+    "isort": "5.13.2",
+    "itsdangerous": "2.2.0",
+    "jsonschema": "4.22.0",
+    "jsonschema-specifications": "2023.12.1",
+    "kombu": "5.3.7",
+    "lxml": "5.2.2",
+    "mccabe": "0.7.0",
+    "mypy-extensions": "1.0.0",
+    "mysqlclient": "2.2.4",
+    "numpy": "1.23.5",
+    "packaging": "24.1",
+    "pandas": "1.5.1",
+    "passlib": "1.7.4",
+    "pathspec": "0.12.1",
+    "pika": "1.3.1",
+    "pip": "26.0.1",
+    "platformdirs": "4.2.2",
+    "plotly": "5.23.0",
+    "pluggy": "1.6.0",
+    "prompt_toolkit": "3.0.47",
+    "pycodestyle": "2.14.0",
+    "pycparser": "2.22",
+    "pydantic": "2.8.2",
+    "pydantic_core": "2.20.1",
+    "pydevd": "2.9.1",
+    "pyflakes": "3.4.0",
+    "pytest": "8.4.2",
+    "python-dateutil": "2.9.0.post0",
+    "pytz": "2024.1",
+    "receptor_utils": "0.0.67",
+    "redis": "4.4.4",
+    "referencing": "0.35.1",
+    "requests": "2.28.1",
+    "rpds-py": "0.18.1",
+    "scipy": "1.13.1",
+    "setuptools": "80.9.0",
+    "six": "1.16.0",
+    "sniffio": "1.3.1",
+    "speaklater": "1.3",
+    "sqlalchemy-filters": "0.12.0",
+    "stringcase": "1.2.0",
+    "tenacity": "8.5.0",
+    "toml": "0.10.2",
+    "tomli": "2.0.1",
+    "typing_extensions": "4.12.2",
+    "urllib3": "1.26.19",
+    "vine": "5.1.0",
+    "visitor": "0.1.3",
+    "wcwidth": "0.2.13",
+    "wheel": "0.45.1",
+    "wrapt": "1.16.0",
+    "xlwt": "1.3.0",
+    "zipp": "3.19.2"
+  },
+  "python": "3.9.25 (main, Nov  3 2025, 22:33:05) \n[GCC 11.2.0]",
+  "revision": "c258641007d9542218213acccb4f8d4188e03c5c",
+  "sample_asc_genotype_column": {
+    "study_data/Genomic/db/Human/IGH/db.sqlite3": true,
+    "study_data/VDJbase/db/Human/IGH/db.sqlite3": true
+  },
+  "scenarios": {
+    "E1": {
+      "expected_status": 200,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {
+        "human_loci": [
+          "IGH"
+        ],
+        "human_projects": [
+          "P28"
+        ]
+      },
+      "params": {},
+      "path": "/api/qtl/species_and_loci",
+      "payload_sha256": "b2630d75a10326338ad97965c0850fd8d3985ff3e9b66ef3a9ee08bd6cc47bda",
+      "status": 200
+    },
+    "E10a": {
+      "expected_status": 200,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {
+        "variant_keys": [
+          "contig",
+          "distance_to_gene",
+          "feature",
+          "gene",
+          "maf",
+          "pos",
+          "sub_feature",
+          "variant"
+        ]
+      },
+      "params": {},
+      "path": "/api/qtl/variant_lookup/Human/igh_61383",
+      "payload_sha256": "dbb24595dfc674ee08e74e26814017dea51431a54b06dc1b851ca5242656775c",
+      "status": 200
+    },
+    "E10b": {
+      "expected_status": 404,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {},
+      "params": {},
+      "path": "/api/qtl/variant_lookup/Human/igh_999999",
+      "payload_sha256": "f39070d536f55834ef88a83a63a2ac1b6ceabe2a928b9597389f63856eb8da6a",
+      "status": 404
+    },
+    "E2": {
+      "expected_status": 200,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {},
+      "params": {},
+      "path": "/api/qtl/ascs/Human/IGH",
+      "payload_sha256": "9a43cdd4cb461cdd72c317ae665ec1325ee870b4ba780b8bcfee126ab0d3e430",
+      "status": 200
+    },
+    "E3": {
+      "expected_status": 200,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {
+        "n_points": 9402,
+        "order_ascending": true
+      },
+      "params": {},
+      "path": "/api/qtl/manhattan/Human/IGH",
+      "payload_sha256": "4934fcaceb7414c60a92fcc9ec0d90c5654dc5ed7f8f9bdf9ab67a5cd5b823c8",
+      "status": 200
+    },
+    "E4": {
+      "expected_status": 200,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {},
+      "params": {},
+      "path": "/api/qtl/usage_summary/Human",
+      "payload_sha256": "aa2264d5bdc12a85b31ff9c72c030da5d96a9ce2b143c5adc7173e75f597a29a",
+      "status": 200
+    },
+    "E5": {
+      "expected_status": 200,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {},
+      "params": {},
+      "path": "/api/qtl/variant/Human/IGH/igh_61383",
+      "payload_sha256": "dbb24595dfc674ee08e74e26814017dea51431a54b06dc1b851ca5242656775c",
+      "status": 200
+    },
+    "E6": {
+      "expected_status": 200,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {},
+      "params": {},
+      "path": "/api/qtl/region/Human/IGH/igh_61383",
+      "payload_sha256": "ecf1bc002a40b0a914dd6fbedca0840f6cd26f2f98f9fa39ee619891b728e86a",
+      "status": 200
+    },
+    "E7": {
+      "expected_status": 200,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {},
+      "params": {},
+      "path": "/api/qtl/gene_summary/Human/IGH",
+      "payload_sha256": "74cf8e5bc036bcec74a19b21591271744b8dcbf731f3b8a18d49b703420cd08e",
+      "status": 200
+    },
+    "E8a": {
+      "expected_status": 400,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {
+        "message_contains": true
+      },
+      "params": {},
+      "path": "/api/qtl/pairing_variants/Human/IGH",
+      "payload_sha256": "02ed69883ef1f879a527345003960e81e7ee92f156da114276b2312ee9c64f25",
+      "status": 400
+    },
+    "E8b": {
+      "expected_status": 200,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {},
+      "params": {
+        "conditional": "P(J|D)"
+      },
+      "path": "/api/qtl/pairing_variants/Human/IGH",
+      "payload_sha256": "106f3f57ec33be95c4d1efa862fd943bd84ba8a1c07d80c235b599bff14155bd",
+      "status": 200
+    },
+    "E9": {
+      "expected_status": 200,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {},
+      "params": {},
+      "path": "/api/qtl/search/Human",
+      "payload_sha256": "4f3b9ccb16e69ad26a44c555b85c20242ef437ba11b441bacb34fcef90958dfe",
+      "status": 200
+    },
+    "F1": {
+      "expected_status": 200,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {},
+      "params": {},
+      "path": "/api/refbook/species_and_loci",
+      "payload_sha256": "47fbf79ef58ab76bcea5d660dd7408943b0a026781b5de50da135c36b5030413",
+      "status": 200
+    },
+    "F2": {
+      "expected_status": 200,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {},
+      "params": {},
+      "path": "/api/refbook/projects/Human/IGH",
+      "payload_sha256": "75b8c10bb6299b33b764f143faa769691890646b5d43bc5ccf4a68a42a0fb0f9",
+      "status": 200
+    },
+    "F3": {
+      "expected_status": 200,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {},
+      "params": {},
+      "path": "/api/refbook/samples/Human/IGH",
+      "payload_sha256": "2a1b90ec90ef0d56b7ad1a1fe99e18c99e77f83995f452c671305bd7210888a8",
+      "status": 200
+    },
+    "F4": {
+      "expected_status": 200,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {},
+      "params": {},
+      "path": "/api/refbook/summary",
+      "payload_sha256": "91aa62bfbf7d32daee4e7a96c26252303b20526533a54a2c2a380a42c3a9fd5a",
+      "status": 200
+    },
+    "F5": {
+      "expected_status": 200,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {
+        "n_ascs": 97,
+        "no_orphon": true,
+        "sorted": true
+      },
+      "params": {},
+      "path": "/api/refbook/ascs_in_locus/Human/IGH",
+      "payload_sha256": "1cec4f7fc46a62eece2833a3c8b4a7eb61ef9e1e0fdd11ab93535a870687195f",
+      "status": 200
+    },
+    "F6": {
+      "expected_status": 200,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {},
+      "params": {},
+      "path": "/api/refbook/ascs_overview/Human/IGH/IGHD1-1",
+      "payload_sha256": "2cd7d4c4766ae0fbe8a356b11b5ac5557600daefbd6918efde26eebe12d86c09",
+      "status": 200
+    },
+    "F7": {
+      "expected_status": 200,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {},
+      "params": {},
+      "path": "/api/refbook/sunburst/Human/IGH",
+      "payload_sha256": "4016ba453859d95db698bbdd04ace0258f915e5b13021bfd64cb9c0a210b60ce",
+      "status": 200
+    },
+    "T1": {
+      "expected_status": 200,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {},
+      "params": {},
+      "path": "/api/refbook/asc_tree/Human/IGH/IGHV1-69",
+      "payload_sha256": "0e46c284392b06a3cbe83aa983a766a11bd90eed0bc6023823bad92c866c0cd6",
+      "status": 200
+    },
+    "T2": {
+      "expected_status": 200,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {},
+      "params": {},
+      "path": "/api/refbook/asc_tree/Human/IGH/IGHJ2",
+      "payload_sha256": "bfe7e124640ab25ace6db59680db40527c07093ee4c06d3914d0e220c3d5c8c4",
+      "status": 200
+    },
+    "T3": {
+      "expected_status": 404,
+      "facts_ok": true,
+      "failed_facts": [],
+      "notes": {},
+      "params": {},
+      "path": "/api/refbook/asc_tree/Human/IGH/FAKENOTREAL",
+      "payload_sha256": "49b765fedb9bc88253d2e65ead476933013f052d4d44471d8889c4c1be76f500",
+      "status": 404
+    }
+  },
+  "side": "ref",
+  "static": "/home/agent/comparison-112/runs/ref/static",
+  "status": "RECORDED",
+  "tree": "/home/agent/comparison-112/trees/ref-c258641",
+  "warnings": {
+    "DeprecationWarning": {
+      "count": 2,
+      "samples": [
+        "jsonschema.RefResolver is deprecated as of v4.18.0, in favor of the https://github.com/python-jsonschema/referencing library, which provides more compliant referencing behavior as well as more flexibl",
+        "jsonschema.RefResolver is deprecated as of v4.18.0, in favor of the https://github.com/python-jsonschema/referencing library, which provides more compliant referencing behavior as well as more flexibl"
+      ]
+    }
+  }
+}

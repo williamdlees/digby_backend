@@ -1,0 +1,180 @@
+{
+  "cand_python": "3.14.10 | packaged by Anaconda, Inc. | (main, Oct 27 2026, 01:15:40) [GCC 14.3.0]",
+  "cand_revision": "6d8528fae27c8de3887d3221c880afb57af56fb1",
+  "counts": {
+    "FAIL": 0,
+    "PASS": 0,
+    "UNVERIFIED": 22
+  },
+  "provenance": {
+    "databases_topped_up_at_startup": [
+      "study_data/Genomic/db/Human/IGH/db.sqlite3",
+      "study_data/VDJbase/db/Human/IGH/db.sqlite3"
+    ],
+    "madc_index_summary_match": false,
+    "post_startup_digests_match_across_sides": false,
+    "pre_startup_digests_match": true,
+    "schema_topup_agreement": false
+  },
+  "ref_python": "3.9.25 (main, Nov  3 2025, 22:33:05) \n[GCC 11.2.0]",
+  "ref_revision": "c258641007d9542218213acccb4f8d4188e03c5c",
+  "scenarios": {
+    "E1": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    },
+    "E10a": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    },
+    "E10b": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    },
+    "E2": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    },
+    "E3": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    },
+    "E4": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    },
+    "E5": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    },
+    "E6": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    },
+    "E7": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    },
+    "E8a": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    },
+    "E8b": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    },
+    "E9": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    },
+    "F1": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    },
+    "F2": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    },
+    "F3": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    },
+    "F4": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    },
+    "F5": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    },
+    "F6": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    },
+    "F7": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    },
+    "T1": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    },
+    "T2": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    },
+    "T3": {
+      "reasons": [
+        "scenario missing from one side",
+        "side startup failed: {\"cand\": \"NoSuchTableError: Allele\"}"
+      ],
+      "verdict": "UNVERIFIED"
+    }
+  },
+  "side_error": {
+    "cand": "NoSuchTableError: Allele"
+  }
+}

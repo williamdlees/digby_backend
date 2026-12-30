@@ -95,3 +95,49 @@ disposable workspace directories.
 
 Verified at stage-3 preparation and re-verified against the independent reset copies
 before this commit; they must be re-checked again at execution time.
+
+## QTL / refbook comparison scripts (issue #112)
+
+Scripts and compact evidence for the issue #112 comparison of the approved QTL
+and refbook scenarios between reference `c258641007d9542218213acccb4f8d4188e03c5c`
+(Python 3.9) and candidate `6d8528fae27c8de3887d3221c880afb57af56fb1` (Python
+3.14). Full narrative, per-scenario outcomes and repeat commands:
+`docs/release-comparison-qtl-refbook.md`.
+
+- `qtl-refbook/probe_qtl_refbook.py` — drives all 22 approved scenarios (E1–E10b,
+  F1–F7, T1–T3) through `tests/support.load_app(integration=True)` against one
+  revision worktree and a freshly rebuilt static tree; records status, sha256 over
+  sorted-key JSON payloads, approved-fact checks, pre/post-startup database
+  digests, MADC index summary and startup warnings to an evidence directory
+  (`probe.json`, `payload-<sid>.json`, `startup-<side>.log`). Usage:
+  `<env>/bin/python -I probe_qtl_refbook.py --side {ref,cand} --tree <worktree>
+  --revision <sha> --static <static-root> --out <evidence-dir>`. Application
+  startup mutates the VDJbase/Genomic databases in place, so every run must start
+  from a rebuilt, digest-verified static tree.
+- `qtl-refbook/compare_results.py` — exact-first comparison of two `probe.json`
+  records (PASS requires matching status, matching expected status, all recorded
+  facts true on both sides and identical payload sha256; no tolerance is applied).
+  Usage: `<env>/bin/python -I compare_results.py --ref <dir> --cand <dir>
+  --out comparison.json [--markdown comparison.md]`.
+- `qtl-refbook/manifest_check.py` — verifies a target environment satisfies a
+  pinned requirements manifest (pip-name normalization). Usage:
+  `<env>/bin/python -I manifest_check.py <requirements.txt> [expected_count]`.
+- `qtl-refbook/select_f6_asc.py` — deterministic F6 ASC selection from the
+  approved airr+genomic union (total 3 / novel 1 / baseline 2). Usage:
+  `<env>/bin/python -I select_f6_asc.py <airr-db.sqlite3> <genomic-db.sqlite3>`;
+  records that 4 candidates exist and `IGH-D1-1` is the first alphabetically.
+- `evidence/qtl-refbook/` — committed compact evidence: `probe-ref.json` (22
+  scenarios recorded at the reference revision), `probe-cand.json` (candidate
+  startup failure record: `NoSuchTableError: Allele` during application import —
+  all 22 candidate scenarios UNVERIFIED), `comparison.json`/`comparison.md`
+  (0 PASS, 0 FAIL, 22 UNVERIFIED). Full payload dumps and startup logs stayed in
+  the disposable run workspace and are regenerable with the documented commands.
+
+Caveat recorded with this evidence (do not re-derive silently): the candidate
+stack cannot boot against the approved genomic snapshot — it has no `Allele`
+table, and `db/vdjbase_db.py` reflects `get_columns('Allele')` unguarded after
+the `sample` guard; SQLAlchemy 2.0 raises where 1.3 returned `[]` silently. This
+is a release-readiness gap for maintainer review, reported per issue #112 rules
+rather than worked around (approved inputs left byte-identical; no code fix
+applied). See `docs/release-comparison-qtl-refbook.md` section 4 for the
+discrepancy note against the earlier issue #47 candidate record.
