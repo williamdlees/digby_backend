@@ -1135,8 +1135,6 @@ def find_vdjbase_sequences(species, datasets, required_cols, seq_filter):
         attribute_query = []
 
         for col in required_cols:
-            if col not in sequence_filters or 'field' not in sequence_filters[col]:
-                breakpoint()
             if sequence_filters[col]['field'] is not None:
                 attribute_query.append(sequence_filters[col]['field'])
 

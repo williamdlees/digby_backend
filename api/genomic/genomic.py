@@ -346,9 +346,6 @@ class SequencesAPI(Resource):
                         'field'] is not None and 'no_uniques' not in genomic_sequence_filters[f]:
                     el = s[f]
 
-                    if f not in s:
-                        breakpoint()
-
                     if isinstance(el, datetime):
                         el = el.date().isoformat()
                     elif isinstance(el, Decimal):
