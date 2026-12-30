@@ -49,17 +49,19 @@ exact comparisons. The only counts asserted arithmetically are the two declared-
 other count is an exact list comparison (membership and order included), because a report's archive or
 row set is not something to average out.
 
-Findings surfaced while deriving these cases. None is fixed by this ticket — issue #38 verifies
-registered behaviour, and fixes belong to issues of their own:
+Findings surfaced while deriving these cases. Issue #38 verifies registered behaviour only, so each fix
+belongs to an issue of its own; items 1 and 2 have since been fixed (#96, #97), the rest were left for
+their own issues:
 
-  1. api/vdjbase/vdjbase.py::find_vdjbase_sequences carries a live ``breakpoint()`` that fires only
-     when a sequence filter has no 'field' entry. Every filter the API can send carries one, so this
-     suite never reaches it; filed as issue #96 rather than pinned as contract, because asserting on
-     the reachability of a debugging statement would be pinning nothing.
-  2. The genomic 'Sample files' branch raises KeyError('sample_id') when no selected sample has an
-     annotation path: its ZIP query selects Sample.annotation_path only, while find_genomic_samples then
-     indexes r['sample_id'] for the log line it cannot produce. Filed as issue #97; no test asserts on
-     it, because a crash is not a contract worth building on.
+  1. api/vdjbase/vdjbase.py::find_vdjbase_sequences carried a live ``breakpoint()`` that fired only when
+     a sequence filter had no 'field' entry. Every filter the API can send carries one, so this suite
+     never reached it; filed as issue #96 and fixed there rather than pinned as contract, because
+     asserting on the reachability of a debugging statement would be pinning nothing.
+  2. The genomic 'Sample files' branch raised KeyError('sample_id') when no selected sample had an
+     annotation path: its ZIP query selected Sample.annotation_path only, while find_genomic_samples then
+     indexed r['sample_id'] for the log line it could not produce. Filed as issue #97 and fixed there;
+     test_a_selection_with_no_annotation_paths_still_exports_the_reference_tree now pins the repaired
+     branch rather than leaving the crash unpinned.
   3. The repertoire 'Sample files' branch archives an iGSNPer plot stored inside the genotype
      directory twice — once by the directory walk and again as its own member, so zipfile emits a
      'Duplicate name' warning and the archive holds two identical entries. Filed as issue #98; pinned
@@ -1033,6 +1035,36 @@ class GenomicSampleFilesTests(DownloadReportFixture):
         result = download_gen_data.run('file', 'Human', ['IGH_GEN_ATTACH'], [{'sample_name': 'G001'}], [], [],
                                        {'type': 'Sample files (ZIP)', 'filters': []})
         self.assertEqual(result['filename'], 'sample_data.zip')
+
+    def test_a_selection_with_no_annotation_paths_still_exports_the_reference_tree(self):
+        # Issue #97: find_genomic_samples logs 'No annotation path for sample %s' when a row's path is None,
+        # and that log line indexes sample_id. The ZIP query must select it alongside annotation_path or the
+        # export dies with KeyError('sample_id') before any file is archived. An unannotated selection
+        # contributes no member of its own; the reference tree still does.
+        self.seed_reference_files('IGH_GEN_NO_ANNOTATION')
+        self.genomic_dataset('IGH_GEN_NO_ANNOTATION', samples={'G001': {'annotation_path': None}})
+        result = download_gen_data.run('file', 'Human', ['IGH_GEN_NO_ANNOTATION'], [{'sample_name': 'G001'}], [], [],
+                                       {'type': 'Sample files (ZIP)', 'filters': []})
+        path = self.artefact_path(result)
+        prefix = '/'.join(genomic_sample_tree('IGH_GEN_NO_ANNOTATION')) + '/'
+        self.assertEqual(self.zip_members(path), [f'{prefix}{SPECIES}_ref.fasta', f'{prefix}{SPECIES}_ref.gff3'])
+        with zipfile.ZipFile(str(path)) as fo:
+            self.assertIsNone(fo.testzip())
+
+    def test_a_mixed_selection_archives_only_the_annotated_sample(self):
+        # The unannotated row is the one that used to crash; it must contribute no member while its annotated
+        # neighbour still does, so a fix cannot pass by dropping whole rows.
+        self.seed_reference_files('IGH_GEN_MIXED')
+        write_file(static_genomic_samples_root('IGH_GEN_MIXED') / ANNOTATION_FILE, 'anno')
+        self.genomic_dataset('IGH_GEN_MIXED', samples={'G001': {'annotation_path': ANNOTATION_FILE},
+                                                       'G002': {'annotation_path': None}})
+        selected = [{'sample_name': 'G001'}, {'sample_name': 'G002'}]
+        result = download_gen_data.run('file', 'Human', ['IGH_GEN_MIXED'], selected, [], [],
+                                       {'type': 'Sample files (ZIP)', 'filters': []})
+        prefix = '/'.join(genomic_sample_tree('IGH_GEN_MIXED')) + '/'
+        self.assertEqual(self.zip_members(self.artefact_path(result)),
+                         [f'{prefix}{SPECIES}_ref.fasta', f'{prefix}{SPECIES}_ref.gff3',
+                          f'{prefix}{ANNOTATION_FILE}'])
 
 
 # --------------------------------------------------------- genomic sequence export --------------

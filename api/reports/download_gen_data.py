@@ -62,7 +62,9 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
 
             # add samples
             added_dirs = []
-            sample_paths = find_genomic_samples([Sample.annotation_path], species, genomic_datasets, params['filters'])
+            # sample_id is selected alongside the path because find_genomic_samples names the sample in its
+            # 'No annotation path' log line; without it an unannotated row raises KeyError first (issue #97).
+            sample_paths = find_genomic_samples([Sample.annotation_path, Sample.sample_id], species, genomic_datasets, params['filters'])
             sample_paths = [s for s in sample_paths if '.csv' in s['annotation_path']]  # remove any null paths
             sample_paths = [
                 '/'.join(['study_data/Genomic', s['annotation_path'].split('Genomic')[1]]) for s in sample_paths
