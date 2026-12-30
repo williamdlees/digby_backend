@@ -6,11 +6,10 @@ Flask requests and real in-memory databases without relying on a deployed servic
 or externally provisioned study data. The directory and command names remain `unit`.
 Legacy `test_runner.py` and its report definitions are not part of this framework.
 
-## Agreed buildout policy
+## Regression-test policy
 
 The [Python 3.14 migration plan](../docs/python-3.14-migration.md) records the
-approved sequence and acceptance gates. This policy describes planned work,
-not additional tests or compatibility already established.
+historical buildout sequence and acceptance gates.
 
 - The historical Python 3.9 reference and its measured reproduction are recorded
   in [docs/python-3.9-reference.md](../docs/python-3.9-reference.md). The active
@@ -24,7 +23,7 @@ not additional tests or compatibility already established.
 - Derive expected outcomes from understandable cases and accepted domain rules.
   Do not automatically bless every current output as correct.
 - Compare discrete results and public contracts exactly. Approve tolerances only
-  for identified floating-point calculations before migration comparisons.
+  for identified floating-point calculations.
 - Validate database-builder artifacts, including schema and stored records,
   rather than only process exit codes.
 - Require self-contained CI checks for pull requests and representative-data
@@ -91,12 +90,22 @@ Without activating Conda, prefix a command with
 
 Unit suites live in [unit](unit). They cover Swagger declarations and endpoint
 responses, authentication and refresh contracts, API v1 validation handling, VDJbase
-statistics, QTL project links, and test-runner failure behavior.
+statistics, QTL results, refbook results, database builders, registered reports,
+transactions, and test-runner failure behavior. The refbook suite exercises sunburst
+source counts and tree clustering through real routes and synthetic databases.
 
 [test_system_auth.py](unit/test_system_auth.py) pins the auth contract through real Flask
 requests: accepted and rejected credentials, exact response fields for login and refresh success,
 and missing, malformed, expired, wrong-purpose and cross-secret tokens. Invalid-token responses
 are checked against the current 401/422 contracts rather than the old 3.9 reference behavior.
+
+The one-off 3.9/3.14 comparison scripts, fixtures and reports are retired; their
+last tracked versions are available in Git at revision `d15cb75`. The #112
+QTL/refbook rerun recorded 22 passes, but the original #110 comparison's missing
+main-probe records and input-provenance discrepancy were not resolved. Git does
+not preserve external datasets, service state or missing records, so these
+historical comparisons are not necessarily reproducible. The ongoing synthetic
+regression tests do not replace representative-data or service-backed validation.
 
 [support.py](support.py) loads the application with [test_config.cfg](test_config.cfg),
 not your local `secret.cfg` or `config.cfg`. Database discovery and MADC startup

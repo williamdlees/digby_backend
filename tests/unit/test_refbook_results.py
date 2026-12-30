@@ -4,21 +4,22 @@ Every number asserted here is derived by hand from the fixtures these tests buil
 each derivation is written down either in this docstring or in the case's own docstring so a failure points at a change
 in production rather than at an unexplained expectation. Nothing mocks query or calculation logic — requests run real
 Flask routes against in-memory SQLite databases built from the real model metadata, standing in for the content
-providers ``refbook.vdjbase_dbs`` and ``refbook.genomic_dbs`` hold in production. The one boundary mocked is outbound
-HTTP, which tests/support.load_app() already installs.
+providers held by the refbook modules in production. The one boundary mocked is outbound HTTP, which
+tests/support.load_app() already installs.
 
 Fixtures
 --------
 
 A provider per dataset entry owns a private engine, so no session, row or identity map leaks between cases. Each case gets
 its own pair of registries and hands the originals back afterwards; see ``_open_registries()`` for why that is more than
-tidiness here — under unit config both registry names are one shared empty dict, so all four module globals that read them
-have to be pointed at two distinct dicts or a repertoire dataset answers a genomic query. Two caches are reset per case
+tidiness here — under unit config both registry names are one shared empty dict, so the module globals that read them
+have to be pointed at two distinct dicts or a repertoire dataset answers a genomic query. Three caches are reset per case
 rather than per class, because every case re-seeds:
 
   * ``_species_and_loci_cache``, which holds one dict that only ``deepcopy()`` protects callers from;
   * the ``@lru_cache`` on ``_render_alignment``, keyed on ``dataset_stamp(species, locus)`` — two cases building
-    different contents under the same species/locus would otherwise share one rendered alignment.
+    different contents under the same species/locus would otherwise share one rendered alignment;
+  * the ``@lru_cache`` on ``tree._tree``, which uses the same dataset stamps.
 
 Auth passes for an anonymous client under unit config, which leaves ``JWT_USER`` and ``JWT_PASSWORD`` empty; no patch is
 needed because digby_protected() reads those config values directly at request time.
@@ -50,13 +51,12 @@ dyadic denominators, which make SQLite's own float text exact: 50/200 is '0.25' 
 derives each subject's allele set from the union across database sides — keyed on sample name, so one subject holding rows
 in both datasets appears once — and sorts them, matching the final ``sorted()`` in the handler.
 
-Calculation flagged for numerical-tolerance approval before migration (no tolerance is asserted here)
------------------------------------------------------------------------------------------------------
+Calculation requiring numerical-tolerance approval (no tolerance is asserted here)
+---------------------------------------------------------------------------------
 
 /asc_usage reports usage as SQLite's own float text split back apart on commas. Dyadic denominators are exact under any
-representation; anything else is not, and whether a 1/3 usage may be published at all has to be settled by the maintainers
-before Python 3.14 changes how floats round-trip. See AscUsageTests.test_non_dyadic_fraction_is_not_pinned for the case
-that needs that decision.
+representation; anything else is not, and the acceptable tolerance for a 1/3 usage needs a maintainer decision. See
+AscUsageTests.test_non_dyadic_fraction_is_not_pinned for the case that needs that decision.
 
 Asymmetries pinned as reference behaviour, each needing a maintainer decision rather than something this suite should
 resolve silently:
@@ -108,7 +108,7 @@ from tests.support import load_app
 backend = load_app()
 
 from api.genomic import genomic  # noqa: E402
-from api.refbook import refbook  # noqa: E402
+from api.refbook import refbook, sunburst, tree  # noqa: E402
 from api.vdjbase import vdjbase  # noqa: E402
 from db.genomic_airr_model import DataPro as GenomicDataPro  # noqa: E402
 from db.genomic_airr_model import Patient as GenomicPatient  # noqa: E402
@@ -263,19 +263,20 @@ class GenomicDatabase(DatabaseStandIn):
 
 
 class RefbookFixture(unittest.TestCase):
-    """Shared case fixture: per-case dataset registration, a Flask client and both module caches reset.
+    """Shared case fixture: per-case dataset registration, a Flask client and module caches reset.
 
     Cases register providers with ``add_repertoire_dataset()`` / ``add_genomic_dataset()``, both returning the provider so
     later lines in the same case can seed into it. Each case runs against its own pair of registries, handed back exactly as
-    found afterwards; see ``_open_registries()`` for why all four module globals that read them are pointed at those dicts
+    found afterwards; see ``_open_registries()`` for why the module globals that read them are pointed at those dicts
     per case rather than only cleared.
     """
 
     def setUp(self):
-        """One case's registries, a Flask client and both module caches reset."""
+        """One case's registries, a Flask client and module caches reset."""
 
         refbook._species_and_loci_cache = None
         refbook._render_alignment.cache_clear()
+        tree._tree.cache_clear()
         self.client = backend.app.test_client()
         self.patches = ExitStack()
         self._open_registries()
@@ -288,25 +289,26 @@ class RefbookFixture(unittest.TestCase):
         ``tests.support`` patches ``study_data_db_init()`` to hand back a single shared ``{}`` for both calls and the alias
         survives into every case here — one side then reads the other's provider and asks it for tables it never built (a
         genomic query against an AIRR-seq engine fails on the missing sequence table). So cases that seed only one source
-        would be silently mis-queried. Each name is patched rather than rebound because three modules read them through
-        ``from app import ...`` bindings made at import time: refbook for its own queries and sunburst, api.vdjbase and
-        api.genomic for the species/locus catalogue that check_species_locus() gates every route on. Rebinding one of those
-        names leaves the other still reading the shared dict production handed out.
+        would be silently mis-queried. Each name is patched rather than rebound because refbook, sunburst, api.vdjbase and
+        api.genomic read their own ``from app import ...`` bindings. Rebinding one leaves the others unchanged.
         """
 
         self.repertoire_dbs = {}
         self.genomic_dbs = {}
 
-        # Two dicts, four names: each side's registry is the same object everywhere that reads it.
+        # Each side's registry is the same object everywhere that reads it.
         for module, attribute, registry in ((refbook, 'vdjbase_dbs', self.repertoire_dbs),
+                                            (sunburst, 'vdjbase_dbs', self.repertoire_dbs),
                                             (vdjbase, 'vdjbase_dbs', self.repertoire_dbs),
                                             (refbook, 'genomic_dbs', self.genomic_dbs),
+                                            (sunburst, 'genomic_dbs', self.genomic_dbs),
                                             (genomic, 'genomic_dbs', self.genomic_dbs)):
             self.patches.enter_context(patch.object(module, attribute, registry))
 
     def tearDown(self):
         refbook._species_and_loci_cache = None
         refbook._render_alignment.cache_clear()
+        tree._tree.cache_clear()
         self.patches.close()
 
     def add_repertoire_dataset(self, locus=REPERTOIRE_LOCUS, species=SPECIES):
@@ -382,6 +384,72 @@ class RefbookFixture(unittest.TestCase):
             repertoire.link(repertoire.allele(repertoire_gene, f'{name}*01'), repertoire_sample)
             genomic_gene = genomic.gene(name, genomic_type)
             genomic.link(genomic_sample, genomic.sequence(genomic_gene, f'{name}*01'))
+
+
+class SunburstTests(RefbookFixture):
+    def test_hierarchy_combines_sources_and_counts_unique_alleles(self):
+        """Three unique alleles occur in both sources; two are novel in AIRR-seq only."""
+        self.seed_shared_igh_dataset()
+
+        response = self.client.get('/api/refbook/sunburst/Human/IGH')
+
+        self.assertEqual(200, response.status_code)
+        result = response.get_json()
+        self.assertEqual(['chain', 'gene_type', 'subgroup', 'asc', 'allele'], result['levels'])
+        self.assertEqual([0, 1, 3, 5, 7], result['levelStart'])
+        self.assertEqual(('IGH', -1, 2, 3, 3),
+                         (result['label'][0], result['parent'][0], result['novel'][0],
+                          result['nG'][0], result['nA'][0]))
+        index = result['label'].index('IGHV3-20*02')
+        self.assertEqual((1, 1, 1), (result['novel'][index], result['nG'][index], result['nA'][index]))
+        parent = result['parent'][index]
+        self.assertEqual('IGHV3-20', result['label'][parent])
+        self.assertEqual('IGHV3', result['label'][result['parent'][parent]])
+
+        response = self.client.get('/api/refbook/sunburst/Human/IGH?sources=genomic')
+        self.assertEqual(200, response.status_code)
+        genomic = response.get_json()
+        self.assertEqual((0, 3, 0), (genomic['novel'][0], genomic['nG'][0], genomic['nA'][0]))
+
+
+class AscTreeTests(RefbookFixture):
+    def test_gapped_v_tree_clusters_alleles_and_reports_duplicates(self):
+        """The last two alleles match; the first differs from each at one column."""
+        repertoire = self.add_repertoire_dataset()
+        gene = repertoire.gene('IGHV3-20', 'IGHV')
+        repertoire.allele(gene, 'IGHV3-20*01', seq='AC.GT')
+        repertoire.allele(gene, 'IGHV3-20*02', seq='AT.GT')
+        repertoire.allele(gene, 'IGHV3-20*03', seq='AT.GT')
+
+        response = self.client.get('/api/refbook/asc_tree/Human/IGH/IGHV3-20')
+
+        self.assertEqual(200, response.status_code)
+        self.assertEqual({
+            'asc': 'IGHV3-20', 'segment': 'V', 'linkage': 'complete',
+            'labels': ['IGHV3-20*01', 'IGHV3-20*02', 'IGHV3-20*03'],
+            'merges': [[1, 2, 0.0, 2], [0, 3, 1.0, 3]], 'order': [0, 1, 2],
+            'informative_columns': [1], 'duplicate_groups': [['IGHV3-20*02', 'IGHV3-20*03']],
+            'columns': 5, 'gapped': True, 'metric': 'hamming_gapped',
+        }, response.get_json())
+
+    def test_single_j_allele_and_missing_asc(self):
+        """A single four-base J allele has no merges; the absent ASC has no sequence."""
+        repertoire = self.add_repertoire_dataset()
+        gene = repertoire.gene('IGHJ4', 'IGHJ')
+        repertoire.allele(gene, 'IGHJ4*01', seq='ACTG')
+
+        response = self.client.get('/api/refbook/asc_tree/Human/IGH/IGHJ4')
+
+        self.assertEqual(200, response.status_code)
+        self.assertEqual({
+            'asc': 'IGHJ4', 'segment': 'J', 'linkage': 'complete',
+            'labels': ['IGHJ4*01'], 'merges': [], 'order': [0], 'informative_columns': [],
+            'duplicate_groups': [], 'columns': 4, 'gapped': False, 'metric': 'edit',
+        }, response.get_json())
+
+        missing = self.client.get('/api/refbook/asc_tree/Human/IGH/IGHJ5')
+        self.assertEqual(404, missing.status_code)
+        self.assertEqual({'message': 'No sequences for IGHJ5'}, missing.get_json())
 
 
 class SpeciesAndLociTests(RefbookFixture):

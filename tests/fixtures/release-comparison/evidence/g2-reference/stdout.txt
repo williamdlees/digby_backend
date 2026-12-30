@@ -1,7 +1,0 @@
-fatal: not a git repository (or any of the parent directories): .git
-Processed reference set reference/genomic_fixture.fasta for species Human dataset FixtureG2
-Importing sample FixtureStudy_I1_S1
-ERROR: 0 bam files found for sample FixtureStudy_I1_S1 at path bam/SMP_FIXTURE_1
-Processing alias set aliases
-Alias sets processed
-gene_sequence features not found. falling back to REGIONS
