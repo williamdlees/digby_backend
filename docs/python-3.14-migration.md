@@ -145,9 +145,9 @@ database contents incompatibly.
 
 ## Phase 4: CI and release evidence
 
-Self-contained regression checks are mandatory for pull requests. Configure a
-required status check in the repository ruleset/branch protection; adding a
-workflow alone does not prevent failed changes from being merged.
+Self-contained regression checks run in GitHub Actions on pushes and pull
+requests. Their results do not block updates to the repository; review failures
+in GitHub Actions and configure GitHub notifications as needed.
 
 Add Python 3.14 to CI when its dependency migration and local validation are ready.
 During migration, compare against the frozen Python 3.9 reference without turning
