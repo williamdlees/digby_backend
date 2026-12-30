@@ -98,9 +98,11 @@ def get_species(type):
         return species_response_obj.model_dump_json(), 200
     except ValidationError:
         raise
-    except Exception as e:
-        error_response = ErrorResponse(message=str(e))
-        return error_response.model_dump_json(), 500
+    except Exception:
+        # Issue #83: log server-side and answer with a stable message, so exception text
+        # raised while serializing an already-built response never reaches the body.
+        current_app.logger.exception('Error serializing the species response')
+        return ErrorResponse(message='Unable to list species').model_dump_json(), 500
 
 
 @api_bp.route('/<type>/datasets/<species>', methods=['GET'])
@@ -128,9 +130,9 @@ def get_species_datasets(type, species):
 
     except ValidationError:
         raise
-    except Exception as e:
-        error_response = ErrorResponse(message=str(e))
-        return error_response.model_dump_json(), 500
+    except Exception:
+        current_app.logger.exception('Error serializing the dataset response')
+        return ErrorResponse(message='Unable to list datasets').model_dump_json(), 500
 
 
 @api_bp.route('/<type>/subjects/<species>/<dataset>', methods=['GET'])
@@ -159,21 +161,15 @@ def get_subject_datasets(type, species, dataset):
                                                      dataset=sample['dataset'])
                 dataset_list.append(subject_dataset_obj)
             subject_dataset_response_obj = SubjectDatasetResponse(subject_datasets=dataset_list)
-
-            try:
-                return subject_dataset_response_obj.model_dump_json(), 200
-
-            except ValidationError:
-                raise
-            except Exception as e:
-                error_response = ErrorResponse(message=str(e))
-                return error_response.model_dump_json(), 500
+            return subject_dataset_response_obj.model_dump_json(), 200
 
         except ValidationError:
             raise
-        except Exception as e:
-            error_response = ErrorResponse(message=str(e))
-            return error_response.model_dump_json(), 500
+        except Exception:
+            # Issue #83: log server-side and answer with a stable message, so exception text
+            # raised while calling the client or assembling rows never reaches the body.
+            current_app.logger.exception('Error assembling subject datasets')
+            return ErrorResponse(message='Unable to assemble subject datasets').model_dump_json(), 500
 
     elif type == "airrseq":
         try:
@@ -189,21 +185,13 @@ def get_subject_datasets(type, species, dataset):
                                                      dataset=sample['dataset'])
                 dataset_list.append(subject_dataset_obj)
             subject_dataset_response_obj = SubjectDatasetResponse(subject_datasets=dataset_list)
-
-            try:
-                return subject_dataset_response_obj.model_dump_json(), 200
-
-            except ValidationError:
-                raise
-            except Exception as e:
-                error_response = ErrorResponse(message=str(e))
-                return error_response.model_dump_json(), 500
+            return subject_dataset_response_obj.model_dump_json(), 200
 
         except ValidationError:
             raise
-        except Exception as e:
-            error_response = ErrorResponse(message=str(e))
-            return error_response.model_dump_json(), 500
+        except Exception:
+            current_app.logger.exception('Error assembling subject datasets')
+            return ErrorResponse(message='Unable to assemble subject datasets').model_dump_json(), 500
 
 
 @api_bp.route('/<type>/subject_genotype/<species>/<subject>', methods=['GET'])
