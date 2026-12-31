@@ -299,7 +299,7 @@ def update_sample_sequence_link(session, h, sample, sequence):
         ss.haplo_count = 1
 
     else:
-        haplo = ss.haplotype.split(',')
+        haplo = str(ss.haplotype).split(',')
         haplo.append('h%1d' % h)
         haplo = ','.join(sorted(haplo))
         ss.haplotype = haplo
