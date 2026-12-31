@@ -17,6 +17,11 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
     if format != 'xls':
         raise BadRequest('Invalid format requested')
 
+    # 'Min allele score' is a floor on the per-measurement score of the novel's measurement, read the
+    # way allele_usage and heterozygosity read it; an empty value means no minimum. Evidence records
+    # hang off that measurement, so gating the novels gates their evidence too.
+    kdiff = float(params['f_kdiff']) if 'f_kdiff' in params and params['f_kdiff'] != '' else 0
+
     rep_samples_by_dataset = {}
     for rep_sample in rep_samples:
         if rep_sample['dataset'] not in rep_samples_by_dataset:
@@ -42,6 +47,20 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
             novels = novels.filter(
                 or_(SeqProtocol.complete_sequences.ilike('full'), SeqProtocol.complete_sequences.ilike('complete')))
 
+        # 'Ambiguous Alleles: Exclude' drops inferences whose sequence is not unambiguous, as the other
+        # AIRR-seq support reports do; 'Include' leaves every novel in place.
+        if params['ambiguous_alleles'] == 'Exclude':
+            novels = novels.filter(Allele.is_single_allele == 1)
+
+        novels = novels.filter(AllelesSample.kdiff >= kdiff)
+
+        # 'Gene Sort Order' orders the emitted rows by gene, tie-broken on sample and allele name so a
+        # multi-novel block keeps a stable order.
+        if 'sort_order' in params and params['sort_order'] == 'Locus':
+            novels = novels.order_by(Gene.locus_order, Sample.sample_name, Allele.name)
+        else:
+            novels = novels.order_by(Gene.alpha_order, Sample.sample_name, Allele.name)
+
         novels = novels.all()
 
         for novel in novels:
@@ -50,6 +69,7 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
                 .filter(HaplotypeEvidence.allele_id == novel.id)\
                 .filter(HaplotypeEvidence.sample_id == Sample.id)\
                 .filter(Sample.sample_name.in_(sample_list))\
+                .order_by(Sample.sample_name)\
                 .all()
 
             for haplo in haplos:

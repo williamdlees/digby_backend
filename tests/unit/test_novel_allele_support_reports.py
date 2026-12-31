@@ -13,7 +13,9 @@ Both entries declare ``format: ["xls"]``, ``scope: ["rep_sample"]``, ``filter_pa
 thumbnail ``allele_support.png``, and both advertise the same four parameters — ``ambiguous_alleles``,
 ``sort_order``, ``f_kdiff`` and ``read_length``. The registry is resolved live in this module, so a
 catalogue edit cannot drift past the suite silently. Unregistered legacy report implementations stay
-out of scope per tests/README.md, and neither module is expanded or edited here: verification only.
+out of scope per tests/README.md. Issue #39 verified these modules as they stood; the parameters they
+never applied are implemented by issue #102 (see 'Applied parameters' below), so this suite now pins
+the behaviour of both modules rather than only their registry contract.
 
 Both reports are exercised through run() with the dispatcher's signature (format, species,
 genomic_datasets, genomic_samples, rep_datasets, rep_samples, params) against in-memory SQLite
@@ -35,10 +37,13 @@ Hand-derived dataset (species 'Human'), scenarios that repeat it:
         IGHD5-18*PSE          IGHD5-18   S1      True    1 / 4    (pseudo-gene; excluded unless asked)
         IGHJ4*NOV2            IGHJ4      S2      True    3 / 6
 
-    Default run (both read lengths, no gene filters): exactly the two novel rows for S1 and S2 —
-    every advertised filter is a no-op here except f_pseudo_genes (falsy => pseudo_gene == 0 drops
-    IGHD5-18*PSE) and the sample/gene membership IN lists. Under read_length 'Only include inferences
-    from full-length reads' only S1's inference survives, because S2 is short-read.
+    Default run (both read lengths, no gene filters): exactly the two novel rows for S1 and S2 — the
+    default parameter values leave every measurement in place ('Include' ambiguous alleles, a 0 score
+    threshold), so only f_pseudo_genes (falsy => pseudo_gene == 0 drops IGHD5-18*PSE) and the
+    sample/gene membership IN lists change membership. This dataset leaves its gene order columns NULL,
+    so it pins nothing about row positions; content tests below compare sorted projections for that
+    reason. Under read_length 'Only include inferences from full-length reads' only S1's inference
+    survives, because S2 is short-read.
 
 Hand-derived haplotype-evidence parsing (novel_haplotypes). ``HaplotypeEvidence.counts`` strings are
 built by db/vdjbase_confidence.py::gather_haplo_data as ', '.join('%s (%s)'), so an element naming
@@ -78,20 +83,24 @@ are exact string matches ('Only' substring test, IN lists). Every assertion belo
 exactly, with no approved tolerance anywhere — recorded here so that if a future change introduces
 float output this statement has to be revisited alongside it.
 
-Ordering caveats: within a dataset the report issues plain queries with no ORDER BY, and neither
-report sorts its own result rows (sort_order reaches gene ordering inside apply_rep_filter_params,
-whose list is then discarded as an IN list). Content tests therefore compare sorted projections —
-SQLite's insertion-order output is not a contract. The one ordering that IS observable is the dataset
-blocks: rep_samples grouped by dataset are iterated in first-appearance order, so a multi-dataset run
-emits blocks in selection order; that is asserted directly where exactly one novel per dataset makes
-row positions deterministic.
+Ordering: ``sort_order`` ('Gene Sort Order') now reaches the row queries, so within a dataset both
+reports emit rows in the requested gene order — ``Locus`` by ``Gene.locus_order``, otherwise by
+``Gene.alpha_order`` (the same reading other repertoire reports take, e.g. heterozygosity and
+allele_usage), tie-broken deterministically where a gene carries more than one row. Row positions are
+therefore a contract only when the seeded order columns differ; scenarios whose genes leave them NULL
+still compare sorted projections, since SQLite orders equal keys arbitrarily. The dataset blocks stay
+observable too: rep_samples grouped by dataset are iterated in first-appearance order, so a
+multi-dataset run emits blocks in selection order and ordering never crosses that boundary.
 
-Advertised-but-unread parameters: both modules read only ``read_length`` from params. ``ambiguous_alleles``,
-``sort_order`` and ``f_kdiff`` are declared by the catalogue but never consumed, so DocumentedNoOpParametersTests
-pins that as current behaviour — reference behaviour, not approved behaviour; what they *should* do is
-deferred to the follow-up issue referenced in #39's close comment. The registry also declares format 'xls'
-while both modules write CSV artefacts under a '.csv' attachment name; ArtefactContractTests pins that
-mismatch as the current contract rather than resolving it silently inside this ticket.
+Applied parameters (issue #102): all four advertised parameters now reach both reports.
+``ambiguous_alleles`` 'Exclude' drops alleles whose sequence is not unambiguous
+(``Allele.is_single_allele``), ``f_kdiff`` keeps only measurements whose stored score is at or above
+the threshold, and ``sort_order`` orders rows as above; ``read_length`` is unchanged. The f_* score
+threshold follows allele_usage/heterozygosity: an empty value means no minimum (0), matching the
+normalisation ReportsRunApi applies before dispatch, and no key at all reads as 0 too. Neither report
+validates a non-numeric ``f_kdiff``, mirroring those same siblings. The registry still declares format
+'xls' while both modules write CSV artefacts under a '.csv' attachment name; ArtefactContractTests pins
+that mismatch as the current contract rather than resolving it silently.
 """
 
 import contextlib
@@ -223,27 +232,39 @@ def seed_support_subject(db, assignments):
     return samples
 
 
-def make_gene(db, name, gene_type='V', pseudo_gene=False):
+def make_gene(db, name, gene_type='V', pseudo_gene=False, locus_order=None, alpha_order=None):
     """A repertoire Gene row; pseudo_gene is seeded explicitly because apply_rep_filter_params filters
-    on 'pseudo_gene == 0' whenever f_pseudo_genes is falsy, and a NULL column would silently drop the gene."""
+    on 'pseudo_gene == 0' whenever f_pseudo_genes is falsy, and a NULL column would silently drop the gene.
+
+    The two order columns stay NULL unless a scenario passes them: they are only read by the sort_order
+    cases, which need distinguishable values to tell the two declared options apart."""
 
     return db.seed(Gene(name=name, type=gene_type, family='IGHV', species='Homo sapiens',
-                        pseudo_gene=pseudo_gene))
+                        pseudo_gene=pseudo_gene, locus_order=locus_order, alpha_order=alpha_order))
 
 
-def make_allele(db, gene_row, name, novel=False):
-    """A repertoire Allele row for a novel-support report; seq and friends are never read here."""
+def make_allele(db, gene_row, name, novel=False, single_allele=True):
+    """A repertoire Allele row for a novel-support report; seq and friends are never read here.
+
+    single_allele seeds is_single_allele under its own column name — an unambiguous sequence (True), or
+    an ambiguous inference (False). 'Ambiguous Alleles: Exclude' keeps only the former, so a scenario that
+    wants both reports to show a difference passes False for one allele.
+    """
 
     return db.seed(Allele(name=name, gene_id=gene_row.id, seq='', seq_len='0', appears=1,
-                          novel=novel, is_single_allele=True, pipeline_name='', similar='',
+                          novel=novel, is_single_allele=single_allele, pipeline_name='', similar='',
                           low_confidence=False, max_kdiff=0))
 
 
-def add_allele_sample(db, allele_row, sample_row, count, total_count):
-    """Attach one allele measurement (count / total_count) to a repertoire sample."""
+def add_allele_sample(db, allele_row, sample_row, count, total_count, kdiff=0.0):
+    """Attach one allele measurement (count / total_count) to a repertoire sample.
+
+    kdiff is the per-measurement score the 'Min allele score' parameter filters on; 0.0 passes every
+    default run unchanged.
+    """
 
     row = AllelesSample(allele_id=allele_row.id, sample_id=sample_row.id, patient_id=sample_row.patient_id,
-                        hap='geno', kdiff=0.0, count=count, freq_by_clone=1.0, freq_by_seq=1.0,
+                        hap='geno', kdiff=kdiff, count=count, freq_by_clone=1.0, freq_by_seq=1.0,
                         total_count=total_count)
     return db.seed(row)
 
@@ -791,73 +812,168 @@ class HaplotypeCountsParseTests(SupportReportFixture):
         self.assertEqual((row['novel_count'], row['total_count']), ('0', '4'))
 
 
-class DocumentedNoOpParametersTests(SupportReportFixture):
-    """Advertised parameters that produce no observable effect on either report.
+class AdvertisedParameterApplicationTests(SupportReportFixture):
+    """The parameters beyond read_length reach both reports (issue #102).
 
-    ``ambiguous_alleles``, ``sort_order`` and ``f_kdiff`` are declared in the catalogue but neither
-    module reads them, so these tests pin the resulting behaviour as current — reference behaviour,
-    not approved behaviour; adjudicating what they *should* do is deferred to a follow-up issue.
+    Issue #39 pinned ``ambiguous_alleles``, ``sort_order`` and ``f_kdiff`` as declared-but-unread; this
+    issue implements them the way sibling repertoire reports do, and each case below is red against the
+    previous modules. Every case seeds one dataset both reports can itemise — measurements plus
+    haplotype-evidence records — so a parameter change must show up in each report, not half of them.
+
+    Selections are read back as emitted rows; ``report_names`` returns the name column in emission
+    order, which is only deterministic where the scenario makes it so (distinct gene order values for
+    the sort_order cases, single-row results elsewhere). Scenarios that leave several rows tied on the
+    ordering keys compare sorted projections instead.
     """
 
-    def seed_shared_dataset(self):
-        """Seed one dataset with novel alleles that both reports can itemise."""
+    def report_names(self, module, rep_samples, params):
+        """Run one report and return its rows' name column, in the order emitted."""
 
-        db = self.repertoire_dataset()
-        samples = seed_support_subject(db, [('S1', 'full'), ('S2', 'short')])
+        header = CSV_HEADER_NOVEL_SAMPLES if module is novel_samples else CSV_HEADER_NOVEL_HAPLOTYPES
+        result = self.run_report(module, rep_samples=rep_samples, params=params)
+        return [row['name'] for row in self.csv_rows(result, header=header)]
+
+    def seed_ambiguous_novels(self, db):
+        """One dataset holding an unambiguous and an ambiguous novel inference on the same gene.
+
+        Both are measurable and evidenced, so either report can itemise each of them; the only
+        difference is ``Allele.is_single_allele``, which the selector reads.
+        """
+
+        samples = seed_support_subject(db, [('S1', 'full')])
+        gene = make_gene(db, 'IGHV3-20', gene_type='V')
+
+        unambiguous = make_allele(db, gene, 'IGHV3-20*NOV1', novel=True)
+        ambiguous = make_allele(db, gene, 'IGHV3-20*AMB', novel=True, single_allele=False)
+        add_allele_sample(db, unambiguous, samples['S1'], count=4, total_count=8)
+        add_haplotype_evidence(db, unambiguous, samples['S1'], 'IGHV3-20', 'IGHV3-20*NOV1 (4), IGHK*02 (2)')
+        add_allele_sample(db, ambiguous, samples['S1'], count=2, total_count=6)
+        add_haplotype_evidence(db, ambiguous, samples['S1'], 'IGHV3-20', 'IGHV3-20*AMB (2), IGHK*01 (1)')
+
+    def seed_scores(self, db):
+        """One dataset with three novel measurements straddling a score of 1.5: below, exactly at it, above."""
+
+        samples = seed_support_subject(db, [('S1', 'full')])
         gene_v = make_gene(db, 'IGHV3-20', gene_type='V')
         gene_j = make_gene(db, 'IGHJ4', gene_type='J')
 
-        nov1 = make_allele(db, gene_v, 'IGHV3-20*NOV1', novel=True)
-        add_allele_sample(db, nov1, samples['S1'], count=4, total_count=8)
-        add_haplotype_evidence(db, nov1, samples['S1'], 'IGHV3-20', 'IGHV3-20*NOV1 (4), IGHK*02 (2)')
+        for name, gene_row, score in (('IGHV3-20*LOW', gene_v, 0.5), ('IGHV3-20*MID', gene_v, 1.5),
+                                      ('IGHJ4*HIGH', gene_j, 3.0)):
+            novel = make_allele(db, gene_row, name, novel=True)
+            add_allele_sample(db, novel, samples['S1'], count=4, total_count=8, kdiff=score)
+            add_haplotype_evidence(db, novel, samples['S1'], gene_row.name, '%s (4), IGHK*02 (2)' % name)
 
-        nov2 = make_allele(db, gene_j, 'IGHJ4*NOV2', novel=True)
-        add_allele_sample(db, nov2, samples['S2'], count=3, total_count=6)
-        add_haplotype_evidence(db, nov2, samples['S2'], 'IGHJ4', 'IGHJ4*NOV2 (3), IGHV5-51*01 (1)')
+    def seed_gene_orders(self, db):
+        """One dataset with two novels whose genes carry distinguishable locus and alphabetic order values."""
 
-        rep_samples = [sample_dict(name='S1'), sample_dict(name='S2')]
-        return db, samples, nov1, nov2, rep_samples
+        samples = seed_support_subject(db, [('S1', 'full')])
+        gene_v = make_gene(db, 'IGHV5-51', gene_type='V', locus_order=3, alpha_order=9)
+        gene_j = make_gene(db, 'IGHJ4', gene_type='J', locus_order=9, alpha_order=2)
 
-    def report_rows(self, module, rep_samples, params, header):
-        result = self.run_report(module, rep_samples=rep_samples, params=params)
-        return self.csv_rows(result, header=header)
+        novel_v = make_allele(db, gene_v, 'IGHV5-51*NOV1', novel=True)
+        add_allele_sample(db, novel_v, samples['S1'], count=4, total_count=8)
+        add_haplotype_evidence(db, novel_v, samples['S1'], 'IGHV5-51', 'IGHV5-51*NOV1 (4), IGHK*02 (2)')
 
-    def compare_across_reports(self, baseline_params, variant_params):
-        """Run both reports with baseline and variant parameters; assert identical sorted rows."""
+        novel_j = make_allele(db, gene_j, 'IGHJ4*NOV2', novel=True)
+        add_allele_sample(db, novel_j, samples['S1'], count=3, total_count=6)
+        add_haplotype_evidence(db, novel_j, samples['S1'], 'IGHJ4', 'IGHJ4*NOV2 (3), IGHK*01 (1)')
 
-        _db, _samples, _nov1, _nov2, rep_samples = self.seed_shared_dataset()
-        for module, header, _attachment in REPORT_CASES:
-            baseline = self.sort_rows(
-                self.report_rows(module, rep_samples, self.support_params(**baseline_params), header))
-            variant = self.sort_rows(
-                self.report_rows(module, rep_samples, self.support_params(**variant_params), header))
-            self.assertEqual(baseline, variant,
-                             "%s changed output for %s" % (baseline_params, module.__name__))
+    def test_ambiguous_alleles_selector_drops_the_ambiguous_inference(self):
+        db = self.repertoire_dataset()
+        self.seed_ambiguous_novels(db)
+        rep_samples = [sample_dict(name='S1')]
+        for module, _header, _attachment in REPORT_CASES:
+            with self.subTest(report=module.__name__):
+                # The two rows tie on every ordering key (same gene, same sample), so membership is
+                # compared as a set and the surviving single row by its exact emission.
+                included = sorted(self.report_names(module, rep_samples, self.support_params()))
+                excluded = self.report_names(module, rep_samples, self.support_params(ambiguous_alleles='Exclude'))
+                self.assertEqual(included, ['IGHV3-20*AMB', 'IGHV3-20*NOV1'])
+                self.assertEqual(excluded, ['IGHV3-20*NOV1'])
 
-    def test_ambiguous_alleles_is_not_applied(self):
-        self.compare_across_reports({}, {'ambiguous_alleles': 'Exclude'})
+    def test_f_kdiff_keeps_measurements_at_or_above_the_minimum_score(self):
+        db = self.repertoire_dataset()
+        self.seed_scores(db)
+        rep_samples = [sample_dict(name='S1')]
+        for module, _header, _attachment in REPORT_CASES:
+            with self.subTest(report=module.__name__):
+                # The empty value the request layer normalises to 0 keeps every measurement; a threshold
+                # keeps the one sitting exactly on it and drops the one below. Names are compared sorted:
+                # MID and LOW share gene and sample, so only their scores differ.
+                default = sorted(self.report_names(module, rep_samples, self.support_params()))
+                raised = sorted(self.report_names(module, rep_samples, self.support_params(f_kdiff='1.5')))
+                self.assertEqual(default, ['IGHJ4*HIGH', 'IGHV3-20*LOW', 'IGHV3-20*MID'])
+                self.assertEqual(raised, ['IGHJ4*HIGH', 'IGHV3-20*MID'])
 
-    def test_f_kdiff_is_never_applied(self):
-        # A decimal filter that both modules ignore; three values spanning empty, mid-range and zero.
-        self.compare_across_reports({}, {'f_kdiff': '5.5'})
-        self.compare_across_reports({}, {'f_kdiff': '0'})
+    def test_f_kdiff_zero_keeps_every_measurement(self):
+        # An explicit 0 is the no-minimum case, not a score of zero: nothing is dropped. Pin it directly
+        # because reports.py only normalises empty values to 0 before dispatch.
+        db = self.repertoire_dataset()
+        self.seed_scores(db)
+        rep_samples = [sample_dict(name='S1')]
+        expected = ['IGHJ4*HIGH', 'IGHV3-20*LOW', 'IGHV3-20*MID']
+        for module, _header, _attachment in REPORT_CASES:
+            with self.subTest(report=module.__name__):
+                self.assertEqual(sorted(self.report_names(module, rep_samples, self.support_params(f_kdiff='0'))),
+                                 expected)
 
-    def test_sort_order_does_not_change_membership(self):
-        # sort_order reaches gene ordering inside apply_rep_filter_params only; neither report sorts
-        # its result rows, and wanted_genes is an IN list, so membership is identical for both options.
-        self.compare_across_reports({}, {'sort_order': 'Alphabetic'})
+    def test_sort_order_orders_rows_by_the_declared_gene_order(self):
+        db = self.repertoire_dataset()
+        self.seed_gene_orders(db)
+        rep_samples = [sample_dict(name='S1')]
+        for module, _header, _attachment in REPORT_CASES:
+            with self.subTest(report=module.__name__):
+                # Locus order puts locus_order 3 first; the alphabetic option reads alpha_order, where
+                # IGHJ4 (2) precedes IGHV5-51 (9), so the two options emit opposite row orders.
+                self.assertEqual(self.report_names(module, rep_samples, self.support_params(sort_order='Locus')),
+                                 ['IGHV5-51*NOV1', 'IGHJ4*NOV2'])
+                self.assertEqual(self.report_names(module, rep_samples, self.support_params(
+                    sort_order='Alphabetic')), ['IGHJ4*NOV2', 'IGHV5-51*NOV1'])
+
+    def test_sort_order_falls_back_to_alphabetic_when_the_key_is_absent(self):
+        # apply_rep_filter_params already defaults a missing key to alpha_order; the row ordering takes
+        # the same fallback as its siblings (heterozygosity, allele_usage), so nothing is locus-ordered
+        # unless 'Locus' is asked for explicitly.
+        db = self.repertoire_dataset()
+        self.seed_gene_orders(db)
+        rep_samples = [sample_dict(name='S1')]
+        params = self.support_params()
+        del params['sort_order']
+        for module, _header, _attachment in REPORT_CASES:
+            with self.subTest(report=module.__name__):
+                self.assertEqual(self.report_names(module, rep_samples, params),
+                                 ['IGHJ4*NOV2', 'IGHV5-51*NOV1'])
+
+    def test_sort_order_changes_row_order_not_membership(self):
+        # The selector reorders rows; it never adds or removes an inference. Pin the contrast with the
+        # previous reference-behaviour case, which asserted both reports ignored the parameter entirely.
+        db = self.repertoire_dataset()
+        self.seed_gene_orders(db)
+        rep_samples = [sample_dict(name='S1')]
+        for module, _header, _attachment in REPORT_CASES:
+            with self.subTest(report=module.__name__):
+                locus = sorted(self.report_names(module, rep_samples, self.support_params(sort_order='Locus')))
+                alphabetic = sorted(self.report_names(module, rep_samples, self.support_params(
+                    sort_order='Alphabetic')))
+                self.assertEqual(locus, alphabetic)
+                self.assertEqual(locus, ['IGHJ4*NOV2', 'IGHV5-51*NOV1'])
 
     def test_genomic_inputs_and_rep_datasets_are_ignored(self):
         # Both reports are scoped to rep_sample: populated genomic inputs and a rep_datasets entry
-        # must not add or remove rows anywhere in the output.
-        _db, _samples, _nov1, _nov2, rep_samples = self.seed_shared_dataset()
+        # must not add or remove rows anywhere in the output. Rows are compared as sorted projections,
+        # since the genomic side contributes no repertoire measurements to order.
+        db = self.repertoire_dataset()
+        self.seed_gene_orders(db)
+        rep_samples = [sample_dict(name='S1')]
         params = self.support_params()
         for module, header, _attachment in REPORT_CASES:
-            baseline = self.sort_rows(self.report_rows(module, rep_samples, params, header))
-            populated = self.sort_rows(
-                self.csv_rows(module.run('xls', SPECIES, ['GDS1'], [{'sample_name': 'GS1'}],
-                                         [{'dataset': 'IGH'}], rep_samples, params), header=header))
-            self.assertEqual(baseline, populated, "%s ignored its genomic inputs" % module.__name__)
+            with self.subTest(report=module.__name__):
+                baseline_result = self.run_report(module, rep_samples=rep_samples, params=params)
+                baseline = self.csv_rows(baseline_result, header=header)
+                populated_result = module.run('xls', SPECIES, ['GDS1'], [{'sample_name': 'GS1'}],
+                                              [{'dataset': 'IGH'}], rep_samples, params)
+                populated = self.csv_rows(populated_result, header=header)
+                self.assertEqual(self.sort_rows(populated), self.sort_rows(baseline))
 
 
 class ArtefactContractTests(SupportReportFixture):
