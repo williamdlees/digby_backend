@@ -73,6 +73,12 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
                 attribute_query.append(filter['field'])
                 headers.append(name)
 
+        # Issue #100: the genomic download report declares dataset as a column of its metadata export and
+        # fills it from the dataset each row set was queried under. sample_info_filters declares the same
+        # entry with no model behind it, so this branch appends the name it already holds rather than
+        # querying a column that does not exist on Sample.
+        headers.append('dataset')
+
         rows = []
         for dataset, sample_names in sample_names_by_dataset.items():
             session = vdjbase_dbs[species][dataset].get_session()
@@ -87,14 +93,14 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
                     .join(Study, Sample.study_id == Study.id)\
                     .filter(Sample.sample_name.in_(sample_chunk)).all()
 
-                rows.extend(results)
+                rows.extend((row, dataset) for row in results)
 
         outfile = make_output_file('csv')
         with open(outfile, 'w', newline='', errors='replace') as fo:
             writer = csv.writer(fo, dialect='excel')
             writer.writerow(headers)
-            for row in rows:
-                writer.writerow(row)
+            for row, dataset in rows:
+                writer.writerow((*row, dataset))
 
         return send_report(outfile, 'csv', attachment_filename='sample_info.csv')
 

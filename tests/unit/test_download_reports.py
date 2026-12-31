@@ -50,8 +50,8 @@ other count is an exact list comparison (membership and order included), because
 row set is not something to average out.
 
 Findings surfaced while deriving these cases. Issue #38 verifies registered behaviour only, so each fix
-belongs to an issue of its own; items 1, 2, 4 and 6 have since been fixed (#96, #97, #99, #101), the rest
-were left for their own issues:
+belongs to an issue of its own; items 1, 2, 4, 5 and 6 have since been fixed (#96, #97, #99, #100, #101),
+the rest were left for their own issues:
 
   1. api/vdjbase/vdjbase.py::find_vdjbase_sequences carried a live ``breakpoint()`` that fired only when
      a sequence filter had no 'field' entry. Every filter the API can send carries one, so this suite
@@ -74,8 +74,9 @@ were left for their own issues:
      both reports now group their selection by dataset and pass the names into the finder, which narrows the
      sequence query to what a selected sample actually carries.
   5. Genomic 'Sample info' declares a dataset column that repertoire 'Sample info' does not, although
-     both reports resolve datasets from the same selection. Filed as issue #100; the repertoire side is
-     pinned here, because correcting it means choosing which report is right.
+     both reports resolve datasets from the same selection. Filed as issue #100 and fixed there: neither
+     Sample model carries a dataset column, so find_genomic_samples sets it per row set and this branch now
+     appends the name it queried under rather than leaving the client one column short on the same concept.
   6. Repertoire 'Sample info' and 'Sample files' read no filter at all while their genomic siblings pass
      params['filters'] into find_genomic_samples for both choices, so a download returned every selected
      sample's rows and files whatever filter state the caller sent. Filed as issue #101 and fixed there:
@@ -627,7 +628,11 @@ class RepertoireSampleInfoTests(DownloadReportFixture):
     """The 'Sample info (CSV)' choice writes one row per dataset chunk, not per sample."""
 
     def expected_headers(self):
-        """Every declared column with a model behind it; those are the ones queried and written."""
+        """Every declared column with a model behind it; those are the ones queried.
+
+        dataset is not among them -- it is declared without a model, so the report appends the value it holds
+        rather than querying one (issue #100). test_header_row_is_the_declared_column_set states the pair.
+        """
 
         return [name for name, filter in sample_info_filters.items() if filter['model'] is not None]
 
@@ -643,27 +648,41 @@ class RepertoireSampleInfoTests(DownloadReportFixture):
     def test_header_row_is_the_declared_column_set(self):
         path, rows = self.export('IGH_GEN_INFO_HEADER')
         header_row = list(rows[0].keys())
-        self.assertEqual(header_row, self.expected_headers())
-        # Derived, not hardcoded: both sides read the same filter dictionary, so this fails when a column
-        # is added or dropped and nowhere else does. The literal count below is then the only thing that
-        # notices a column quietly losing its 'model' entry, which shrinks both sides together.
-        self.assertEqual(len(header_row), 141)
+        # Derived, not hardcoded: both sides read the same filter dictionary, so this fails when a column is
+        # added or dropped and nowhere else does. dataset carries no 'model' entry (issue #100), so it is
+        # appended after the queried set rather than dropped with it; the literal count below then notices a
+        # column quietly gaining or losing its gate, which moves both halves together.
+        self.assertEqual(header_row, self.expected_headers() + ['dataset'])
+        self.assertEqual(len(header_row), 142)
 
     def test_only_the_wired_metadata_columns_are_populated(self):
         # A case that seeds nothing beyond the sample's own name and its subject's patient/study rows must
-        # not report values for columns it never recorded — an empty cell is not a fabricated one.
-        path, rows = self.export('IGH_GEN_INFO_WIRED')
+        # not report values for columns it never recorded — an empty cell is not a fabricated one. dataset is
+        # the exception: it names the dataset this branch queried rather than a value the sample recorded.
+        locus = 'IGH_GEN_INFO_WIRED'
+        path, rows = self.export(locus)
         populated = {key: value for key, value in rows[0].items() if value not in ('', None)}
         self.assertEqual(populated, {'sample_name': 'S001', 'patient_name': 'P_S1',
-                                     'study_name': 'DIGBY_STUDY'})
+                                     'study_name': 'DIGBY_STUDY', 'dataset': locus})
 
-    def test_dataset_is_not_a_declared_column_on_the_repertoire_side(self):
-        # find_vdjbase_samples sets dataset and the genomic report exports it as a column; the repertoire
-        # 'Sample info' branch does not, because its headers come from sample_info_filters alone. Pinned at
-        # reference behaviour: filed as issue #100, since which report is right about a shared concept is
-        # a product decision this ticket cannot make.
-        path, rows = self.export('IGH_GEN_INFO_DATASET')
-        self.assertNotIn('dataset', list(rows[0].keys()))
+    def test_the_dataset_column_names_the_dataset_each_row_came_from(self):
+        # Issue #100: find_vdjbase_samples sets dataset on repertoire rows and the genomic report exports it as
+        # a column of its metadata, so this branch appends that column too. Two datasets are seeded and all
+        # three samples ticked; every row must name the dataset it was queried under rather than none or its
+        # sibling's, since a client lines the two reports' rows up by dataset. The concept is declared by both
+        # filter dictionaries, which is why it belongs to both exports.
+        self.repertoire_dataset('IGH_GEN_INFO_DATASET_A', samples={'S001': {}, 'S002': {}})
+        self.repertoire_dataset('IGH_GEN_INFO_DATASET_B', samples={'S003': {}})
+        result = download_rep_data.run(
+            'file', 'Human', [], [], ['IGH_GEN_INFO_DATASET_A', 'IGH_GEN_INFO_DATASET_B'],
+            self.selection('IGH_GEN_INFO_DATASET_A', 'S001', 'S002') +
+            self.selection('IGH_GEN_INFO_DATASET_B', 'S003'),
+            {'type': 'Sample info (CSV)', 'filters': []})
+        rows = self.csv_rows(self.artefact_path(result))
+        self.assertEqual([(row['sample_name'], row['dataset']) for row in rows],
+                         [('S001', 'IGH_GEN_INFO_DATASET_A'), ('S002', 'IGH_GEN_INFO_DATASET_A'),
+                          ('S003', 'IGH_GEN_INFO_DATASET_B')])
+        self.assertIn('dataset', sample_info_filters)
         self.assertIn('dataset', genomic_sample_filters)
 
     def test_one_row_per_selected_sample_and_order_is_the_querys_own(self):
