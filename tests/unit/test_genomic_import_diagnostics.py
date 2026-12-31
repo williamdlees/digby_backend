@@ -15,8 +15,9 @@ data problem rather than a message bug. Neither string is depended on by any oth
 repository (grep-verified), so correcting them changes operator-facing text only.
 
 The two raise paths fire before any database access -- create_subject's sex check sits after only the
-required-field and species checks, and create_sample's ontology parse is its first statement -- so both
-functions can be called with None for the session and every lookup object without reaching storage.
+required-field and species checks, and create_sample's ontology parse is preceded only by its
+required-field check -- so both functions can be called with None for the session and every lookup
+object without reaching storage.
 That keeps this suite independent of the file-based dataset fixtures in test_genomic_database_build.py;
 the end-to-end build suite pins the corrected sex message at build level there.
 """
@@ -32,7 +33,7 @@ SPECIES_ONTOLOGY = '{"id": "http://purl.obolibrary.org/obo/NCBITaxon_9606", "lab
 
 
 def patient_row(subject_id='SUB99', sex='XBABLABLE'):
-    """A metadata row carrying every required 'patient' column; only the two named above differ."""
+    """A metadata row carrying every required 'patient' column, with subject_id, sex and species set."""
     return {field: '' for field in required_fields['patient']} | {
         'subject_id': subject_id,
         'sex': sex,
