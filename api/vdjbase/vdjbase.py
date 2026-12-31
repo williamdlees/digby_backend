@@ -780,7 +780,7 @@ def apply_boolean_label_filter(field, boolean_labels):
     ]})
 
 
-def find_vdjbase_samples(attribute_query, species, datasets, filter):
+def find_vdjbase_samples(attribute_query, species, datasets, filter, selected_samples=None):
     hap_filters = None
     allele_filters = None
     dataset_filters = []
@@ -839,6 +839,14 @@ def find_vdjbase_samples(attribute_query, species, datasets, filter):
     for dset in datasets:
         session = vdjbase_dbs[species][dset].get_session()
 
+        # Issue #101: the download reports are samples-oriented and query their metadata per dataset, so a client's
+        # filters narrow the ticked selection inside each dataset rather than filtering the dataset as a whole.
+        # selected_samples maps a dataset to the sample names ticked within it; None leaves the API query as it is,
+        # and an empty mapping means nothing was selected in that dataset, so no rows can come from it.
+        selected_names = None if selected_samples is None else list(selected_samples.get(dset, []))
+        if selected_names is not None and len(selected_names) == 0:
+            continue
+
         query = session.query(*attribute_query)\
             .join(GenoDetection, Sample.geno_detection_id == GenoDetection.id)\
             .join(Patient, Sample.patient_id == Patient.id)\
@@ -847,6 +855,9 @@ def find_vdjbase_samples(attribute_query, species, datasets, filter):
             .join(Study, Sample.study_id == Study.id)
 
         query = apply_filters(query, filter_spec)
+
+        if selected_names is not None:
+            query = query.filter(Sample.sample_name.in_(selected_names))
 
         if hap_filters:
             hap_samples = session.query(

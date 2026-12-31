@@ -11,11 +11,43 @@ import os
 from api.vdjbase.vdjbase import VDJBASE_SAMPLE_PATH, find_vdjbase_sequences, \
     sequence_filters
 
-from api.vdjbase.vdjbase import sample_info_filters
+from api.vdjbase.vdjbase import sample_info_filters, find_vdjbase_samples
 from Bio.Seq import Seq
 from Bio.SeqRecord import SeqRecord
 
 SAMPLE_CHUNKS = 500
+
+
+def selection_by_dataset(rep_samples):
+    """Map each dataset to the sample names ticked within it.
+
+    The download reports are samples-oriented and their choices are queried per dataset, so a selection has to
+    travel with the dataset it was resolved from (issue #99).
+    """
+
+    samples_by_dataset = {}
+    for rep_sample in rep_samples:
+        if rep_sample['dataset'] not in samples_by_dataset:
+            samples_by_dataset[rep_sample['dataset']] = []
+        samples_by_dataset[rep_sample['dataset']].append(rep_sample['sample_name'])
+    return samples_by_dataset
+
+
+def filtered_selection(species, samples_by_dataset, filters):
+    """Map each dataset to the ticked names it still yields once the client's `filters` are applied.
+
+    Issue #101: the repertoire metadata and file branches build their own row queries rather than going through a
+    finder that applies filters, so the names themselves are resolved here — one call over every dataset, because
+    find_vdjbase_samples parses the filters once for all of them. A name the filters drop is absent from its
+    dataset's list, and a dataset left with nothing contributes no rows and no files to the export.
+    """
+
+    rows = find_vdjbase_samples([Sample.sample_name, Sample.id], species, list(samples_by_dataset.keys()), filters,
+                                selected_samples=samples_by_dataset)
+    narrowed = {dataset: [] for dataset in samples_by_dataset}
+    for row in rows:
+        narrowed[row['dataset']].append(row['sample_name'])
+    return narrowed
 
 
 def zipdir(path, ziph, arc_root):
@@ -31,11 +63,8 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
         raise BadRequest('No repertoire-derived genotypes were selected.')
 
     if 'Sample info' in params['type']:
-        samples_by_dataset = {}
-        for rep_sample in rep_samples:
-            if rep_sample['dataset'] not in samples_by_dataset:
-                samples_by_dataset[rep_sample['dataset']] = []
-            samples_by_dataset[rep_sample['dataset']].append(rep_sample['sample_name'])
+        samples_by_dataset = selection_by_dataset(rep_samples)
+        sample_names_by_dataset = filtered_selection(species, samples_by_dataset, params['filters'])
 
         attribute_query = []
         headers = []
@@ -50,11 +79,7 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
         for dataset in samples_by_dataset.keys():
             session = vdjbase_dbs[species][dataset].get_session()
 
-            for sample_chunk in chunk_list(samples_by_dataset[dataset], SAMPLE_CHUNKS):
-                sample_list = session.query(Sample.sample_name, Sample.genotype,
-                                            Sample.patient_id).filter(Sample.sample_name.in_(sample_chunk)).all()
-                sample_list = [s[0] for s in sample_list]
-
+            for sample_chunk in chunk_list(sample_names_by_dataset[dataset], SAMPLE_CHUNKS):
                 results = session.query(*attribute_query)\
                     .join(GenoDetection, GenoDetection.id == Sample.geno_detection_id)\
                     .join(Patient, Patient.id == Sample.patient_id)\
@@ -62,7 +87,7 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
                     .join(TissuePro, TissuePro.id == Sample.tissue_pro_id)\
                     .join(DataPro, DataPro.id == Sample.data_pro_id)\
                     .join(Study, Sample.study_id == Study.id)\
-                    .filter(Sample.sample_name.in_(sample_list)).all()
+                    .filter(Sample.sample_name.in_(sample_chunk)).all()
 
                 rows.extend(results)
 
@@ -78,18 +103,15 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
     elif 'Sample files' in params['type']:
         outfile = make_output_file('zip')
         with zipfile.ZipFile(outfile, 'w', zipfile.ZIP_DEFLATED) as fo:
-            samples_by_dataset = {}
-            for rep_sample in rep_samples:
-                if rep_sample['dataset'] not in samples_by_dataset:
-                    samples_by_dataset[rep_sample['dataset']] = []
-                samples_by_dataset[rep_sample['dataset']].append(rep_sample['sample_name'])
+            samples_by_dataset = selection_by_dataset(rep_samples)
+            sample_names_by_dataset = filtered_selection(species, samples_by_dataset, params['filters'])
 
             added_files = []  # handle multiple samples in same dir etc
             added_dirs = []
             for dataset in samples_by_dataset.keys():
                 print('adding dataset')
                 session = vdjbase_dbs[species][dataset].get_session()
-                for sample_chunk in chunk_list(samples_by_dataset[dataset], SAMPLE_CHUNKS):
+                for sample_chunk in chunk_list(sample_names_by_dataset[dataset], SAMPLE_CHUNKS):
                     sample_list = session.query(Sample.genotype, Sample.igsnper_plot_path).filter(
                         Sample.sample_name.in_(sample_chunk)).all()
                     for p1, p2 in sample_list:
@@ -149,11 +171,7 @@ def find_sequences(params, rep_samples, species, required_cols):
     # because the run api is samples-oriented, we have to do a little work to recover the datasets and the samples
     # within each of them. We don't need the calculated samples. Not ideal, could consider changing the api if we
     # keep bumping in to this
-    samples_by_dataset = {}
-    for rep_sample in rep_samples:
-        if rep_sample['dataset'] not in samples_by_dataset:
-            samples_by_dataset[rep_sample['dataset']] = []
-        samples_by_dataset[rep_sample['dataset']].append(rep_sample['sample_name'])
+    samples_by_dataset = selection_by_dataset(rep_samples)
 
     datasets = list(samples_by_dataset.keys())
     rows, headers, alias_dict = find_vdjbase_sequences(species, datasets, required_cols, params['filters'],

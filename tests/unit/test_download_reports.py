@@ -50,8 +50,8 @@ other count is an exact list comparison (membership and order included), because
 row set is not something to average out.
 
 Findings surfaced while deriving these cases. Issue #38 verifies registered behaviour only, so each fix
-belongs to an issue of its own; items 1, 2 and 4 have since been fixed (#96, #97, #99), the rest were left
-for their own issues:
+belongs to an issue of its own; items 1, 2, 4 and 6 have since been fixed (#96, #97, #99, #101), the rest
+were left for their own issues:
 
   1. api/vdjbase/vdjbase.py::find_vdjbase_sequences carried a live ``breakpoint()`` that fired only when
      a sequence filter had no 'field' entry. Every filter the API can send carries one, so this suite
@@ -76,6 +76,12 @@ for their own issues:
   5. Genomic 'Sample info' declares a dataset column that repertoire 'Sample info' does not, although
      both reports resolve datasets from the same selection. Filed as issue #100; the repertoire side is
      pinned here, because correcting it means choosing which report is right.
+  6. Repertoire 'Sample info' and 'Sample files' read no filter at all while their genomic siblings pass
+     params['filters'] into find_genomic_samples for both choices, so a download returned every selected
+     sample's rows and files whatever filter state the caller sent. Filed as issue #101 and fixed there:
+     find_vdjbase_samples gained an optional ``selected_samples`` mapping — the same narrowing issue #99
+     gave the sequence finders — and both branches resolve their names through it before querying rows or
+     archives.
 
 STATIC_PATH points at this suite's temporary directory in unit mode, so the glob, the zipfile walk and
 the member contents all run against real files rather than mocks. That directory is shared by every
@@ -686,6 +692,56 @@ class RepertoireSampleInfoTests(DownloadReportFixture):
         self.assertEqual(result['filename'], 'sample_info.csv')
         self.assertTrue(self.artefact_path(result).exists())
 
+    # -- issue #101: the client's filters have to narrow this branch, not be ignored by it -----
+
+    def export_filtered(self, locus, samples, selected, filters):
+        """Write the 'Sample info' CSV for one dataset with an explicit selection and filter."""
+
+        self.repertoire_dataset(locus, samples=samples)
+        result = download_rep_data.run('file', 'Human', [], [], [locus], self.selection(locus, *selected),
+                                       {'type': 'Sample info (CSV)', 'filters': filters})
+        return self.csv_rows(self.artefact_path(result))
+
+    def test_a_filter_narrows_the_metadata_rows(self):
+        # Issue #101: this branch used to read no filter at all, so a client that narrowed its own selection
+        # got every selected sample's row back while download_gen_data passes params['filters'] into
+        # find_genomic_samples for this very choice. Three samples are seeded and all three ticked; the filter
+        # keeps two of them, so the export must carry those two rows and no third one.
+        rows = self.export_filtered('IGH_INFO_FILTERED', {'S001': {}, 'S002': {}, 'S003': {}},
+                                    ('S001', 'S002', 'S003'),
+                                    [{'field': 'sample_name', 'op': 'in', 'value': ['S001', 'S002']}])
+        self.assertEqual([row['sample_name'] for row in rows], ['S001', 'S002'])
+
+    def test_a_filter_narrows_within_the_selection_rather_than_replacing_it(self):
+        # The filter is applied to the selection rather than to the dataset: S003 satisfies it but was never
+        # ticked, and S001 was ticked but does not satisfy it. Both must stay out, or a filter would widen an
+        # export past what the client selected.
+        rows = self.export_filtered('IGH_INFO_INTERSECTION', {'S001': {}, 'S002': {}, 'S003': {}},
+                                    ('S001', 'S002'),
+                                    [{'field': 'sample_name', 'op': 'in', 'value': ['S002', 'S003']}])
+        self.assertEqual([row['sample_name'] for row in rows], ['S002'])
+
+    def test_a_filter_matching_nothing_writes_only_the_header_row(self):
+        # The boundary is an empty but valid artefact rather than a crash: the header is still the declared
+        # column set, so a client parsing this download sees no rows rather than a malformed file.
+        rows = self.export_filtered('IGH_INFO_NO_MATCH', {'S001': {}, 'S002': {}}, ('S001', 'S002'),
+                                    [{'field': 'sample_name', 'op': 'ilike', 'value': 'ZZZ%'}])
+        self.assertEqual(rows, [])
+
+    def test_a_filter_is_applied_within_each_dataset_rather_than_across_them(self):
+        # The name resolution queries every dataset in one call, so grouping has to hold as well as narrowing:
+        # S002 belongs to the first dataset and S003 to the second, and the filter keeps both of them while
+        # dropping the sample that shares the first dataset's name space. Rows come back dataset by dataset.
+        self.repertoire_dataset('IGH_INFO_MULTI_A', samples={'S001': {}, 'S002': {}})
+        self.repertoire_dataset('IGH_INFO_MULTI_B', samples={'S003': {}})
+        result = download_rep_data.run('file', 'Human', [], [], ['IGH_INFO_MULTI_A', 'IGH_INFO_MULTI_B'],
+                                       self.selection('IGH_INFO_MULTI_A', 'S001', 'S002') +
+                                       self.selection('IGH_INFO_MULTI_B', 'S003'),
+                                       {'type': 'Sample info (CSV)',
+                                        'filters': [{'field': 'sample_name', 'op': 'in', 'value': ['S002', 'S003']}]})
+        rows = self.csv_rows(self.artefact_path(result))
+        self.assertEqual([row['sample_name'] for row in rows], ['S002', 'S003'])
+
 
 # ---------------------------------------------------------- repertoire sample files --------------
 
@@ -693,13 +749,13 @@ class RepertoireSampleInfoTests(DownloadReportFixture):
 class RepertoireSampleFilesTests(DownloadReportFixture):
     """The 'Sample files (ZIP)' choice archives the recorded directories and plot paths."""
 
-    def export(self, locus, columns=None):
-        """Seed the named samples with the given file columns, then run the ZIP choice on them."""
+    def export(self, locus, columns=None, filters=None):
+        """Seed the named samples with the given file columns and selection, then run the ZIP choice on them."""
 
         samples = columns if columns is not None else {'S001': {}}
         self.repertoire_dataset(locus, samples=samples)
         result = download_rep_data.run('file', 'Human', [], [], [locus], self.selection(locus, *samples.keys()),
-                                       {'type': 'Sample files (ZIP)', 'filters': []})
+                                       {'type': 'Sample files (ZIP)', 'filters': filters or []})
         return self.artefact_path(result)
 
     @staticmethod
@@ -788,6 +844,44 @@ class RepertoireSampleFilesTests(DownloadReportFixture):
         result = download_rep_data.run('file', 'Human', [], [], ['IGH_FILES_F'], self.selection('IGH_FILES_F', 'S001'),
                                        {'type': 'Sample files (ZIP)', 'filters': []})
         self.assertEqual(result['filename'], 'sample_data.zip')
+
+    # -- issue #101: the client's filters have to narrow this archive too, not be ignored by it ------
+
+    def test_a_filter_narrows_which_samples_are_archived(self):
+        root = self.dataset_root('IGH_FILES_FILTERED')
+        write_file(root / 'S001' / 'genotypes.tsv.gz', 'geno')
+        write_file(root / 'S002' / 'genotypes.tsv.gz', 'geno')
+        write_file(root / 'S003' / 'genotypes.tsv.gz', 'geno')
+        samples = {'S001': {'genotype': 'samples/S001/genotypes.tsv.gz'},
+                   'S002': {'genotype': 'samples/S002/genotypes.tsv.gz'},
+                   'S003': {'genotype': 'samples/S003/genotypes.tsv.gz'}}
+        archive = self.export('IGH_FILES_FILTERED', samples,
+                              [{'field': 'sample_name', 'op': 'in', 'value': ['S001', 'S002']}])
+        expected_members = ['IGH_FILES_FILTERED/S001/genotypes.tsv.gz', 'IGH_FILES_FILTERED/S002/genotypes.tsv.gz']
+        self.assertEqual(self.zip_members(archive), expected_members)
+
+    def test_a_filter_narrows_within_the_selection_rather_than_replacing_it(self):
+        # S003 satisfies the filter but was never ticked, and S001 was ticked but does not satisfy it: both stay
+        # out. A filter that widened an archive past the ticked selection would hand back files no client asked
+        # for, so it is applied to the selection rather than to the dataset.
+        root = self.dataset_root('IGH_FILES_INTERSECTION')
+        write_file(root / 'S001' / 'genotypes.tsv.gz', 'geno')
+        write_file(root / 'S002' / 'genotypes.tsv.gz', 'geno')
+        write_file(root / 'S003' / 'genotypes.tsv.gz', 'geno')
+        samples = {'S001': {'genotype': 'samples/S001/genotypes.tsv.gz'},
+                   'S002': {'genotype': 'samples/S002/genotypes.tsv.gz'}}
+        archive = self.export('IGH_FILES_INTERSECTION', samples,
+                              [{'field': 'sample_name', 'op': 'in', 'value': ['S002', 'S003']}])
+        self.assertEqual(self.zip_members(archive), ['IGH_FILES_INTERSECTION/S002/genotypes.tsv.gz'])
+
+    def test_a_filter_matching_nothing_writes_an_empty_archive(self):
+        # The boundary is a valid but empty archive rather than a crash: the client's filters matched none of the
+        # ticked samples, and an empty ZIP says so instead of falling back to everything.
+        root = self.dataset_root('IGH_FILES_NO_MATCH')
+        write_file(root / 'S001' / 'genotypes.tsv.gz', 'geno')
+        archive = self.export('IGH_FILES_NO_MATCH', {'S001': {'genotype': 'samples/S001/genotypes.tsv.gz'}},
+                              [{'field': 'sample_name', 'op': 'ilike', 'value': 'ZZZ%'}])
+        self.assertEqual(self.zip_members(archive), [])
 
 
 # --------------------------------------------------------- repertoire sequence export ------------
