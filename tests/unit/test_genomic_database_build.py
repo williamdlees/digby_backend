@@ -970,8 +970,8 @@ class GenomicBuildFailures(GenomicBuildCase):
 
         # create_subject maps sex through a fixed list, and the ImportException it raises for anything else is
         # caught at create_dataset's top level and printed (quirk 1). The message names the study and subject_id
-        # but says "sample" where a subject is meant.
-        self.assertImportFailure(result, 'study SYN_P1 sample SUB03: invalid sex: X')
+        # and calls the entity a subject, matching what it validates.
+        self.assertImportFailure(result, 'study SYN_P1 subject SUB03: invalid sex: X')
         session = self.open_reader(result)
         # quirk 2: rows one and two each committed their own unit of work before row three was rejected, so the
         # first two subjects and samples are stored while row three's pending lookups were discarded -- and row

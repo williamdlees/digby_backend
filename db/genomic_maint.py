@@ -268,7 +268,7 @@ def create_subject(session, study_obj, subject_name, row):
     elif row['sex'] == '':
         row['sex'] = 'not collected'
     else:
-        raise ImportException(f"study {study_obj.study_name} sample {row['subject_id']}: invalid sex: {row['sex']}")
+        raise ImportException(f"study {study_obj.study_name} subject {row['subject_id']}: invalid sex: {row['sex']}")
 
     try:
         age_min = age_max = None
@@ -588,7 +588,7 @@ def create_sample(session, study, patient, sample_name, tissuepro, seqprotocol, 
             row['collection_time_point_relative_unit_label'] = type_rec['label']
         del row['collection_time_point_relative_unit']
     except json.JSONDecodeError as e:
-        raise ImportException(f'Error - template_amount_unit is not a valid ontology object: {e}')
+        raise ImportException(f'Error - collection_time_point_relative_unit is not a valid ontology object: {e}')
 
     if (row['collection_time_point_relative_unit_label'] and not row['collection_time_point_relative_unit_id']) or (
             row['collection_time_point_relative_unit_label'] and row['collection_time_point_relative_unit_id']
