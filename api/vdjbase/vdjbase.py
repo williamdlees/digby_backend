@@ -1435,8 +1435,8 @@ def is_session_airrseq(session):
 
 
 def apply_rep_filter_params(params, sample_list, session):
-    missing_filter_params = [key for key in ('f_gene_types', 'f_genes', 'f_pseudo_genes')
-                             if key not in params]
+    required_filter_params = ('f_gene_types', 'f_genes', 'f_pseudo_genes')
+    missing_filter_params = [key for key in required_filter_params if key not in params]
     if missing_filter_params:
         raise BadRequest('Missing filter parameters: %s' % ', '.join(missing_filter_params))
 

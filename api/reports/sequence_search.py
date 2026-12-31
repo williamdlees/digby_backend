@@ -21,8 +21,10 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
     if format not in ["html", "xls"]:
         raise BadRequest('Invalid format requested')
 
-    if ('sequence' not in params or not isinstance(params['sequence'], str)
-            or len(params['sequence']) <= 5):
+    # Issue #93 item 4: reject an absent key, a non-string value or a short sequence up front, so
+    # none of them can reach len()/lower() further down the report
+    query_sequence = params.get('sequence')
+    if not isinstance(query_sequence, str) or len(query_sequence) <= 5:
         raise BadRequest('Please specify a longer sequence to search for')
 
     r_chain, rep_samples_by_dataset = collate_samples(rep_samples)
@@ -116,7 +118,7 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
                 'allele_name': sequence.name,
             })
 
-    target_seq = params['sequence'].lower().replace('.', '').replace('\n', '')
+    target_seq = query_sequence.lower().replace('.', '').replace('\n', '')
     target_score = len(target_seq) * 0.9
 
     for seq in seqs_to_search.keys():
@@ -128,7 +130,7 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
         results = sorted(results, key=lambda x: x['score'], reverse=True)
 
     if format == 'html':
-        target = params['sequence'].replace('\n', '').replace('\r', '').lower()
+        target = query_sequence.replace('\n', '').replace('\r', '').lower()
 
         doc = '<html><head><title>Sequence Search Results</title></head><body>'
         doc += 'Target sequence: <pre><code>'
