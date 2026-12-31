@@ -17,8 +17,6 @@ def process_digger_record(session, species, assembly, dataset_dir, subject, anno
 
     shutil.copy(annotation_file, os.path.join(dataset_dir, 'samples'))
 
-    # all records will be of the same sense. We'll use the sense when preparing the assembly file for gff
-
     with open(os.path.join(dataset_dir, annotation_file), 'r') as fi:
         reader = csv.DictReader(fi)
         feature_id = 1
@@ -29,9 +27,8 @@ def process_digger_record(session, species, assembly, dataset_dir, subject, anno
                 sense = row['sense']
 
                 if ref_seq is None:
-                    # save_genomic_ref_seq() records the sense in which the assembly is presented. The assembly
-                    # record declares no sense of its own, so the first matching annotation record supplies it -- all
-                    # records of one assembly share the declared sense.
+                    # save_genomic_ref_seq() records the sense in which the assembly is presented; the assembly record
+                    # declares no sense of its own, so the first matching annotation record supplies it.
                     ref_seq = save_genomic_ref_seq(
                         session, assembly.identifier, assembly.sequence, assembly.reference,
                         assembly.chromosome, assembly.start, assembly.end, sense)
