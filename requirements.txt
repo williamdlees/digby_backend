@@ -7,7 +7,7 @@ annotated-types==0.9.0
 anyio==4.16.0
 attrs==26.1.0
 billiard==4.3.2
-biopython==1.88
+biopython==1.89
 blinker==1.9.0
 celery==5.7.0
 certifi==2026.11.20
@@ -51,12 +51,12 @@ prompt_toolkit==3.0.53
 pydantic==2.14.4
 pydantic_core==2.50.5
 PyJWT==2.15.1
-# Imported by db/check_bams.py.
-pysam==0.24.1
+# Imported by db/check_bams.py. Kept commented out for windows compatibility as check_bams.py is a standalone script
+# pysam==0.24.1
 python-dateutil==2.9.0.post0
 pytz==2026.6
 PyYAML==6.0.5
-receptor_utils==0.0.69
+receptor_utils==0.0.70
 redis==8.2.1
 referencing==0.37.0
 requests==2.34.2

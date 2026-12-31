@@ -109,6 +109,8 @@ responses, authentication and refresh contracts, API v1 validation handling, VDJ
 statistics, QTL results, refbook results, database builders, registered reports,
 transactions, and test-runner failure behavior. The refbook suite exercises sunburst
 source counts and tree clustering through real routes and synthetic databases.
+[test_dataset_info.py](unit/test_dataset_info.py) checks that repertoire and genomic
+dataset statistics serialize correctly through their HTTP endpoints, including missing values.
 [test_genomic_relationships.py](unit/test_genomic_relationships.py) checks association
 creation, metadata, deletion and mapper warnings. Genomic sample/sequence and
 feature/sequence collections are association proxies backed by link objects, not ORM

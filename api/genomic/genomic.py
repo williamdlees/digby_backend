@@ -117,6 +117,8 @@ class DataSetInfoAPI(Resource):
         stats['celltype_count'] = 0
         stats['tissue_count'] = session.query(TissuePro.tissue_label, func.count(TissuePro.tissue_label)).group_by(
             TissuePro.tissue_label).order_by(func.count(TissuePro.tissue_label).desc()).all()
+        for key in ('sex_count', 'study_count', 'condition_count', 'ethnicity', 'tissue_count'):
+            stats[key] = [tuple(row) for row in stats[key]]
         studies = session.query(Study.study_name, Study.study_id, Study.lab_address, Study.num_subjects,
                                 Study.num_samples, Study.pub_ids, Study.accession_reference).all()
         stats['studies'] = []

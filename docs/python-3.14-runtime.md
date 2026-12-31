@@ -57,7 +57,7 @@ or constraint from earlier measurement tickets ([web-auth-db-compatibility.md](w
 | Web stack | Flask 3.1.3, Werkzeug 3.1.9, Jinja2 3.1.6, blinker 1.9.0, itsdangerous 2.2.0 | The #43 compatibility floor held; the mail-log handler was ported off removed `flask.globals._app_ctx_stack` internals in this ticket's change set (see commit). Flask-Cors/flask-restx moved with the measured flask-stack floor. |
 | ORM | SQLAlchemy 2.0.59, sqlalchemy-filters 0.13.0, Mako 1.4.3, Alembic 1.20.1 | Deliberately pinned below the resolver's newest candidate (2.1.x) as a conservative measured lineage; cross-stack query-shape rules from #42/#43/#44 were kept version-neutral so both stacks stay green (dict-form `case`, legacy `session.query` reads, raw-connection session binds). |
 | Background processing | celery 5.7.0, kombu 5.7.0, amqp 5.4.2, billiard 4.3.2, redis 8.2.1, pika 1.5.2, prompt_toolkit/wcwidth (transitive) | Task registry, ContextTask fallback semantics, and an in-process WorkController worker over a memory transport all verified on this stack (below). Service-backed behavior is recorded as unverified until real integration runs (#48). |
-| Scientific stack | numpy 2.6.0, scipy 1.18.1, pandas 3.1.2, biopython 1.88, receptor_utils 0.0.69, lxml 6.2.1, PyYAML 6.0.5 | numpy ≥2.3.2 / scipy ≥1.16.1 / biopython ≥1.86 / lxml ≥6.1.1 floors carried forward; `receptor_utils` is capped at ≤0.0.69 because later builds still import `Bio.Align.AlignInfo`. pandas: full-suite green on 3.1.2 was the selection evidence, with 2.3.3 documented as fallback if approval prefers the conservative option. numpy/scipy move as a pair. |
+| Scientific stack | numpy 2.6.0, scipy 1.18.1, pandas 3.1.2, biopython 1.89, receptor_utils 0.0.70, lxml 6.2.1, PyYAML 6.0.5 | receptor_utils 0.0.70 removes the `Bio.Align.AlignInfo` dependency that previously blocked Biopython 1.89. pandas: full-suite green on 3.1.2 was the selection evidence, with 2.3.3 documented as fallback if approval prefers the conservative option. numpy/scipy move as a pair. |
 | App integrations | PyJWT 2.15.1, Flask-JWT-Extended 4.7.4, pydantic 2.14.4 (+ transitive), httpx/requests, jsonschema family | Measured under the green 3.14 suite; auth contract pinned in `test_system_auth.py` unchanged. |
 | Database drivers | mysqlclient 2.3.2 | Installed and importable on this stack; production-style access against a real MySQL server remains unverified until deployment validation (#48). |
 
@@ -66,6 +66,14 @@ shape as `requirements.txt`, re-pinned to 3.14-compatible, supported versions.
 
 ## Verification evidence
 
+- **Biopython 1.89 and receptor_utils 0.0.70**: the Python 3.14.11 self-contained
+  CI test command passed 592 tests with no skips; repository flake8 and `pip check`
+  passed. Validation used a temporary environment inheriting the existing Conda
+  environment's packages, including the MySQL driver, with the two updated packages
+  installed locally. A separate clean Python 3.14 Docker container with
+  `build-essential`, `default-libmysqlclient-dev` and `pkg-config` installed all
+  requirements, passed `pip check` and imported Biopython, receptor_utils and
+  MySQLdb. The initial clean WSL install lacked the MySQL development files.
 - **Full self-contained suite**: all 23 suites passed with 565 tests and 0 skipped on both the
   measured `digby_backend314` environment (Python 3.14.10) and a clean environment rebuilt only
   from the two manifests (Python 3.14.11, every pin resolved from wheels with no source builds).
