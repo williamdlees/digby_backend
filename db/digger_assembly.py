@@ -21,6 +21,7 @@ def process_digger_record(session, species, assembly, dataset_dir, subject, anno
         reader = csv.DictReader(fi)
         feature_id = 1
         ref_seq = None
+        sense = ''
         for row in reader:
             if assembly.identifier in row['contig']:
                 # all records will be of the same sense. We'll use the sense when preparing the assembly file for gff
@@ -126,7 +127,8 @@ def process_digger_record(session, species, assembly, dataset_dir, subject, anno
                                     'Name=%s_J-RS;ID=%s' % (name, feature_id), parent_id, ref_seq)
 
                 else:
-                    breakpoint()
+                    print(f"unknown gene type in {name}")
+                    exit(1)
 
                 allele.features.append(region_feature)
                 # spruce up the ref if we have some info that can help
