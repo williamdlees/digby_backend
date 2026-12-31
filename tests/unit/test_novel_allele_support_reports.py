@@ -285,7 +285,7 @@ class SupportReportFixture(unittest.TestCase):
     def support_params(self, read_length=BOTH_READ_LENGTHS, **overrides):
         """Parameters in the shape ReportsRunApi sends: the four registry-declared parameters plus
         the filter parameters apply_rep_filter_params requires. A missing f_gene_types/f_genes/
-        f_pseudo_genes key would raise KeyError inside that helper, not a report error."""
+        f_pseudo_genes key is rejected by that helper with BadRequest (issue #93), not a KeyError."""
 
         params = {'ambiguous_alleles': 'Include', 'sort_order': 'Locus', 'f_kdiff': '',
                   'read_length': read_length, 'f_gene_types': [], 'f_genes': [],

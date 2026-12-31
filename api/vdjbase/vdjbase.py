@@ -1430,9 +1430,16 @@ def is_session_airrseq(session):
 
 # Apply filter params to a list of samples in the context of a specific dataset
 # wanted_genes is returned in the required search order
+# f_gene_types, f_genes and f_pseudo_genes are required: a missing one raises BadRequest
+# before any query runs (issue #93), rather than dying with an unhandled KeyError
 
 
 def apply_rep_filter_params(params, sample_list, session):
+    missing_filter_params = [key for key in ('f_gene_types', 'f_genes', 'f_pseudo_genes')
+                             if key not in params]
+    if missing_filter_params:
+        raise BadRequest('Missing filter parameters: %s' % ', '.join(missing_filter_params))
+
     if is_session_airrseq(session):
         gene = Gene
     else:

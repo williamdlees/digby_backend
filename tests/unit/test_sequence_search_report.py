@@ -304,8 +304,9 @@ class SequenceSearchFixture(unittest.TestCase):
 
     def search_params(self, sequence=TARGET, ambiguous_alleles='Include', novel_alleles='Include', **overrides):
         """Parameters in the shape ReportsRunApi sends: the registry's three declared parameters plus
-        the filter parameters every f_* consumer expects. A missing f_gene_types/f_genes/f_pseudo_genes
-        key would raise KeyError inside apply_rep_filter_params, not a report error."""
+        the filter parameters every f_* consumer expects. apply_rep_filter_params rejects any missing
+        f_gene_types/f_genes/f_pseudo_genes key with BadRequest (issue #93), which
+        test_missing_filter_parameters_are_rejected_as_bad_request pins."""
 
         params = {'sequence': sequence, 'ambiguous_alleles': ambiguous_alleles,
                   'novel_alleles': novel_alleles, 'f_gene_types': [], 'f_genes': [],
@@ -428,6 +429,46 @@ class SequenceSearchValidationTests(SequenceSearchFixture):
         with self.assertRaises(BadRequest) as ctx:
             sequence_search.run('html', 'Human', [], [], ['IGH'], [sample_dict()], params)
         self.assertEqual(ctx.exception.description, 'Please specify a longer sequence to search for')
+
+    def test_non_string_sequences_are_rejected(self):
+        # Issue #93 item 4: the old guard only checked membership and length, so a list-valued
+        # sequence (for example from a multiTextBox parameter) passed it and then crashed at
+        # params['sequence'].lower() with an AttributeError; a non-string shorter value crashed
+        # even earlier inside len(). A type check on the guard answers both as BadRequest, like
+        # every other validation error in this report.
+        self.repertoire_dataset()
+        for bad_sequence in (['ACGTAC'] * 6, 12345):
+            with self.subTest(sequence=bad_sequence):
+                with self.assertRaises(BadRequest) as ctx:
+                    sequence_search.run('html', 'Human', [], [], ['IGH'], [sample_dict()],
+                                        self.search_params(sequence=bad_sequence))
+                self.assertEqual(ctx.exception.description,
+                                 'Please specify a longer sequence to search for')
+
+    def test_missing_filter_parameters_are_rejected_as_bad_request(self):
+        # Issue #93 item 3: apply_rep_filter_params indexed the three f_* keys directly, so a caller
+        # that omitted one died with an unhandled KeyError instead of a report error. The helper now
+        # raises BadRequest naming the missing key(s) before any query runs, for every report that
+        # calls it; exercised here through the registered sequence-search report.
+        self.repertoire_dataset()
+        rep_samples = [sample_dict()]
+
+        def description_without(*missing_keys):
+            params = self.search_params()
+            for key in missing_keys:
+                params.pop(key)
+            with self.assertRaises(BadRequest) as ctx:
+                sequence_search.run('html', 'Human', [], [], ['IGH'], rep_samples, params)
+            return ctx.exception.description
+
+        self.assertEqual(description_without('f_gene_types'),
+                         'Missing filter parameters: f_gene_types')
+        self.assertEqual(description_without('f_genes'), 'Missing filter parameters: f_genes')
+        self.assertEqual(description_without('f_pseudo_genes'),
+                         'Missing filter parameters: f_pseudo_genes')
+        self.assertEqual(
+            description_without('f_gene_types', 'f_genes', 'f_pseudo_genes'),
+            'Missing filter parameters: f_gene_types, f_genes, f_pseudo_genes')
 
     def test_short_sequences_are_rejected(self):
         # The bound is '<= 5' characters, so length 5 is the last rejected value and 6 the first
@@ -801,7 +842,8 @@ class SequenceSearchGenomicTests(SequenceSearchFixture):
         # Pinned as reference behaviour, not approved: the selector maps to Allele.is_single_allele on
         # the repertoire path only, and GenomicSequence has no equivalent column, so on a genomic-only
         # request it is advertised by reports.json but does nothing. Recorded here so the gap is known
-        # rather than discovered, and left for a follow-up issue rather than fixed inside this one.
+        # rather than discovered; issue #93 reviewed it and took no action (no column or filter added,
+        # declared parameters unchanged), so this pin stands until that decision is revisited.
         db = self.genomic_dataset()
         samples = seed_genomic_subject(db, ['G1'])
         v320_gene = make_genomic_gene(db, 'IGHV3-20')

@@ -21,7 +21,8 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
     if format not in ["html", "xls"]:
         raise BadRequest('Invalid format requested')
 
-    if 'sequence' not in params or len(params['sequence']) <= 5:
+    if ('sequence' not in params or not isinstance(params['sequence'], str)
+            or len(params['sequence']) <= 5):
         raise BadRequest('Please specify a longer sequence to search for')
 
     r_chain, rep_samples_by_dataset = collate_samples(rep_samples)
@@ -128,9 +129,6 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
 
     if format == 'html':
         target = params['sequence'].replace('\n', '').replace('\r', '').lower()
-
-        while target[-1] == '':
-            target = target[:-1]
 
         doc = '<html><head><title>Sequence Search Results</title></head><body>'
         doc += 'Target sequence: <pre><code>'
