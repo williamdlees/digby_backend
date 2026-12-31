@@ -19,3 +19,5 @@ report_request.log
 /exports
 /uploads
 .env
+foo.rdata
+dump.rdb
