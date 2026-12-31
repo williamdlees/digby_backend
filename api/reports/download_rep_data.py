@@ -9,9 +9,7 @@ import csv
 import zipfile
 import os
 from api.vdjbase.vdjbase import VDJBASE_SAMPLE_PATH, find_vdjbase_sequences, \
-    sequence_filters
-
-from api.vdjbase.vdjbase import sample_info_filters, find_vdjbase_samples
+    sequence_filters, sample_info_filters, find_vdjbase_samples
 from Bio.Seq import Seq
 from Bio.SeqRecord import SeqRecord
 
@@ -76,10 +74,10 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
                 headers.append(name)
 
         rows = []
-        for dataset in samples_by_dataset.keys():
+        for dataset, sample_names in sample_names_by_dataset.items():
             session = vdjbase_dbs[species][dataset].get_session()
 
-            for sample_chunk in chunk_list(sample_names_by_dataset[dataset], SAMPLE_CHUNKS):
+            for sample_chunk in chunk_list(sample_names, SAMPLE_CHUNKS):
                 results = session.query(*attribute_query)\
                     .join(GenoDetection, GenoDetection.id == Sample.geno_detection_id)\
                     .join(Patient, Patient.id == Sample.patient_id)\
@@ -108,10 +106,10 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
 
             added_files = []  # handle multiple samples in same dir etc
             added_dirs = []
-            for dataset in samples_by_dataset.keys():
+            for dataset, sample_names in sample_names_by_dataset.items():
                 print('adding dataset')
                 session = vdjbase_dbs[species][dataset].get_session()
-                for sample_chunk in chunk_list(sample_names_by_dataset[dataset], SAMPLE_CHUNKS):
+                for sample_chunk in chunk_list(sample_names, SAMPLE_CHUNKS):
                     sample_list = session.query(Sample.genotype, Sample.igsnper_plot_path).filter(
                         Sample.sample_name.in_(sample_chunk)).all()
                     for p1, p2 in sample_list:
