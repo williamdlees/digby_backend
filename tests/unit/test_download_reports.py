@@ -50,8 +50,8 @@ other count is an exact list comparison (membership and order included), because
 row set is not something to average out.
 
 Findings surfaced while deriving these cases. Issue #38 verifies registered behaviour only, so each fix
-belongs to an issue of its own; items 1 and 2 have since been fixed (#96, #97), the rest were left for
-their own issues:
+belongs to an issue of its own; items 1, 2 and 4 have since been fixed (#96, #97, #99), the rest were left
+for their own issues:
 
   1. api/vdjbase/vdjbase.py::find_vdjbase_sequences carried a live ``breakpoint()`` that fired only when
      a sequence filter had no 'field' entry. Every filter the API can send carries one, so this suite
@@ -67,11 +67,12 @@ their own issues:
      'Duplicate name' warning and the archive holds two identical entries. Filed as issue #98; pinned
      here at reference behaviour by test_a_plot_inside_the_genotype_directory_is_archived_twice, since
      a deduplication fix is a product decision rather than something this ticket should take.
-  4. Sample selection narrows repertoire metadata but not repertoire sequence rows: find_sequences
-     recovers its dataset list from the selected samples only, so which alleles come back depends on
-     datasets and filters alone, never on how many samples were ticked. The genomic branch does the same
-     through find_genomic_sequences; filed as issue #99. Both are pinned (item 4 is one behaviour seen
-     in two reports).
+  4. Sample selection narrowed repertoire metadata but not repertoire sequence rows: find_sequences recovered
+     its dataset list from the selected samples only, so which alleles came back depended on datasets and
+     filters alone and never on how many samples were ticked; the genomic branch did the same through
+     find_genomic_sequences. Filed as issue #99 and fixed there (item 4 is one behaviour seen in two reports):
+     both reports now group their selection by dataset and pass the names into the finder, which narrows the
+     sequence query to what a selected sample actually carries.
   5. Genomic 'Sample info' declares a dataset column that repertoire 'Sample info' does not, although
      both reports resolve datasets from the same selection. Filed as issue #100; the repertoire side is
      pinned here, because correcting it means choosing which report is right.
@@ -845,18 +846,45 @@ class RepertoireSequenceTests(DownloadReportFixture):
                                        {'type': 'Ungapped sequences (FASTA)', 'filters': []})
         self.assertEqual(result['filename'], 'Human_sequences.fasta')
 
-    def test_selection_of_samples_does_not_narrow_allele_rows(self):
-        # Finding 4 in the module docstring, repertoire side. find_sequences recovers datasets only, so
-        # ticking one sample out of two changes which metadata rows come back but never which alleles.
+    def test_selection_of_samples_narrows_allele_rows(self):
+        # Finding 4 in the module docstring, repertoire side. find_sequences groups the selection by dataset and
+        # passes those names into find_vdjbase_sequences, so an allele only comes back when a ticked sample
+        # carries it: ticking one of two samples shrinks the export from three records to two.
         database = self.register_repertoire_database('IGH_SCOPE')
         samples = seed_repertoire_samples(database, 'P_S1', {'S001': {}, 'S002': {}})
         seed_alleles_for(database, samples['S001'], TWO_REPERTOIRE_ALLELES)
-        both = download_rep_data.run('file', 'Human', [], [], ['IGH_SCOPE'], self.selection('IGH_SCOPE', 'S001', 'S002'),
-                                     {'type': 'Ungapped sequences (FASTA)', 'filters': []})
+        seed_alleles_for(database, samples['S002'], {'IGHV3-5*02': (GENE_NAME, PLAIN_SEQ)})
         single = download_rep_data.run('file', 'Human', [], [], ['IGH_SCOPE'], self.selection('IGH_SCOPE', 'S001'),
                                        {'type': 'Ungapped sequences (FASTA)', 'filters': []})
+        both = download_rep_data.run('file', 'Human', [], [], ['IGH_SCOPE'], self.selection('IGH_SCOPE', 'S001', 'S002'),
+                                     {'type': 'Ungapped sequences (FASTA)', 'filters': []})
         self.assertEqual(self.fasta_records(self.artefact_path(single)),
-                         self.fasta_records(self.artefact_path(both)))
+                         [('IGHV3-5*01|Human|IGH_SCOPE', UNGPED_SEQ), ('IGHV9-9*01|Human|IGH_SCOPE', PLAIN_SEQ)])
+        self.assertEqual(self.fasta_records(self.artefact_path(both)),
+                         [('IGHV3-5*01|Human|IGH_SCOPE', UNGPED_SEQ), ('IGHV9-9*01|Human|IGH_SCOPE', PLAIN_SEQ),
+                          ('IGHV3-5*02|Human|IGH_SCOPE', PLAIN_SEQ)])
+
+    def test_selecting_a_second_sample_narrows_to_only_its_own_allele(self):
+        # The narrowing has to key on which sample was ticked rather than simply prefer the first: an export of
+        # S002 alone must not carry either of S001's alleles, or a selection would narrow by position.
+        database = self.register_repertoire_database('IGH_SCOPE')
+        samples = seed_repertoire_samples(database, 'P_S1', {'S001': {}, 'S002': {}})
+        seed_alleles_for(database, samples['S001'], TWO_REPERTOIRE_ALLELES)
+        seed_alleles_for(database, samples['S002'], {'IGHV3-5*02': (GENE_NAME, PLAIN_SEQ)})
+        result = download_rep_data.run('file', 'Human', [], [], ['IGH_SCOPE'], self.selection('IGH_SCOPE', 'S002'),
+                                       {'type': 'Ungapped sequences (FASTA)', 'filters': []})
+        self.assertEqual(self.fasta_records(self.artefact_path(result)),
+                         [('IGHV3-5*02|Human|IGH_SCOPE', PLAIN_SEQ)])
+
+    def test_a_selection_of_unlinked_samples_exports_no_records(self):
+        # A ticked sample that carries no allele narrows the export to nothing rather than falling back on the
+        # whole dataset: an empty but valid artefact is what a client must be able to parse.
+        database = self.register_repertoire_database('IGH_SCOPE')
+        samples = seed_repertoire_samples(database, 'P_S1', {'S001': {}})
+        seed_alleles_for(database, samples['S001'], TWO_REPERTOIRE_ALLELES)
+        result = download_rep_data.run('file', 'Human', [], [], ['IGH_SCOPE'], self.selection('IGH_SCOPE', 'G999'),
+                                       {'type': 'Ungapped sequences (FASTA)', 'filters': []})
+        self.assertEqual(self.fasta_records(self.artefact_path(result)), [])
 
     def test_filters_restrict_which_sequences_are_exported(self):
         # A filter must actually narrow the export, or every case that passes one would pass without it.
@@ -889,7 +917,7 @@ class GenomicDispatchTests(DownloadReportFixture):
         """Run one declared choice against a fully populated genomic dataset."""
 
         self.seed_dataset()
-        return download_gen_data.run('file', 'Human', ['IGH'], [{'sample_name': 'G001'}], [], [],
+        return download_gen_data.run('file', 'Human', ['IGH'], self.selection('IGH', 'G001'), [], [],
                                      {'type': choice, 'filters': []})
 
     def test_every_declared_choice_produces_an_artefact(self):
@@ -1092,9 +1120,9 @@ class GenomicSequenceTests(DownloadReportFixture):
         ``sample_names`` is which ticked samples reach the query; seeding still decides the rows that exist.
         """
 
-        samples = [{'sample_name': name} for name in sample_names]
         params = {'type': choice, 'filters': filters or []}
-        result = download_gen_data.run('file', SPECIES, [self.LOCUS], samples, [], [], params)
+        result = download_gen_data.run('file', SPECIES, [self.LOCUS], self.selection(self.LOCUS, *sample_names), [],
+                                       [], params)
         return self.fasta_records(self.artefact_path(result))
 
     def test_ungapped_reads_the_sequence_column(self):
@@ -1116,19 +1144,40 @@ class GenomicSequenceTests(DownloadReportFixture):
 
     def test_attachment_name_carries_the_species(self):
         self.seed()
-        result = download_gen_data.run('file', 'Human', [self.LOCUS], [{'sample_name': self.SAMPLE}], [], [],
-                                       {'type': 'Ungapped sequences (FASTA)', 'filters': []})
+        result = download_gen_data.run('file', 'Human', [self.LOCUS], self.selection(self.LOCUS, self.SAMPLE), [],
+                                       [], {'type': 'Ungapped sequences (FASTA)', 'filters': []})
         self.assertEqual(result['filename'], 'Human_sequences.fasta')
 
-    def test_selection_of_samples_does_not_narrow_sequence_rows(self):
-        # Finding 4 in the module docstring, genomic side: find_genomic_sequences takes datasets and filters
-        # only, so which sample is ticked changes nothing about which sequences come back. A run naming a
-        # sample that was never seeded returns the same records, which cannot be true if selection applied.
-        choice = 'Ungapped sequences (FASTA)'
+    def test_selection_of_samples_narrows_sequence_rows(self):
+        # Finding 4 in the module docstring, genomic side. download_gen_data groups the selection by dataset and
+        # passes those names into find_genomic_sequences, which restricts the query to sequences linked through
+        # SampleSequence: ticking one of two samples shrinks the export from three records to two.
+        database = self.register_genomic_database(self.LOCUS)
+        samples = seed_genomic_samples(database, 'P_G1', {'G001': {'annotation_path': ANNOTATION_FILE},
+                                                          'G002': {'annotation_path': ANNOTATION_FILE}})
+        seed_alleles_for_genomic(database, samples['G001'], TWO_GENOMIC_ALLELES)
+        seed_alleles_for_genomic(database, samples['G002'], {'IGHV9-9*02': (OTHER_GENE_NAME, PLAIN_SEQ, 'C.CCCC.CCCCCC')})
+        self.assertEqual(self.export('Ungapped sequences (FASTA)', sample_names=[self.SAMPLE]),
+                         [('IGHV3-5*01|Human|IGH_GEN_SEQ', GENOMIC_SEQ), ('IGHV9-9*01|Human|IGH_GEN_SEQ', PLAIN_SEQ)])
+        self.assertEqual(self.export('Ungapped sequences (FASTA)', sample_names=[self.SAMPLE, 'G002']),
+                         [('IGHV3-5*01|Human|IGH_GEN_SEQ', GENOMIC_SEQ), ('IGHV9-9*01|Human|IGH_GEN_SEQ', PLAIN_SEQ),
+                          ('IGHV9-9*02|Human|IGH_GEN_SEQ', PLAIN_SEQ)])
+
+    def test_a_selection_of_unlinked_samples_exports_no_records(self):
+        # The genomic counterpart of the repertoire boundary case: a ticked sample no sequence is linked to
+        # narrows the export to nothing rather than falling back on every reference row in the dataset.
         self.seed()
-        named = self.export(choice, sample_names=[self.SAMPLE])
-        unknown = self.export(choice, sample_names=['G999'])
-        self.assertEqual(named, unknown)
+        self.assertEqual(self.export('Ungapped sequences (FASTA)', sample_names=['G999']), [])
+
+    def test_a_selection_missing_its_dataset_is_refused(self):
+        # Sequences are queried per dataset, so a selection that never says which dataset it came from cannot be
+        # attributed to one. It is refused rather than silently narrowing to nothing, because an empty export is
+        # a valid artefact and would look like a client's filter having matched nothing.
+        self.seed()
+        with self.assertRaises(BadRequest) as ctx:
+            download_gen_data.run('file', SPECIES, [self.LOCUS], [{'sample_name': self.SAMPLE}], [], [],
+                                  {'type': 'Ungapped sequences (FASTA)', 'filters': []})
+        self.assertEqual(ctx.exception.description, 'Selected genomic sample G001 has no dataset')
 
     def test_a_row_whose_selected_column_is_empty_is_skipped(self):
         # An empty ungapped cell is skipped rather than written as an empty sequence; the export is then a

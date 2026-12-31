@@ -25,6 +25,25 @@ def zipdir(path, ziph, arc_root):
             ziph.write(path, arcname=path.replace(arc_root, ''))
 
 
+def selection_by_dataset(genomic_samples):
+    """Map each dataset to the sample names ticked within it.
+
+    The sequence export is queried per dataset and narrows by sample name inside that dataset (issue #99), so a
+    selection has to travel with the dataset it was resolved from. A selection carrying no dataset is refused
+    rather than attributed to none: an export narrowed to nothing is a valid artefact and would look like the
+    client's own filters having matched nothing.
+    """
+
+    samples_by_dataset = {}
+    for genomic_sample in genomic_samples:
+        if 'dataset' not in genomic_sample:
+            raise BadRequest('Selected genomic sample %s has no dataset' % genomic_sample.get('sample_name'))
+        if genomic_sample['dataset'] not in samples_by_dataset:
+            samples_by_dataset[genomic_sample['dataset']] = []
+        samples_by_dataset[genomic_sample['dataset']].append(genomic_sample['sample_name'])
+    return samples_by_dataset
+
+
 def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_samples, params):
     if len(genomic_samples) == 0:
         raise BadRequest('No genomic samples were selected.')
@@ -82,7 +101,8 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
     elif 'Ungapped' in params['type'] or 'Gapped' in params['type']:
         seq_name = 'sequence' if 'Ungapped' in params['type'] else 'gapped_sequence'
         required_cols = ['name', seq_name, 'dataset']
-        seqs, _, _ = find_genomic_sequences(required_cols, genomic_datasets, species, params['filters'])
+        seqs, _, _ = find_genomic_sequences(required_cols, genomic_datasets, species, params['filters'],
+                                            selected_samples=selection_by_dataset(genomic_samples))
 
         recs = []
         for seq in seqs:
@@ -97,7 +117,8 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
 
     elif 'Gene info' in params['type']:
         headers = list(genomic_sequence_filters.keys())
-        rows, headers, alias_dict = find_genomic_sequences(headers, genomic_datasets, species, params['filters'])
+        rows, headers, alias_dict = find_genomic_sequences(headers, genomic_datasets, species, params['filters'],
+                                                           selected_samples=selection_by_dataset(genomic_samples))
 
         for h in headers:
             if h in alias_dict:

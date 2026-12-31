@@ -1048,7 +1048,7 @@ class SequencesApi(Resource):
         }
 
 
-def find_vdjbase_sequences(species, datasets, required_cols, seq_filter):
+def find_vdjbase_sequences(species, datasets, required_cols, seq_filter, selected_samples=None):
     sample_id_filter = None
     filter_spec = []
     dataset_filters = []
@@ -1149,6 +1149,22 @@ def find_vdjbase_sequences(species, datasets, required_cols, seq_filter):
         except FieldNotFound:
             pass  # we'll get an exception if a calculated field is used, eg notes_count. sqlalchemy_filters will not handle that
             # to get round this, generate additional fields in the table, so we don't need to use calculated fields
+
+        if selected_samples is not None:
+            # Issue #99: the download reports are samples-oriented and their sequence export is queried per dataset,
+            # so alleles have to be narrowed here too — they hang off samples through AllelesSample, and without this
+            # filter ticking one sample out of two changes which metadata rows come back but never which alleles.
+            # selected_samples maps a dataset to the sample names ticked within it; None leaves the API query as it is.
+            selected_names = list(selected_samples.get(dset, []))
+            linked_allele_ids = []
+            if len(selected_names) > 0:
+                linked = session.query(AllelesSample.allele_id)
+                linked = linked.join(Sample, AllelesSample.sample_id == Sample.id)
+                linked = linked.filter(Sample.sample_name.in_(selected_names))
+                linked_allele_ids = [x[0] for x in linked.all()]
+            if len(linked_allele_ids) == 0:
+                continue
+            query = query.filter(Allele.id.in_(linked_allele_ids))
 
         res = query.all()
 

@@ -146,13 +146,18 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
 
 
 def find_sequences(params, rep_samples, species, required_cols):
-    # because the run api is samples-oriented, we have to do a little work to recover the datasets. We don't need
-    # the calculated samples. Not ideal, could consider changing the api if we keep bumping in to this
-    datasets = []
+    # because the run api is samples-oriented, we have to do a little work to recover the datasets and the samples
+    # within each of them. We don't need the calculated samples. Not ideal, could consider changing the api if we
+    # keep bumping in to this
+    samples_by_dataset = {}
     for rep_sample in rep_samples:
-        if rep_sample['dataset'] not in datasets:
-            datasets.append(rep_sample['dataset'])
-    rows, headers, alias_dict = find_vdjbase_sequences(species, datasets, required_cols, params['filters'])
+        if rep_sample['dataset'] not in samples_by_dataset:
+            samples_by_dataset[rep_sample['dataset']] = []
+        samples_by_dataset[rep_sample['dataset']].append(rep_sample['sample_name'])
+
+    datasets = list(samples_by_dataset.keys())
+    rows, headers, alias_dict = find_vdjbase_sequences(species, datasets, required_cols, params['filters'],
+                                                       selected_samples=samples_by_dataset)
 
     for h in headers:
         if h in alias_dict:

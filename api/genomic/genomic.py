@@ -472,7 +472,7 @@ class SequencesAPI(Resource):
         return foo, 200
 
 
-def find_genomic_sequences(required_cols, genomic_datasets, species, genomic_filters):
+def find_genomic_sequences(required_cols, genomic_datasets, species, genomic_filters, selected_samples=None):
     ret = []
 
     # determine aliases - these must be the same for each dataset in the list
@@ -578,6 +578,23 @@ def find_genomic_sequences(required_cols, genomic_datasets, species, genomic_fil
         for f in sample_count_filters:
             if f['op'] in OPERATORS:
                 seq_query = seq_query.having(OPERATORS[f['op']](func.count(Patient.name), f['value']))
+
+        if selected_samples is not None:
+            # Issue #99, genomic side: the download reports are samples-oriented and their sequence export is queried
+            # per dataset, so reference sequences have to be narrowed here too — they hang off samples through
+            # SampleSequence rather than by name, and without this filter ticking one sample out of two changes which
+            # metadata rows come back but never which sequences. selected_samples maps a dataset to the sample names
+            # ticked within it; None leaves the API query as it is.
+            selected_names = list(selected_samples.get(dataset, []))
+            linked_sequence_ids = []
+            if len(selected_names) > 0:
+                linked = db.session.query(SampleSequence.sequence_id)
+                linked = linked.join(Sample, Sample.id == SampleSequence.sample_id)
+                linked = linked.filter(Sample.sample_name.in_(selected_names))
+                linked_sequence_ids = [x[0] for x in linked.all()]
+            if len(linked_sequence_ids) == 0:
+                continue
+            seq_query = seq_query.filter(Sequence.id.in_(linked_sequence_ids))
 
         appears = {}
 
