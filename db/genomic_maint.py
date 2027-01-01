@@ -25,8 +25,10 @@ class ImportException(Exception):
 
 
 def create_dataset(species, dataset):
+    engine = None
     try:
         dataset_dir = os.getcwd()
+        annotation_records = {}
 
         if not os.path.isdir(os.path.join(dataset_dir, 'samples')):
             os.mkdir(os.path.join(dataset_dir, 'samples'))
@@ -74,7 +76,8 @@ def create_dataset(species, dataset):
 
         session.commit()
         for study_name, study in study_data['Studies'].items():
-            process_study(dataset_dir, reference_features, session, study, study_name, reference_set_version)
+            process_study(dataset_dir, reference_features, session, study, study_name, reference_set_version,
+                          annotation_records)
 
         if os.path.isdir(os.path.join(dataset_dir, 'alias_sets')):
             add_alias_sets(os.path.join(dataset_dir, 'alias_sets'), session)
@@ -83,8 +86,14 @@ def create_dataset(species, dataset):
     except ImportException as e:
         print(e)
         return
-
-    session.commit()  # final commit in case something is left hanging
+    else:
+        session.commit()  # final commit in case something is left hanging
+    finally:
+        if engine is not None:
+            connection = engine.session.bind
+            engine.session.close()
+            connection.close()
+            engine.dispose()
 
 
 def read_yml_file(dataset_dir):
@@ -198,7 +207,8 @@ def parse_ontology(value, field):
     return ontology['id'], ontology['label']
 
 
-def process_study(dataset_dir, reference_features, session, study, study_name, reference_set_version):
+def process_study(dataset_dir, reference_features, session, study, study_name, reference_set_version,
+                  annotation_records):
     study_obj = None
     tissuepros = []
     seqprotocols = []
@@ -251,7 +261,7 @@ def process_study(dataset_dir, reference_features, session, study, study_name, r
                                    seqprotocol_object, datapro_object, row, annotation_method, annotation_reference)
 
         process_genomic_record(session, dataset_dir, sample_obj, study['annotation_file'], reference_features,
-                               study['bam_dir'])
+                               study['bam_dir'], annotation_records)
 
     session.commit()
     calculate_appearances(session)

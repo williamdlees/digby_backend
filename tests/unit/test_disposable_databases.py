@@ -70,6 +70,23 @@ class DisposableDatabaseCase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, directory)
         self.directory = directory
 
+    def start_databases(self, root):
+        """Close every provider as part of test cleanup, including after assertion failures."""
+
+        original_init = ContentProvider.__init__
+
+        def track_provider(provider, *args, **kwargs):
+            original_init(provider, *args, **kwargs)
+            self.addCleanup(provider.close)
+
+        with patch.object(ContentProvider, '__init__', track_provider):
+            return study_data_db_init(root)
+
+    def make_provider(self, path, description):
+        provider = ContentProvider(path, description)
+        self.addCleanup(provider.close)
+        return provider
+
     def path_in(self, *parts, name='db.sqlite3'):
         """A path under a directory this test creates, so `ContentProvider` can open it."""
 
@@ -97,9 +114,11 @@ class DisposableDatabaseCase(unittest.TestCase):
             path = self.database_path(relative)
             os.makedirs(os.path.dirname(path), exist_ok=True)
             engine = create_engine('sqlite:///' + path)
-            for table in tables:
-                table.create(engine)
-            engine.dispose()
+            try:
+                for table in tables:
+                    table.create(engine)
+            finally:
+                engine.dispose()
         return self.directory
 
 
@@ -139,7 +158,7 @@ class _ProviderWithSession:
         self.key = key
 
 
-def make_database(path, tables):
+def make_database(test_case, path, tables):
     """Create `tables` in a new file database and return the engine with a session over it.
 
     The engine is returned as well as the session because startup reads through `inspect`, which needs
@@ -147,9 +166,12 @@ def make_database(path, tables):
     """
 
     engine = create_engine('sqlite:///' + path + '?check_same_thread=false', echo=False)
+    test_case.addCleanup(engine.dispose)
     for table in tables:
         table.create(engine)
-    return engine, sessionmaker(bind=engine)()
+    session = sessionmaker(bind=engine)()
+    test_case.addCleanup(session.close)
+    return engine, session
 
 
 def startup_schema():
@@ -166,18 +188,20 @@ def seed_details_row(path, created_on=None):
     """A `details` row written with plain SQL, as opposed to through the ORM."""
 
     engine = create_engine('sqlite:///' + path)
-    VdjbDetails.__table__.create(engine, checkfirst=True)  # startup_tree may have built it already
-    session = sessionmaker(bind=engine)()
     try:
-        if created_on is None:
-            session.execute(text("insert into details (id, species, locus) values (101, 'Human', 'IGH')"))
-        else:
-            session.execute(
-                text('insert into details (id, species, locus, created_on) values (:i, :sp, :lo, :c)'),
-                {'i': 101, 'sp': 'Human', 'lo': 'IGH', 'c': created_on})
-        session.commit()
+        VdjbDetails.__table__.create(engine, checkfirst=True)  # startup_tree may have built it already
+        session = sessionmaker(bind=engine)()
+        try:
+            if created_on is None:
+                session.execute(text("insert into details (id, species, locus) values (101, 'Human', 'IGH')"))
+            else:
+                session.execute(
+                    text('insert into details (id, species, locus, created_on) values (:i, :sp, :lo, :c)'),
+                    {'i': 101, 'sp': 'Human', 'lo': 'IGH', 'c': created_on})
+            session.commit()
+        finally:
+            session.close()
     finally:
-        session.close()
         engine.dispose()
 
 
@@ -188,7 +212,7 @@ class ContentProviderTests(DisposableDatabaseCase):
         path = self.path_in('Human', 'IGH')
         seed_details_row(path)
 
-        provider = ContentProvider(path, 'IGH on the 2024 release')
+        provider = self.make_provider(path, 'IGH on the 2024 release')
         try:
             rows = [row[0] for row in provider.session.query(VdjbDetails.id).all()]
             self.assertEqual(rows, [101], 'the committed row is the one a fresh open must find')
@@ -197,10 +221,12 @@ class ContentProviderTests(DisposableDatabaseCase):
 
     def test_a_committed_write_is_visible_and_a_rolled_back_write_is_not(self):
         path = self.path_in('Human', 'IGK')
-        VdjbDetails.__table__.create(create_engine('sqlite:///' + path))
+        engine = create_engine('sqlite:///' + path)
+        self.addCleanup(engine.dispose)
+        VdjbDetails.__table__.create(engine)
 
-        writer = ContentProvider(path, 'write test')
-        reader = ContentProvider(path, 'read test')
+        writer = self.make_provider(path, 'write test')
+        reader = self.make_provider(path, 'read test')
         try:
             writer.session.add(VdjbDetails(id=102, species='Human', locus='IGK'))
             writer.session.commit()
@@ -222,7 +248,7 @@ class ContentProviderTests(DisposableDatabaseCase):
 
     def test_get_session_hands_out_the_same_session_until_it_is_dropped(self):
         path = self.path_in('Human', 'IGH')
-        provider = ContentProvider(path, 'renewal test')
+        provider = self.make_provider(path, 'renewal test')
         try:
             original = provider.get_session()
             self.assertIs(provider.get_session(), original, 'an active session is reused rather than replaced')
@@ -236,7 +262,7 @@ class ContentProviderTests(DisposableDatabaseCase):
 
     def test_close_leaves_a_database_that_cannot_be_reused(self):
         path = self.path_in('Human', 'IGH')
-        provider = ContentProvider(path, 'close test')
+        provider = self.make_provider(path, 'close test')
         provider.get_session()
         provider.close()
 
@@ -288,7 +314,7 @@ class StartupTopUpTests(DisposableDatabaseCase):
         # instead of "someone typed the rest of this table correctly".
         before = self.snapshot(path)
 
-        databases = study_data_db_init(root)
+        databases = self.start_databases(root)
 
         provider = databases['Human']['IGH']
         try:
@@ -309,7 +335,7 @@ class StartupTopUpTests(DisposableDatabaseCase):
         path = self.database_path('Human', 'IGH')
         before = self.snapshot(path)
 
-        first_walk = study_data_db_init(root)  # the first walk performs the top-up
+        first_walk = self.start_databases(root)  # the first walk performs the top-up
 
         # Drop that walk's connections before walking again: an engine left open holds its database
         # file, which is what a second `ContentProvider` over the same path has to be able to reach.
@@ -317,7 +343,7 @@ class StartupTopUpTests(DisposableDatabaseCase):
             for dataset in provider.values():
                 dataset.close()
 
-        databases = study_data_db_init(root)  # and the second one must not try to repeat it
+        databases = self.start_databases(root)  # and the second one must not try to repeat it
 
         provider = databases['Human']['IGH']
         try:
@@ -332,11 +358,13 @@ class StartupTopUpTests(DisposableDatabaseCase):
 
         providers = []
         original_init = ContentProvider.__init__
+        test_case = self
 
         def record_providers(self, path, description):
             """Build a provider and keep it, so its recorded statements outlive the startup call."""
 
             original_init(self, path, description)
+            test_case.addCleanup(ContentProvider.close, self)
             # Only `connection.execute()` needs to be watched: the top-up issues its DDL through
             # `provider.connection` directly, while the session created inside `__init__` keeps its
             # bind on the real connection. Binding a Session to anything that is neither an Engine
@@ -361,7 +389,7 @@ class StartupTopUpTests(DisposableDatabaseCase):
         # come back from startup untouched.
         root = self.startup_tree({'Human/IGH': [VdjbDetails.__table__, QtlRun.__table__]})
 
-        databases = study_data_db_init(root)
+        databases = self.start_databases(root)
 
         provider = databases['Human']['IGH']
         try:
@@ -374,7 +402,7 @@ class StartupTopUpTests(DisposableDatabaseCase):
         root = self.startup_tree({'Human/IGH': [VdjbDetails.__table__],
                                   'Domestic Cat/IGK': [VdjbDetails.__table__]})
 
-        databases = study_data_db_init(root)
+        databases = self.start_databases(root)
 
         cat = databases['Domestic Cat']['IGK']
         try:
@@ -388,7 +416,7 @@ class StartupTopUpTests(DisposableDatabaseCase):
         os.makedirs(os.path.join(root, 'Human', '.cache'), exist_ok=True)
         open(os.path.join(root, 'Human', 'notes.txt'), 'w').close()
 
-        databases = study_data_db_init(root)
+        databases = self.start_databases(root)
 
         self.assertEqual(sorted(databases['Human']), ['IGH'],
                          'a hidden directory or a text file must not be offered as a dataset')
@@ -401,7 +429,7 @@ class StartupTopUpTests(DisposableDatabaseCase):
         # plan asks this to be verified against.
         root = self.startup_tree({'Human/IGH': []})
 
-        databases = study_data_db_init(root)
+        databases = self.start_databases(root)
 
         provider = databases['Human']['IGH']
         try:
@@ -414,7 +442,7 @@ class StartupTopUpTests(DisposableDatabaseCase):
         created_on = datetime(2019, 4, 17, 8, 30, 15)
         seed_details_row(path, created_on=created_on)
 
-        databases = study_data_db_init(self.directory)
+        databases = self.start_databases(self.directory)
 
         provider = databases['Human']['IGH']
         try:
@@ -436,7 +464,11 @@ class StartupTopUpTests(DisposableDatabaseCase):
                 import sys
                 from db.vdjbase_db import study_data_db_init
 
-                print(repr(study_data_db_init(sys.argv[1])['Human']['IGH'].created))
+                provider = study_data_db_init(sys.argv[1])['Human']['IGH']
+                try:
+                    print(repr(provider.created))
+                finally:
+                    provider.close()
             """))
 
         # `PYTHONPATH` rather than `-I`: isolated mode drops it, and this reads repository code only.
@@ -462,7 +494,7 @@ class CatalogueTests(DisposableDatabaseCase):
         """A guQTL database at a real path, keyed on a name that is *not* its locus."""
 
         path = self.path_in('Human', 'a-different-name')
-        engine, session = make_database(path, [QtlDetails.__table__, QtlRun.__table__])
+        engine, session = make_database(self, path, [QtlDetails.__table__, QtlRun.__table__])
         session.add(QtlDetails(species='Human', locus=locus))
         if project is not None:
             session.add(QtlRun(project=project, config=json.dumps({'article_url': 'https://example.org/1'})))
@@ -509,7 +541,7 @@ class CatalogueTests(DisposableDatabaseCase):
     def test_every_statement_reaching_execute_is_a_text_construct(self):
         # A recorded statement catches reintroduction of a bare SQL string.
         path = self.path_in('Human', 'recording')
-        _, session = make_database(path, [QtlDetails.__table__, QtlRun.__table__])
+        _, session = make_database(self, path, [QtlDetails.__table__, QtlRun.__table__])
         session.add(QtlDetails(species='Human', locus='IGK'))
         session.add(QtlRun(project='P1'))
         session.commit()
@@ -534,13 +566,13 @@ class StartupAndCatalogueWarningTests(DisposableDatabaseCase):
         seed_details_row(self.database_path('Human', 'IGH'), created_on=datetime(2019, 4, 17, 8, 30, 15))
 
         path = self.path_in('Human', 'qtl-recording')
-        engine, session = make_database(path, [QtlDetails.__table__, QtlRun.__table__])
+        engine, session = make_database(self, path, [QtlDetails.__table__, QtlRun.__table__])
         session.add(QtlDetails(species='Human', locus='IGK'))
         session.commit()
 
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter('always')
-            providers = study_data_db_init(root)
+            providers = self.start_databases(root)
             described = qtl._describe('IGH', _ProviderWithSession(session))
             providers['Human']['IGH'].close()
             session.close()

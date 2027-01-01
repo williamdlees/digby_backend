@@ -1,5 +1,6 @@
 # Services related to genomic sequences and features
 import os
+import posixpath
 import pickle
 
 from flask import request
@@ -922,8 +923,8 @@ def find_genomic_samples(attribute_query, species, genomic_datasets, genomic_fil
                         app.logger.error('No annotation path for sample %s' % r['sample_id'])
                         r[k] = ''
                     elif 'http' not in v:
-                        r[k] = os.path.join(app.config['STATIC_LINK'], 'study_data/Genomic/samples', species, dataset,
-                                            r[k])
+                        r[k] = posixpath.join(app.config['STATIC_LINK'], 'study_data/Genomic/samples', species, dataset,
+                                              r[k].replace('\\', '/'))
             r['dataset'] = dataset
             results.append(r)
 

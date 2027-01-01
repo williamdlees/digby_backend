@@ -34,13 +34,20 @@ class ContentProvider():
         return self.session
 
     def close_session(self):
-        if self.session is not None and self.session.is_active:
-            self.session.close()
-            self.session = None
+        session, self.session = self.session, None
+        if session is not None:
+            session.close()
 
     def close(self):
-        self.connection.close()
-        self.db.dispose()
+        try:
+            self.close_session()
+        finally:
+            try:
+                if self.connection is not None:
+                    self.connection.close()
+            finally:
+                if self.db is not None:
+                    self.db.dispose()
 
 
 # TODO: when we change to biomial species names, update this lookup and corresponding code

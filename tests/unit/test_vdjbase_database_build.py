@@ -70,6 +70,7 @@ import zipfile
 from copy import deepcopy
 from datetime import datetime
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -100,6 +101,7 @@ IGHV_SEQUENCE = 'CAGTGCAGTGGCCGTCTCCAAGCGCCAGCACCAACTCGAAGTTGCTTTCGTGCCGTGA'
 IGHD3_SEQUENCE = 'ATCATGCTCAGTTTGTTCTCATTTTTTTGTAAATTTTA'
 IGHD9_SEQUENCE = 'GTTTGATCATGGCTCAGATTGAACGCTGGCGGCAGGCCTAACACATGCAAGTCG'
 IGHJ4_SEQUENCE = 'CCTGCCCTCACAGGGAGCCCAGCAACGGCTCCCTGGA'
+HAPLOTYPE_FILENAME = 'P_S1_S2_gene-IGHJ4.01_IGHJ4.02_haplotype.tsv'
 
 # The three section objects (Genotype Detections / Sequence Protocol / Tissue Processing) are indexed by
 # their own 'Name' value up front, so a project.yml that omits any one of them aborts the studies stage
@@ -266,7 +268,7 @@ def write_input_tree(root):
 
     write(os.path.join(ds_dir, 'projects.yml'), PROJECTS_YML)
     genotype_file = os.path.join(sample_dir, 'tigger_geno.tsv')
-    haplotype_file = os.path.join(sample_dir, 'P_S1_S2_gene-IGHJ4*01_IGHJ4*02_haplotype.tsv')
+    haplotype_file = os.path.join(sample_dir, HAPLOTYPE_FILENAME)
     write(genotype_file, '\n'.join(['\t'.join(TIGER_HEADER)] + ['\t'.join(row) for row in TIGER_ROWS]) + '\n')
     # process_haplotype records the path only; haplotype tables are not parsed at build time.
     write(haplotype_file, '# placeholder haplotype table\n')
@@ -294,9 +296,7 @@ class RepertoireBuildCase(unittest.TestCase):
 
     def setUp(self):
         self._tmp_root = tempfile.mkdtemp(prefix='digby-issue34-')
-
-    def tearDown(self):
-        shutil.rmtree(self._tmp_root, ignore_errors=True)
+        self.addCleanup(shutil.rmtree, self._tmp_root, ignore_errors=True)
 
     def run_build(self, mutate=None):
         """Build an in-situ database from the synthetic tree; return (success, result, job, tree)."""
@@ -325,9 +325,9 @@ class RepertoireBuildCase(unittest.TestCase):
         """Open a second reader against the build's db.sqlite3 (never a production database)."""
 
         engine = create_engine('sqlite:///' + os.path.join(ds_dir, 'db.sqlite3'))
+        self.addCleanup(engine.dispose)
         session = sessionmaker(bind=engine)()
         self.addCleanup(session.close)
-        self.addCleanup(engine.dispose)
         return session
 
     @staticmethod
@@ -521,9 +521,9 @@ class RepertoireHappyPath(RepertoireBuildCase):
         haplotype_rows = self.session.query(HaplotypesFile).all()
         self.assertEqual(len(haplotype_rows), 1)
         record = haplotype_rows[0]
-        self.assertEqual(record.by_gene, 'IGHJ4*01_IGHJ4*02')
-        # Quirk 4: no '-' in the parsed gene name, so allele_col1/2 carry an empty prefix.
-        self.assertEqual((record.allele_col1, record.allele_col2), ('_IGHJ4*01', '_IGHJ4*02'))
+        self.assertEqual(record.by_gene, 'IGHJ4.01_IGHJ4.02')
+        # No '-' in the parsed gene name, so allele_col1/2 carry an empty prefix.
+        self.assertEqual((record.allele_col1, record.allele_col2), ('_IGHJ4.01', '_IGHJ4.02'))
         # recorded as a path relative to ds_dir (same rewrite the sample genotype field gets)
         self.assertEqual(record.file, 'samples/P/P_S1_S2/' + os.path.basename(self.tree.haplotype_file))
 
@@ -542,6 +542,18 @@ class RepertoireHappyPath(RepertoireBuildCase):
         self.assertEqual(sorted(seen), sorted(EXPECTED_GENE_FREQUENCIES))
         for key, value in EXPECTED_GENE_FREQUENCIES.items():
             self.assertAlmostEqual(seen[key], value, delta=1e-9)
+
+    def test_legacy_star_alleles_are_parsed_from_the_file_listing(self):
+        legacy_filename = 'P_S1_S2_gene-IGHJ4*01_IGHJ4*02_haplotype.tsv'
+
+        with patch.object(genotypes_module.os, 'listdir', return_value=[legacy_filename]):
+            genotypes_module.process_haplotypes_and_stats(
+                self.tree.ds_dir, 'Human', 'IGH', self.session)
+
+        relative_path = 'samples/P/P_S1_S2/' + legacy_filename
+        record = self.session.query(HaplotypesFile).filter_by(file=relative_path).one()
+        self.assertEqual(record.by_gene, 'IGHJ4*01_IGHJ4*02')
+        self.assertEqual((record.allele_col1, record.allele_col2), ('_IGHJ4*01', '_IGHJ4*02'))
 
 
 # ----------------------------------------------------------------------- failure paths ---

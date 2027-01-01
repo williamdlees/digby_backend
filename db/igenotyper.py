@@ -17,9 +17,6 @@ class GeneParsingException(Exception):
     pass
 
 
-annotation_records = {}
-
-
 def read_csv(filename):
     with open(filename, 'r') as fi:
         return list(csv.DictReader(fi))
@@ -67,7 +64,8 @@ def get_gene_type(label):
 # TODO - Simplify the schema by merging Feature and Sequence. See ../../notes on genomic schema.txt
 
 
-def process_genomic_record(session, dataset_dir, sample, annotation_file, reference_features, bam_path):
+def process_genomic_record(session, dataset_dir, sample, annotation_file, reference_features, bam_path,
+                           annotation_records):
     print(f"Importing sample {sample.sample_name}")
 
     if annotation_file not in annotation_records:
@@ -117,10 +115,7 @@ def process_genomic_record(session, dataset_dir, sample, annotation_file, refere
 
     sample_af_name = f"{sample.sample_name}.csv"
 
-    if len(rows) < len(annotation_records[annotation_file]):
-        write_csv(os.path.join(sample_path, sample_af_name), rows)
-    else:
-        shutil.copy(annotation_file, os.path.join(sample_path, sample_af_name))
+    write_csv(os.path.join(sample_path, sample_af_name), rows)
 
     sample.annotation_path = '/'.join((study_name, sample.sample_name, sample_af_name))
 

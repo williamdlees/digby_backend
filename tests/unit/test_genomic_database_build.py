@@ -79,26 +79,22 @@ silently in production:
      DataPro), each Sample and each Patient commits its own unit of work inside process_study, so an
      invalid later row still leaves earlier subjects and samples stored -- but rows pending in the
      session at the moment of the failure are discarded rather than committed.
-  3. db.igenotyper.annotation_records is keyed by the config-relative annotation path rather than by
-     dataset, so a second build in one process silently reuses the first dataset's rows even though its
-     own annotation file describes something else. Every build in this module snapshots and restores
-     that cache; test_annotation_record_cache_is_not_dataset_scoped pins the leak itself.
-  4. Reference-track features are named '<locus><feature-name><gene-suffix>*<sha256[:4]>' from BED
+  3. Reference-track features are named '<locus><feature-name><gene-suffix>*<sha256[:4]>' from BED
      coordinates converted to 1-based by read_bed_file (+ sense), so the fixture's 6000..7000 lands as
      start 6001 / end 7000. The GENE track emits two rows per gene ('gene' and 'mRNA'), while a
      subfeature track emits one row whose feature_level is 'gene' and whose type is the IMGT name.
-  5. Reference_assemblies are processed in the order dataset.yml lists them -- PyYAML writes sorted keys,
+  4. Reference_assemblies are processed in the order dataset.yml lists them -- PyYAML writes sorted keys,
      so that is alphabetical rather than author order -- but reference_features is reassigned per
      assembly, so only the last one processed's coordinate dict survives into study processing, and
      gene-level features are then created against it for every declared assembly -- a second
      declaration whose tracks are keyed under its own name therefore kills the build with a KeyError
      instead of reporting that two assemblies disagree.
-  6. A gapped V region in an annotation record overwrites Sequence.sequence with the dotted string, so
+  5. A gapped V region in an annotation record overwrites Sequence.sequence with the dotted string, so
      stored allele sequence is not always ungapped -- and add_alias_sets can then no longer match it.
-  7. Sequence.type is derived from the record name rather than from any declared region: find_type() reads
+  6. Sequence.type is derived from the record name rather than from any declared region: find_type() reads
      name[3] as the gene letter, and update_genomic_ref() then forces every entry of dataset 'IGHC' to
      C-REGION whatever its name says -- so a mislabelled constant sequence is accepted silently.
-  8. find_or_create_tissuepro() writes cell_species_label into the cell_species_id column, so the id
+  7. find_or_create_tissuepro() writes cell_species_label into the cell_species_id column, so the id
      column holds a name.
 
 """
@@ -111,6 +107,7 @@ import shutil
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest.mock import call, patch
 
 import yaml
 from sqlalchemy import create_engine, inspect as sa_inspect, text
@@ -298,7 +295,7 @@ def bed_tracks():
 
 
 def second_assembly_tracks():
-    """A second declared assembly's tracks, keyed under its own name so quirk 5 can be observed."""
+    """A second declared assembly's tracks, keyed under its own name so quirk 4 can be observed."""
 
     return [
         ('ighB_REGION.bed', 'IGHB', [('IGHV3-20', 1100, 1290)]),
@@ -337,6 +334,11 @@ def read_split_annotation(path):
     with open(path, newline='', encoding='utf-8') as fh:
         reader = csv.DictReader(fh)
         return sorted(row['vdjbase_allele'] for row in reader if row['vdjbase_allele'])
+
+
+def read_annotation_records(path):
+    with open(path, newline='', encoding='utf-8') as fh:
+        return list(csv.DictReader(fh))
 
 
 def sample_annotation_path(root, sample):
@@ -488,7 +490,7 @@ class GenomicBuildCase(unittest.TestCase):
         shutil.rmtree(self._tmp_root, ignore_errors=True)
 
     def build(self, mode=None, metadata_mutate=None, dataset_mutate=None, reference_extra_entries=(),
-              extra_assembly=False, root=None, rows_override=None, prepare=None, manage_cache=True):
+              extra_assembly=False, root=None, rows_override=None, prepare=None):
         """Build the database and return the outcome instead of raising.
 
         `ok` is True when create_dataset returned normally; otherwise `error` holds (exception type,
@@ -501,9 +503,7 @@ class GenomicBuildCase(unittest.TestCase):
                                    annotation file differs while every other input stays identical
           prepare(root, tree)      mutate the written tree just before the build (adding or removing a
                                    file that create_dataset itself would not write)
-          root                     dataset directory to build into; defaults to this test's temporary root
-          manage_cache             False leaves db.igenotyper.annotation_records untouched, which is what
-                                   a second build in one process actually sees (quirk 3)"""
+          root                     dataset directory to build into; defaults to this test's temporary root"""
 
         target = root or self._tmp_root
         mode = mode or self.MODE
@@ -518,12 +518,6 @@ class GenomicBuildCase(unittest.TestCase):
 
         if prepare:
             prepare(target, tree)
-
-        # db.igenotyper.annotation_records is keyed by the relative path 'annotation.csv', not by dataset
-        # (quirk 3), so a later build in this process would otherwise reuse an earlier dataset's rows.
-        saved_cache = dict(db.igenotyper.annotation_records) if manage_cache else {}
-        if manage_cache:
-            db.igenotyper.annotation_records.clear()
 
         output = io.StringIO()
         error = None
@@ -540,12 +534,6 @@ class GenomicBuildCase(unittest.TestCase):
         except Exception as exc:  # anything create_dataset does not catch (quirk 1)
             error = (type(exc).__name__, str(exc))
 
-        # Put back whatever was cached before the build, so tests stay order-independent; a test that
-        # passes manage_cache=False instead wants to observe what a second build really sees.
-        if manage_cache:
-            db.igenotyper.annotation_records.clear()
-            db.igenotyper.annotation_records.update(saved_cache)
-
         return SimpleNamespace(tree=tree, ok=error is None, error=error, output=output.getvalue())
 
     def open_reader(self, result):
@@ -553,8 +541,8 @@ class GenomicBuildCase(unittest.TestCase):
 
         engine = create_engine('sqlite:///' + os.path.join(result.tree.root, 'db.sqlite3'))
         session = sessionmaker(bind=engine)()
-        self.addCleanup(session.close)
         self.addCleanup(engine.dispose)
+        self.addCleanup(session.close)
         return session
 
     @staticmethod
@@ -692,7 +680,7 @@ class GenomicHappyPath(GenomicBuildCase):
         self.assertEqual((j_allele.sequence, j_allele.type), (J_SEQUENCE, 'J-REGION'))
         self.assertEqual(d_allele.functional, 'Functional')
 
-        # quirk 7: find_type reads name[3] as the gene letter, so the constant gene is typed 'C-REGION' only
+        # quirk 6: find_type reads name[3] as the gene letter, so the constant gene is typed 'C-REGION' only
         # because of how its name happens to be laid out -- nothing validates that against the record
         self.assertEqual(sequences['IGHCH'].type, 'C-REGION')
         self.assertFalse(sequences['IGHCH'].novel)
@@ -756,7 +744,7 @@ class GenomicHappyPath(GenomicBuildCase):
         self.assertEqual({sample.seq_protocol_id for sample in samples.values()}, {seqprotocol.id})
         self.assertEqual({sample.data_pro_id for sample in samples.values()}, {datapro.id})
 
-        # quirk 8: find_or_create_tissuepro writes the label into the id column, so cell_species_id
+        # quirk 7: find_or_create_tissuepro writes the label into the id column, so cell_species_id
         # reads as a name; tissue is never carried onto the row at all, only its label and processing ID
         self.assertEqual((tissuepro.cell_species_id, tissuepro.cell_species_label), ('Homo sapiens', 'Homo sapiens'))
         self.assertEqual((tissuepro.tissue_label, tissuepro.tissue_processing), ('blood', 'TP1'))
@@ -785,7 +773,7 @@ class GenomicHappyPath(GenomicBuildCase):
         session = self.open_reader(self.result)
         sequences = {sequence.name: sequence for sequence in session.query(Sequence).all()}
 
-        dotted = sequences['IGHV3-20*DOTTED']  # quirk 6: create_features writes row['V-REGION'] back
+        dotted = sequences['IGHV3-20*DOTTED']  # quirk 5: create_features writes row['V-REGION'] back
         self.assertTrue(dotted.novel)
         self.assertIn('.', dotted.sequence, 'the gapped V region should have been stored as reported')
         self.assertEqual(dotted.gapped_sequence, GAPPED_V_SEQUENCE)
@@ -815,7 +803,7 @@ class GenomicHappyPath(GenomicBuildCase):
         # read_bed_file converts BED coordinates to 1-based, so the fixture's 6000..7000 lands as
         # 6001..7000. add_gene_level_features writes a GENE track entry twice (once as 'gene', once as
         # 'mRNA'), and both rows carry the same parent_id, which is the counter value rather than the
-        # feature's own id -- see quirk 4.
+        # feature's own id -- see quirk 3.
         constant = sorted((feature.feature, feature.start, feature.end, feature.parent_id)
                           for feature in gene_features if feature.name == 'IGHCH')
         self.assertEqual(constant, [('gene', 6001, 7000, 6), ('mRNA', 6001, 7000, 6)])
@@ -1047,7 +1035,7 @@ class GenomicBuildFailures(GenomicBuildCase):
         self.assertIn('IGHV3-20*DOTTED', sequences)
 
     def test_conflicting_assembly_declarations_are_not_reconciled(self):
-        # quirk 5: reference_features is reassigned per declared assembly, so the gene-level feature pass sees
+        # quirk 4: reference_features is reassigned per declared assembly, so the gene-level feature pass sees
         # only the last declaration's coordinate dict -- and a second declaration whose tracks are keyed under its
         # own name makes that key simply absent, which add_gene_level_features then raises on.
         result = self.build(extra_assembly=True)
@@ -1063,14 +1051,9 @@ class GenomicBuildFailures(GenomicBuildCase):
         # is there: reference state and no gene-level features, samples or MiAIRR rows at all.
         self.assertEqual(self.data_row_counts(session), {'details': 1, 'gene': 5, 'sequence': 4})
 
-    def test_annotation_record_cache_is_not_dataset_scoped(self):
-        # quirk 3: two datasets with different annotation files, built back to back in one process, share
-        # db.igenotyper.annotation_records because its key is the config-relative path 'annotation.csv'
+    def test_annotation_record_cache_is_scoped_to_build_and_reloads_changed_source(self):
         first_root = self._tmp_root
         second_root = os.path.join(first_root, 'dataset-b')
-        # manage_cache=False leaves whatever the last build cached behind, so put the module back to a clean
-        # cache too: a test that runs after this one would otherwise read dataset B's rows (quirk 3)
-        self.addCleanup(db.igenotyper.annotation_records.clear)
 
         dataset_a_rows = records_for_subject(annotation_rows(MODE_ASM), 'SUB01') + [
             annotation_row('SUB01', 'IGHV3-20*AONLY', 'IGHV3-20', 'V-REGION', V_SEQUENCE, '86M')]
@@ -1079,52 +1062,65 @@ class GenomicBuildFailures(GenomicBuildCase):
             return records_for_subject(annotation_rows(mode), 'SUB02') + \
                    records_for_subject(annotation_rows(mode), 'SUB03')
 
-        dataset_b_alleles = sorted(row[ANNOT_COLS.index('vdjbase_allele')] for row in dataset_b_annotation(MODE_ASM))
+        # Each build reads its own annotation.csv once and reuses that parsed source across its samples.
+        with patch.object(db.igenotyper, 'read_csv', wraps=db.igenotyper.read_csv) as read_annotation:
+            first = self.build(root=first_root, rows_override=lambda mode: dataset_a_rows)
+            second = self.build(root=second_root, rows_override=dataset_b_annotation)
+        self.assertTrue(first.ok, first.error)
+        self.assertTrue(second.ok, second.error)
+        self.assertEqual(read_annotation.call_args_list, [call('annotation.csv'), call('annotation.csv')])
 
-        # Build against dataset A first, then dataset B, whose annotation file describes S2 and S3 only
-        self.build(root=first_root, rows_override=lambda mode: dataset_a_rows, manage_cache=False)
-        second = self.build(root=second_root, rows_override=dataset_b_annotation, manage_cache=False)
+        first_reader = self.open_reader(first)
+        first_samples = {sample.sample_id: sample for sample in first_reader.query(Sample).all()}
+        self.assertTrue(annotation_file_exists(first_root, first_samples['S1']))
+        first_sample_annotation = sample_annotation_path(first_root, first_samples['S1'])
+        self.assertEqual(
+            read_annotation_records(first_sample_annotation),
+            read_annotation_records(os.path.join(first_root, 'annotation.csv')),
+            'when every source row matches S1, its exported annotation must contain all source records',
+        )
 
-        session = self.open_reader(second)
-        samples = {sample.sample_id: sample for sample in session.query(Sample).all()}
+        reader = self.open_reader(second)
+        samples = {sample.sample_id: sample for sample in reader.query(Sample).all()}
 
-        # Dataset B's S1 matched dataset A's stale cached rows -- same subject, same project -- and because
-        # the cache held exactly as many records as that match returned, process_genomic_record took its
-        # whole-file-copy branch. So S1's split file is a copy of dataset B's own annotation.csv while the
-        # alleles actually ingested for it are dataset A's; only S1 matched, since B's rows describe S2 and
-        # S3, which the cache never saw.
-        self.assertEqual(samples['S1'].annotation_path, 'SYN_P1/SYN_P1_I1_S1/SYN_P1_I1_S1.csv')
-        self.assertEqual(sorted(sample_annotation_alleles(second_root, samples['S1'])), dataset_b_alleles,
-                         'the split file is a copy of the whole annotation file, not the cached subset')
-
-        stored_s1 = {sequence.name for sequence in samples['S1'].sequences}
-        self.assertIn('IGHV3-20*AONLY', stored_s1, 'dataset A cached rows should have been ingested into dataset B')
-        self.assertNotIn('IGHV3-20*DOTTED', stored_s1, 'dataset B described records the cache never matched')
-
-        for sample_id in ('S2', 'S3'):
-            self.assertTrue(samples[sample_id].annotation_path.endswith('missing.html'),
-                            '%s should have been routed to the placeholder: got %r'
-                            % (sample_id, samples[sample_id].annotation_path))
-            self.assertEqual(list(samples[sample_id].sequences), [], 'nothing was ingested for %s' % sample_id)
+        self.assertTrue(samples['S1'].annotation_path.endswith('missing.html'))
+        self.assertEqual(list(samples['S1'].sequences), [])
+        self.assertEqual(sorted(sample_annotation_alleles(second_root, samples['S2'])), ['IGHV2-7*XNEW'])
+        self.assertEqual(sorted(sample_annotation_alleles(second_root, samples['S3'])), ['IGHV3-20*DOTTED'])
+        self.assertEqual({sequence.name for sequence in samples['S2'].sequences}, {'IGHV2-7*XNEW'})
+        self.assertEqual({sequence.name for sequence in samples['S3'].sequences}, {'IGHV3-20*DOTTED'})
 
         source_alleles = read_split_annotation(os.path.join(second_root, 'annotation.csv'))
         self.assertNotIn('IGHV3-20*AONLY', source_alleles, "dataset B's own annotation file has no such allele")
 
-        # With the cache cleared, the same build only ingests what its own annotation file describes: no row
-        # matches either filter for S1, so create_dataset falls back to writing missing.html for it.
-        db.igenotyper.annotation_records.clear()
-        fresh = self.build(root=second_root, rows_override=dataset_b_annotation, manage_cache=False)
-        fresh_samples = {sample.sample_id: sample for sample in self.open_reader(fresh).query(Sample).all()}
-        self.assertEqual(sorted(fresh_samples), ['S1', 'S2', 'S3'])
+        # Release the open SQLite reader before create_dataset removes and recreates this database path.
+        reader_engine = reader.bind
+        reader.close()
+        reader_engine.dispose()
 
-        self.assertTrue(annotation_file_exists(second_root, fresh_samples['S1']),
+        def changed_dataset_b_annotation(mode):
+            rows = dataset_b_annotation(mode)
+            for row in rows:
+                if row[ANNOT_COLS.index('subject')] == 'SUB02':
+                    row[ANNOT_COLS.index('vdjbase_allele')] = 'IGHV2-7*XREBUILT'
+            return rows
+
+        with patch.object(db.igenotyper, 'read_csv', wraps=db.igenotyper.read_csv) as read_annotation:
+            rebuilt = self.build(root=second_root, rows_override=changed_dataset_b_annotation)
+        self.assertTrue(rebuilt.ok, rebuilt.error)
+        self.assertEqual(read_annotation.call_args_list, [call('annotation.csv')])
+
+        rebuilt_reader = self.open_reader(rebuilt)
+        rebuilt_samples = {sample.sample_id: sample for sample in rebuilt_reader.query(Sample).all()}
+        self.assertEqual(sorted(rebuilt_samples), ['S1', 'S2', 'S3'])
+        self.assertTrue(annotation_file_exists(second_root, rebuilt_samples['S1']),
                         'the annotation file describes no records for S1, so missing.html should exist')
-        self.assertTrue(fresh_samples['S1'].annotation_path.endswith('missing.html'),
-                        'S1 should have been routed to the placeholder: got %r' % (fresh_samples['S1'].annotation_path,))
-        # and the samples that its own file does describe still get their real split files
-        self.assertEqual(sorted(sample_annotation_alleles(second_root, fresh_samples['S2'])), ['IGHV2-7*XNEW'],
-                         'dataset B describes no records for S2 beyond its own novel allele')
-        counts = self.data_row_counts(self.open_reader(fresh))
-        # Reference set only, plus the novel alleles its own file describes for S2 and S3: nothing came of S1
+        self.assertTrue(rebuilt_samples['S1'].annotation_path.endswith('missing.html'))
+        self.assertEqual(sorted(sample_annotation_alleles(second_root, rebuilt_samples['S2'])), ['IGHV2-7*XREBUILT'])
+        self.assertEqual(sorted(sample_annotation_alleles(second_root, rebuilt_samples['S3'])), ['IGHV3-20*DOTTED'])
+        rebuilt_s2 = {sequence.name for sequence in rebuilt_samples['S2'].sequences}
+        self.assertIn('IGHV2-7*XREBUILT', rebuilt_s2)
+        self.assertNotIn('IGHV2-7*XNEW', rebuilt_s2)
+        counts = self.data_row_counts(rebuilt_reader)
         self.assertEqual(counts['sequence'], 6)
         self.assertEqual(counts['sample_sequence'], 2, 'only S2 and S3 describe any allele')

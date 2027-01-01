@@ -99,6 +99,7 @@ import csv
 import inspect
 import json
 import os
+import posixpath
 import unittest
 import warnings
 import zipfile
@@ -1095,16 +1096,28 @@ class GenomicSampleInfoTests(DownloadReportFixture):
         populated = {key: value for key, value in rows[0].items() if value not in ('', None)}
         # The annotation path is rewritten to an absolute STATIC_LINK URL; the link itself is config, so it
         # is asserted through that config value rather than hardcoded into this file.
-        expected_annotation = os.path.join(backend.app.config['STATIC_LINK'], *genomic_sample_tree(locus),
-                                           ANNOTATION_FILE)
+        expected_annotation = posixpath.join(backend.app.config['STATIC_LINK'], *genomic_sample_tree(locus),
+                                             ANNOTATION_FILE)
         self.assertEqual(populated, {'sample_name': 'G001', 'annotation_path': expected_annotation,
                                      'patient_name': 'P_G1', 'study_name': 'DIGBY_STUDY',
                                      'dataset': locus})
 
-    def test_a_recorded_http_annotation_path_is_left_as_it_is(self):
-        url = f'http://example.com/{Path(ANNOTATION_FILE).name}'
-        path, rows = self.export('IGH_GEN_HTTP', {'G001': {'annotation_path': url}})
-        self.assertEqual(rows[0]['annotation_path'], url)
+    def test_local_annotation_and_contig_paths_use_url_separators(self):
+        locus = 'IGH_GEN_MIXED_PATHS'
+        paths = {'annotation_path': r'samples_G001\annotation/mixed.csv',
+                 'contig_bam_path': r'contigs/G001\assembly.bam'}
+        path, rows = self.export(locus, {'G001': paths})
+        url_root = posixpath.join(backend.app.config['STATIC_LINK'], *genomic_sample_tree(locus))
+        self.assertEqual(rows[0]['annotation_path'], f'{url_root}/samples_G001/annotation/mixed.csv')
+        self.assertEqual(rows[0]['contig_bam_path'], f'{url_root}/contigs/G001/assembly.bam')
+
+    def test_recorded_absolute_http_paths_are_left_as_they_are(self):
+        annotation_url = f'http://example.com/{Path(ANNOTATION_FILE).name}'
+        contig_url = 'https://example.com/contigs/G001/assembly.bam'
+        path, rows = self.export('IGH_GEN_HTTP', {'G001': {'annotation_path': annotation_url,
+                                                           'contig_bam_path': contig_url}})
+        self.assertEqual(rows[0]['annotation_path'], annotation_url)
+        self.assertEqual(rows[0]['contig_bam_path'], contig_url)
 
     def test_a_missing_annotation_path_is_exported_as_an_empty_cell(self):
         # find_genomic_samples logs the missing value and blanks it; the CSV must not carry 'None' or an
@@ -1114,6 +1127,7 @@ class GenomicSampleInfoTests(DownloadReportFixture):
         self.assertEqual(populated, {'sample_name': 'G001', 'patient_name': 'P_G1',
                                      'study_name': 'DIGBY_STUDY', 'dataset': 'IGH_GEN_NULL'})
         self.assertEqual(rows[0]['annotation_path'], '')
+        self.assertEqual(rows[0]['contig_bam_path'], '')
 
     def test_dataset_is_a_declared_column_on_the_genomic_side(self):
         # The counterpart to the repertoire pin in RepertoireSampleInfoTests, so the asymmetry is visible
