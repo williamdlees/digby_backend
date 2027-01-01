@@ -17,6 +17,11 @@ type' on the single-sample route and 'No such type' on the all-samples route -- 
 for a bad URL parameter. Both routes now reject an unsupported dataset type with 400 and
 'dataset type not valid', like the rest of API v1.
 
+Issue #127 normalized the last divergent message: the all-subjects genotype route answered an
+unsupported dataset type with 'invalid dataset type' while the other six routes answered
+'dataset type not valid'. Both genotype routes are covered here as well, so this suite pins the
+message across all seven dataset-type checks in the module.
+
 This module covers that validation contract plus the parts of it that must not move with it:
 
 * Rejected input is answered with 400 and the route's existing message -- 'dataset type not
@@ -184,6 +189,38 @@ class InvalidInputStatusTests(unittest.TestCase):
             all_samples_path = f'/{INVALID_TYPE}/all_samples_metadata/{SCIENTIFIC_NAME_IN_URL}/IGH'
             responses = [(self.client.get(f'/api/v1{single_path}'), single_path),
                          (self.client.get(f'/api/v1{all_samples_path}'), all_samples_path)]
+
+        for response, url in responses:
+            with self.subTest(url=url):
+                self.assert_rejected(response, DATASET_TYPE_NOT_VALID)
+
+        # The type never selects a branch, so no client was attempted and nothing was
+        # logged as a server error.
+        for client_call in client_calls:
+            self.assertEqual(client_call.call_count, 0)
+        self.assertEqual(log.call_count, 0)
+
+    def test_unsupported_dataset_type_on_genotype_routes_is_a_client_error(self):
+        # Issue #127: the all-subjects genotype route was the only API v1 route answering an
+        # unsupported dataset type with a message other than 'dataset type not valid'. Both
+        # genotype routes reject the type ahead of any client work, and the message is pinned
+        # here so this suite covers all seven dataset-type checks in the module.
+        with contextlib.ExitStack() as stack:
+            log = stack.enter_context(patch.object(backend.app.logger, 'exception'))
+            stack.enter_context(patch.object(open_api, 'genomic_dbs', self.registry()))
+
+            # Reaching either client would mean the type had been accepted, so each genotype
+            # client is mocked to fail loudly and then asserted never to have been called.
+            rejected_call = AssertionError('unsupported dataset type reached a client')
+            clients = [open_api.genomic.GenotypeApi, open_api.vdjbase.GenotypeApi,
+                       open_api.genomic.AllSubjectsGenotypeApi, open_api.vdjbase.AllSubjectsGenotypeApi]
+            client_calls = [stack.enter_context(patch.object(client, 'get', side_effect=rejected_call))
+                            for client in clients]
+
+            genotype_path = f'/{INVALID_TYPE}/subject_genotype/{SCIENTIFIC_NAME_IN_URL}/S1'
+            all_subjects_path = f'/{INVALID_TYPE}/all_subjects_genotype/{SCIENTIFIC_NAME_IN_URL}'
+            responses = [(self.client.get(f'/api/v1{genotype_path}'), genotype_path),
+                         (self.client.get(f'/api/v1{all_subjects_path}'), all_subjects_path)]
 
         for response, url in responses:
             with self.subTest(url=url):

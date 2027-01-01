@@ -55,7 +55,6 @@ SCIENTIFIC_NAME_IN_URL = 'Homo%20sapiens'
 INVALID_TYPE = 'metagenomics'
 
 DATASET_TYPE_NOT_VALID = 'dataset type not valid'
-INVALID_DATASET_TYPE = 'invalid dataset type'
 
 JSON = 'application/json'
 
@@ -234,7 +233,7 @@ class DatasetTypeRejectionTests(unittest.TestCase):
                 (self.client.get(f'/api/v1/{INVALID_TYPE}/subject_genotype/Example/S1'),
                  400, DATASET_TYPE_NOT_VALID),
                 (self.client.get(f'/api/v1/{INVALID_TYPE}/all_subjects_genotype/Example'),
-                 400, INVALID_DATASET_TYPE),
+                 400, DATASET_TYPE_NOT_VALID),
                 (self.client.get(f'/api/v1/{INVALID_TYPE}/sample_metadata/Example/IGH/S1'),
                  400, DATASET_TYPE_NOT_VALID),
                 (self.client.get(f'/api/v1/{INVALID_TYPE}/all_samples_metadata/Example/IGH'),

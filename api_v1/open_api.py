@@ -279,7 +279,8 @@ def get_all_subjects_genotype(type, species):
         return error_jsonify("species not found", 400)
 
     if type not in ['genomic', 'airrseq']:
-        return error_jsonify("invalid dataset type", 400)
+        # Issue #127: normalized to the message the other six dataset-type checks return.
+        return error_jsonify("dataset type not valid", 400)
 
     try:
         # The two dataset types name their all-subjects clients the same way; ``type`` is
