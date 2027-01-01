@@ -9,8 +9,11 @@ declared ``application/json``. Clients that honour ``Content-Type`` (strict JSON
 some HTTP libraries, ``fetch`` wrappers that check the type before parsing) could not read
 the first group at all.
 
-Error bodies now go through ``custom_jsonify`` like the validation handler's, so the whole
-namespace agrees on one content type for the error envelope. This module pins that:
+Every error body is now built by ``error_jsonify``, so the whole namespace agrees on one
+content type for the error envelope. That helper encodes the envelope itself rather than
+calling ``custom_jsonify`` -- the failure it answers may be a serialization failure, and
+issue #84 requires the stable body to survive the encoder failing -- but the content type
+it declares is the same one. This module pins that:
 
 * Every error route -- rejected client input (400) and unexpected failures (500) -- answers
   ``application/json`` with the same single-key ``{"message": ...}`` envelope.

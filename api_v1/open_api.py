@@ -56,15 +56,16 @@ def error_jsonify(message, status_code):
     """Build a (response, status) pair carrying the API's single-key error envelope.
 
     Issue #114: error bodies used to be returned as the JSON string from
-    ``ErrorResponse(...).model_dump_json()``, which Flask declares ``text/html``, so a
-    client could not tell this envelope from the ``application/json`` one
-    ``handle_model_validation_errors`` produced. Both now answer ``application/json``,
-    and only the status and the message vary: the envelope is always ``{"message": ...}``.
+    ``ErrorResponse(...).model_dump_json()``, which Flask declares ``text/html``, while
+    ``handle_model_validation_errors`` answered the very same envelope as
+    ``application/json``. Both now declare ``application/json``, and only the status and
+    the message vary: the envelope is always ``{"message": ...}``.
 
     The envelope is encoded here rather than through :func:`custom_jsonify` on purpose.
-    A generic handler runs after something else failed, so it must not depend on the
-    encoder that just failed to produce its stable body -- the #84 contract that a
-    serialization failure is answered rather than escaping the view.
+    The failure being answered may itself be a serialization failure, and the #84
+    contract -- that such a failure is answered with this stable envelope instead of
+    escaping the view -- is pinned by a test that mocks ``custom_jsonify`` wholesale.
+    Encoding the envelope directly keeps it independent of the encoder it reports on.
     """
     return json_response(ErrorResponse(message=message).model_dump()), status_code
 
