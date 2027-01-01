@@ -235,20 +235,15 @@ def get_sample_genotype(type, species, subject):
         return error_jsonify("dataset type not valid", 400)
 
     try:
-        if type == "genomic":
-            genotype_list = genomic.GenotypeApi(Resource)
-            genotype_list = genotype_list.get(species, subject)
+        # The two dataset types name their genotype clients the same way; ``type`` is
+        # validated above, so the selection below always resolves.
+        genotype_client = genomic.GenotypeApi if type == "genomic" else vdjbase.GenotypeApi
+        genotype_response = genotype_client(Resource).get(species, subject)
 
-        elif type == "airrseq":
-            genotype_list = vdjbase.GenotypeApi(Resource)
-            genotype_list = genotype_list.get(species, subject)
-
-        if not genotype_list or not genotype_list[0]:
+        if not genotype_response or not genotype_response[0]:
             return error_jsonify("Subject not found", 400)
 
-        set = genotype_list[0]['GenotypeSet']
-
-        genotype_set = GenotypeSet(**set)
+        genotype_set = GenotypeSet(**genotype_response[0]['GenotypeSet'])
         return genotype_set.model_dump_json(), 200
 
     except ValidationError:
@@ -272,21 +267,18 @@ def get_all_subjects_genotype(type, species):
         return error_jsonify("invalid dataset type", 400)
 
     try:
-        if type == "genomic":
-            genotype_list = genomic.AllSubjectsGenotypeApi(Resource)
-            genotype_list = genotype_list.get(species)
+        # The two dataset types name their all-subjects clients the same way; ``type`` is
+        # validated above, so the selection below always resolves.
+        genotype_client = genomic.AllSubjectsGenotypeApi if type == "genomic" else vdjbase.AllSubjectsGenotypeApi
+        genotype_response = genotype_client(Resource).get(species)
 
-        elif type == "airrseq":
-            genotype_list = vdjbase.AllSubjectsGenotypeApi(Resource)
-            genotype_list = genotype_list.get(species)
-
-        if not genotype_list or not genotype_list[0]:
+        if not genotype_response or not genotype_response[0]:
             return error_jsonify("Subject not found", 400)
 
-        sets = genotype_list[0]
-        sets = [GenotypeClassListItem(subject_name=s['subject_name'], genotypeSet=s['GenotypeSet']) for s in sets]
+        genotype_list = [GenotypeClassListItem(subject_name=s['subject_name'], genotypeSet=s['GenotypeSet'])
+                         for s in genotype_response[0]]
 
-        return AllSubjectsGenotypeResponse(genotype_class_list=sets).model_dump_json(), 200
+        return AllSubjectsGenotypeResponse(genotype_class_list=genotype_list).model_dump_json(), 200
 
     except ValidationError:
         raise
