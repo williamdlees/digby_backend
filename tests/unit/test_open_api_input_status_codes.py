@@ -164,12 +164,9 @@ class InvalidInputStatusTests(unittest.TestCase):
         self.assertEqual(log.call_count, 0)
 
     def test_unsupported_dataset_type_on_sample_metadata_routes_is_a_client_error(self):
-        # Issue #116: both sample-metadata routes dispatch on dataset type through a fallback
-        # branch that answered an unsupported type with 500 -- 'invalid dataset type' on the
-        # single-sample route and 'No such type' on the all-samples route. The type is now
-        # rejected like the dataset-type checks on the species, datasets and subjects routes.
-        # The species resolves first through common_lookup, so the rejection below is the
-        # dataset type's, not the species'.
+        # Issue #116, as the module docstring describes: on both routes the type is rejected
+        # ahead of any client work. The species resolves first through common_lookup, so the
+        # rejection asserted below is the dataset type's, not the species'.
         with contextlib.ExitStack() as stack:
             log = stack.enter_context(patch.object(backend.app.logger, 'exception'))
             stack.enter_context(patch.object(open_api, 'genomic_dbs', self.registry()))
@@ -199,11 +196,10 @@ class InvalidInputStatusTests(unittest.TestCase):
         self.assertEqual(log.call_count, 0)
 
     def test_valid_dataset_types_on_sample_metadata_routes_are_unchanged(self):
-        # Issue #116 must not move the success path: both dataset types still select their
-        # clients on both routes and assemble the document. The assembly rules themselves --
-        # including that unexpected failures on these routes stay 500 with the stable #83
-        # messages -- are pinned by test_sample_metadata_assembly.py; what this pins is that
-        # the type check lets both valid types through.
+        # The #116 guard must not close on a valid type: both types still select their clients on
+        # both routes and assemble a document. The assembly rules themselves -- including that
+        # unexpected failures stay 500 with the stable #83 messages -- are pinned by
+        # test_sample_metadata_assembly.py; what this pins is only that both types get through.
         row = metadata_row()
 
         with contextlib.ExitStack() as stack:

@@ -298,18 +298,13 @@ def get_sample_metadata(type, species, dataset, sample):
     if not species:
         return error_jsonify("species not found", 400)
 
-    if type == "genomic":
-        # The two dataset types name their single-sample clients differently; on the
-        # genomic side it is SubjectInfoApi, which returns one sample row per request
-        # (issue #80).
-        api_class = genomic.SubjectInfoApi
-    elif type == "airrseq":
-        api_class = vdjbase.SampleInfoApi
-    else:
-        # Issue #116: an unsupported dataset type is rejected client input (#47 approved
-        # 400), not a server error. The message matches the dataset-type checks used
-        # elsewhere in API v1 rather than this branch's previous wording.
+    if type not in ['genomic', 'airrseq']:
+        # Issue #116: rejected client input is a client error (#47 approved 400), not a server error.
         return error_jsonify("dataset type not valid", 400)
+
+    # The two dataset types name their single-sample clients differently; on the genomic side it
+    # is SubjectInfoApi, which returns one sample row per request (issue #80).
+    api_class = genomic.SubjectInfoApi if type == "genomic" else vdjbase.SampleInfoApi
 
     try:
         sample_info = api_class(Resource).get(species, dataset, sample)
@@ -341,15 +336,11 @@ def get_all_samples_metadata(type, species, dataset):
     if not species:
         return error_jsonify("species not found", 400)
 
-    if type == "genomic":
-        api_class = genomic.AllSamplesInfoApi
-    elif type == "airrseq":
-        api_class = vdjbase.AllSamplesInfoApi
-    else:
-        # Issue #116: an unsupported dataset type is rejected client input (#47 approved
-        # 400), not a server error. The message matches the dataset-type checks used
-        # elsewhere in API v1 rather than this branch's previous wording.
+    if type not in ['genomic', 'airrseq']:
+        # Issue #116: rejected client input is a client error (#47 approved 400), not a server error.
         return error_jsonify("dataset type not valid", 400)
+
+    api_class = genomic.AllSamplesInfoApi if type == "genomic" else vdjbase.AllSamplesInfoApi
 
     try:
         sample_info = api_class(Resource).get(species, dataset)

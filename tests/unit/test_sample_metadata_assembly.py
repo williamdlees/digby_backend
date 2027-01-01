@@ -416,11 +416,10 @@ class SampleMetadataEndpointTests(unittest.TestCase):
                           'SubjectB_STUDY001_IGH, IGK_R0001'])
 
     def test_invalid_dataset_type_is_rejected(self):
-        # Issue #116: an unsupported dataset type is rejected client input, so both routes
-        # answer 400 with the message the dataset-type checks elsewhere in API v1 use.
-        # These branches used to answer 500 with 'invalid dataset type' (single-sample)
-        # and 'No such type' (all-samples). The full 400-vs-500 contract for these routes
-        # is pinned by tests/unit/test_open_api_input_status_codes.py.
+        # Issue #116: an unsupported dataset type is rejected client input, so both routes answer
+        # 400 with 'dataset type not valid'. The full 400-versus-500 contract for these routes,
+        # including the messages these branches used to answer with, is pinned by
+        # tests/unit/test_open_api_input_status_codes.py.
         with patch.object(open_api, 'common_lookup', return_value='Example'):
             single = self.client.get('/api/v1/metagenomics/sample_metadata/Example/IGH/S1')
             all_samples = self.client.get('/api/v1/metagenomics/all_samples_metadata/Example/IGH')
