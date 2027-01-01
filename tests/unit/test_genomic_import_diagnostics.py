@@ -22,10 +22,18 @@ That keeps this suite independent of the file-based dataset fixtures in test_gen
 the end-to-end build suite pins the corrected sex message at build level there.
 """
 
+import json
 import unittest
 from types import SimpleNamespace
 
-from db.genomic_maint import ImportException, create_sample, create_subject, required_fields
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from db.genomic_db import Base
+from db.genomic_maint import (
+    ImportException, create_sample, create_study, create_subject, find_or_create_seqprotocol,
+    find_or_create_tissuepro, required_fields,
+)
 
 # An ontology id carrying a colon, so the species parse succeeds silently and the raise under test is
 # reached through the sex branch rather than through an unrelated warning or failure.
@@ -75,6 +83,72 @@ class SampleOntologyMessageTests(unittest.TestCase):
                       message)
         self.assertNotIn('template_amount_unit', message,
                          'the seqprotocol copy-paste must not name template_amount_unit here')
+
+
+class MetadataJsonValidationTests(unittest.TestCase):
+
+    def test_ontology_fields_reject_non_scalar_values(self):
+        ontology = '{"id": "NCIT:1", "label": "valid"}'
+        cases = [
+            ('study_type', 'study type', 'study'),
+            ('species', 'species', 'patient'),
+            ('age_unit', 'age_unit', 'patient'),
+            ('disease_diagnosis', 'disease_diagnosis', 'patient'),
+            ('tissue', 'tissue', 'tissuepro'),
+            ('cell_species', 'cell_species', 'tissuepro'),
+            ('cell_subset', 'cell_subset', 'tissuepro'),
+            ('template_amount_unit', 'template_amount_unit', 'seqprotocol'),
+            ('collection_time_point_relative_unit', 'collection_time_point_relative_unit', 'sample'),
+        ]
+        invalid_values = [
+            {'id': 'NCIT:1', 'label': ['invalid']},
+            {'id': ['NCIT:1'], 'label': 'invalid'},
+            {'id': 'NCIT:1', 'label': {}},
+            {'id': 42, 'label': 'invalid'},
+            {'id': 'NCIT:1'},
+            ['NCIT:1'],
+            None,
+        ]
+        for field, display, group in cases:
+            for value in invalid_values:
+                with self.subTest(field=field, value=value):
+                    row = {key: '' for key in required_fields[group]}
+                    row.update(study_type=ontology, species=ontology, tissue=ontology, sex='FEMALE')
+                    row[field] = json.dumps(value)
+                    with self.assertRaisesRegex(ImportException, f'{display} is not a valid ontology object'):
+                        if group == 'study':
+                            create_study(None, 'P', required_fields, row)
+                        elif group == 'patient':
+                            create_subject(None, SimpleNamespace(study_name='P'), 'P_I1', row)
+                        elif group == 'tissuepro':
+                            find_or_create_tissuepro(None, [], row)
+                        elif group == 'seqprotocol':
+                            find_or_create_seqprotocol(None, [], row)
+                        else:
+                            create_sample(None, None, None, 'P_I1_S1', None, None, None, row, '', '')
+
+    def test_keywords_reject_non_lists_and_non_string_items(self):
+        for value in ['"IGH"', '{}', '["IGH", {}]', '[1]', 'true']:
+            with self.subTest(value=value):
+                row = {key: '' for key in required_fields['study']}
+                row.update(study_type='{"id": "NCIT:1", "label": "valid"}', keywords_study=value)
+                with self.assertRaisesRegex(ImportException, 'keywords_study is not a valid JSON list'):
+                    create_study(None, 'P', required_fields, row)
+
+    def test_valid_keywords_and_nullable_ontology_values_are_stored(self):
+        engine = create_engine('sqlite:///:memory:')
+        self.addCleanup(engine.dispose)
+        Base.metadata.create_all(engine)
+        row = {key: '' for key in required_fields['study']}
+        row['study_type'] = '{"id": null, "label": null}'
+        with Session(engine) as session:
+            for value, expected in [('["IGH", "synthetic"]', 'IGH, synthetic'), ('null', ''), ('[]', ''), ('', '')]:
+                with self.subTest(value=value):
+                    row['keywords_study'] = value
+                    study = create_study(session, 'P', required_fields, row)
+                    self.assertIsNone(study.study_type_id)
+                    self.assertIsNone(study.study_type_label)
+                    self.assertEqual(study.keywords_study, expected)
 
 
 if __name__ == '__main__':

@@ -184,6 +184,20 @@ def check_required_fields(fields, row):
             f'Error - metadata attributes missing: {",".join(list(required_fields[fields] - set(list(row.keys()))))}')
 
 
+def parse_ontology(value, field):
+    try:
+        ontology = json.loads(value)
+    except (json.JSONDecodeError, TypeError) as e:
+        raise ImportException(f'Error - {field} is not a valid ontology object: {e}') from e
+
+    if (not isinstance(ontology, dict) or
+            any(key not in ontology or (ontology[key] is not None and not isinstance(ontology[key], str))
+                for key in ('id', 'label'))):
+        raise ImportException(
+            f'Error - {field} is not a valid ontology object: id and label must be strings or null.')
+    return ontology['id'], ontology['label']
+
+
 def process_study(dataset_dir, reference_features, session, study, study_name, reference_set_version):
     study_obj = None
     tissuepros = []
@@ -250,14 +264,9 @@ def create_subject(session, study_obj, subject_name, row):
 
     row['synthetic'] = 'F' in row['synthetic'].upper()
 
-    try:
-        species_rec = json.loads(row['species'])
-        species_id = species_rec['id']
-        species_label = species_rec['label']
-    except json.JSONDecodeError:
-        raise ImportException('Error - species is not a valid ontology object.')
+    species_id, species_label = parse_ontology(row['species'], 'species')
 
-    if species_label and not species_id or ':' not in species_id:
+    if (species_label and not species_id) or (species_id is not None and ':' not in species_id):
         print(f'Invalid species ID. for {species_label} id {species_id}')
 
     row['sex'] = row['sex'].upper()
@@ -279,14 +288,9 @@ def create_subject(session, study_obj, subject_name, row):
     except ValueError:
         raise ImportException('Error - age_min and age_max must be numeric.')
 
-    try:
-        age_unit_id = age_unit_label = None
-        if row['age_unit']:
-            age_unit_rec = json.loads(row['age_unit'])
-            age_unit_id = age_unit_rec['id']
-            age_unit_label = age_unit_rec['label']
-    except json.JSONDecodeError as e:
-        raise ImportException(f'Error - age_unit is not a valid ontology object: {e}')
+    age_unit_id = age_unit_label = None
+    if row['age_unit']:
+        age_unit_id, age_unit_label = parse_ontology(row['age_unit'], 'age_unit')
 
     if (age_unit_label and not age_unit_id) or (age_unit_label and age_unit_id and ':' not in age_unit_id):
         print(f'Error - invalid age_unit ID. for {age_unit_label} id {age_unit_id}')
@@ -309,14 +313,9 @@ def create_subject(session, study_obj, subject_name, row):
             elif stype.lower() == 'father':
                 father_in_study = sub
 
-    try:
-        disease_diagnosis_id = disease_diagnosis_label = None
-        if row['disease_diagnosis']:
-            disease_rec = json.loads(row['disease_diagnosis'])
-            disease_diagnosis_id = disease_rec['id']
-            disease_diagnosis_label = disease_rec['label']
-    except json.JSONDecodeError:
-        raise ImportException('Error - disease_diagnosis is not a valid ontology object.')
+    disease_diagnosis_id = disease_diagnosis_label = None
+    if row['disease_diagnosis']:
+        disease_diagnosis_id, disease_diagnosis_label = parse_ontology(row['disease_diagnosis'], 'disease_diagnosis')
 
     if (disease_diagnosis_label and not disease_diagnosis_id) or (disease_diagnosis_label and disease_diagnosis_id
                                                                   and ':' not in disease_diagnosis_id):
@@ -363,20 +362,20 @@ def create_subject(session, study_obj, subject_name, row):
 def create_study(session, study_name, required_fields, row):
     check_required_fields('study', row)
 
-    try:
-        type_rec = json.loads(row['study_type'])
-        study_type_id = type_rec['id']
-        study_type_label = type_rec['label']
-    except json.JSONDecodeError as e:
-        raise ImportException(f'Error - study type is not a valid ontology object: {e}')
+    study_type_id, study_type_label = parse_ontology(row['study_type'], 'study type')
 
-    if study_type_label and not study_type_id or ':' not in study_type_id:
+    if (study_type_label and not study_type_id) or (study_type_id is not None and ':' not in study_type_id):
         print(f'Error - invalid study_type ID. for {study_type_label} id {study_type_id}')
 
     try:
         if row['keywords_study']:
             keywords_study = json.loads(row['keywords_study'])
-            keywords_study = ', '.join(keywords_study)
+            if keywords_study is None:
+                keywords_study = ''
+            elif not isinstance(keywords_study, list) or not all(isinstance(item, str) for item in keywords_study):
+                raise ImportException('Error - keywords_study is not a valid JSON list of strings.')
+            else:
+                keywords_study = ', '.join(keywords_study)
         else:
             keywords_study = ''
     except json.JSONDecodeError as e:
@@ -414,13 +413,8 @@ def find_or_create_tissuepro(session, tissuepros, row):
 
     tissuepro_dict = {k: v for k, v in row.items() if k in required_fields['tissuepro']}
 
-    try:
-        type_rec = json.loads(row['tissue'])
-        tissuepro_dict['tissue_id'] = type_rec['id']
-        tissuepro_dict['tissue_label'] = type_rec['label']
-        del tissuepro_dict['tissue']
-    except json.JSONDecodeError as e:
-        raise ImportException(f'Error - tissue is not a valid ontology object: {e}')
+    tissuepro_dict['tissue_id'], tissuepro_dict['tissue_label'] = parse_ontology(row['tissue'], 'tissue')
+    del tissuepro_dict['tissue']
 
     if (tissuepro_dict['tissue_label']
             and not tissuepro_dict['tissue_id']) or (tissuepro_dict['tissue_label'] and tissuepro_dict['tissue_id']
@@ -428,15 +422,11 @@ def find_or_create_tissuepro(session, tissuepros, row):
         print(
             f"Error - invalid tissue ID. for tissue {tissuepro_dict['tissue_label']} id {tissuepro_dict['tissue_id']}")
 
-    try:
-        tissuepro_dict['cell_species_id'] = tissuepro_dict['cell_species_label'] = None
-        if row['cell_species']:
-            type_rec = json.loads(row['cell_species'])
-            tissuepro_dict['cell_species_id'] = type_rec['id']
-            tissuepro_dict['cell_species_label'] = type_rec['label']
-        del tissuepro_dict['cell_species']
-    except json.JSONDecodeError as e:
-        raise ImportException(f'Error - cell_species is not a valid ontology object: {e}')
+    tissuepro_dict['cell_species_id'] = tissuepro_dict['cell_species_label'] = None
+    if row['cell_species']:
+        tissuepro_dict['cell_species_id'], tissuepro_dict['cell_species_label'] = parse_ontology(
+            row['cell_species'], 'cell_species')
+    del tissuepro_dict['cell_species']
 
     if (tissuepro_dict['cell_species_label']
             and not tissuepro_dict['cell_species_id']) or (tissuepro_dict['cell_species_label']
@@ -446,15 +436,11 @@ def find_or_create_tissuepro(session, tissuepros, row):
             f"Error - invalid cell_species ID. for {tissuepro_dict['cell_species_label']} id {tissuepro_dict['cell_species_id']}"
         )
 
-    try:
-        tissuepro_dict['cell_subset_id'] = tissuepro_dict['cell_subset_label'] = None
-        if row['cell_subset']:
-            type_rec = json.loads(row['cell_subset'])
-            tissuepro_dict['cell_subset_id'] = type_rec['id']
-            tissuepro_dict['cell_subset_label'] = type_rec['label']
-        del tissuepro_dict['cell_subset']
-    except json.JSONDecodeError as e:
-        raise ImportException(f'Error - cell_subset is not a valid ontology object: {e}')
+    tissuepro_dict['cell_subset_id'] = tissuepro_dict['cell_subset_label'] = None
+    if row['cell_subset']:
+        tissuepro_dict['cell_subset_id'], tissuepro_dict['cell_subset_label'] = parse_ontology(
+            row['cell_subset'], 'cell_subset')
+    del tissuepro_dict['cell_subset']
 
     if (tissuepro_dict['cell_subset_label']
             and not tissuepro_dict['cell_subset_id']) or (tissuepro_dict['cell_subset_label']
@@ -497,15 +483,11 @@ def find_or_create_seqprotocol(session, seqprotocols, row):
 
     seqprotocol_dict = {k: v for k, v in row.items() if k in required_fields['seqprotocol']}
 
-    try:
-        seqprotocol_dict['template_amount_unit_id'] = seqprotocol_dict['template_amount_unit_label'] = None
-        if row['template_amount_unit']:
-            type_rec = json.loads(row['template_amount_unit'])
-            seqprotocol_dict['template_amount_unit_id'] = type_rec['id']
-            seqprotocol_dict['template_amount_unit_label'] = type_rec['label']
-        del seqprotocol_dict['template_amount_unit']
-    except json.JSONDecodeError as e:
-        raise ImportException(f'Error - template_amount_unit is not a valid ontology object: {e}')
+    seqprotocol_dict['template_amount_unit_id'] = seqprotocol_dict['template_amount_unit_label'] = None
+    if row['template_amount_unit']:
+        seqprotocol_dict['template_amount_unit_id'], seqprotocol_dict['template_amount_unit_label'] = parse_ontology(
+            row['template_amount_unit'], 'template_amount_unit')
+    del seqprotocol_dict['template_amount_unit']
 
     if (seqprotocol_dict['template_amount_unit_label'] and not seqprotocol_dict['template_amount_unit_id']) or (
             seqprotocol_dict['template_amount_unit_label'] and seqprotocol_dict['template_amount_unit_id']
@@ -580,15 +562,11 @@ def create_sample(session, study, patient, sample_name, tissuepro, seqprotocol, 
                   annotation_reference):
     check_required_fields('sample', row)
 
-    try:
-        row['collection_time_point_relative_unit_id'] = row['collection_time_point_relative_unit_label'] = None
-        if row['collection_time_point_relative_unit']:
-            type_rec = json.loads(row['collection_time_point_relative_unit'])
-            row['collection_time_point_relative_unit_id'] = type_rec['id']
-            row['collection_time_point_relative_unit_label'] = type_rec['label']
-        del row['collection_time_point_relative_unit']
-    except json.JSONDecodeError as e:
-        raise ImportException(f'Error - collection_time_point_relative_unit is not a valid ontology object: {e}')
+    row['collection_time_point_relative_unit_id'] = row['collection_time_point_relative_unit_label'] = None
+    if row['collection_time_point_relative_unit']:
+        row['collection_time_point_relative_unit_id'], row['collection_time_point_relative_unit_label'] = parse_ontology(
+            row['collection_time_point_relative_unit'], 'collection_time_point_relative_unit')
+    del row['collection_time_point_relative_unit']
 
     if (row['collection_time_point_relative_unit_label'] and not row['collection_time_point_relative_unit_id']) or (
             row['collection_time_point_relative_unit_label'] and row['collection_time_point_relative_unit_id']
