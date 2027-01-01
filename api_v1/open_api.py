@@ -234,21 +234,29 @@ def get_sample_genotype(type, species, subject):
     if type not in ['genomic', 'airrseq']:
         return error_jsonify("dataset type not valid", 400)
 
-    if type == "genomic":
-        genotype_list = genomic.GenotypeApi(Resource)
-        genotype_list = genotype_list.get(species, subject)
+    try:
+        if type == "genomic":
+            genotype_list = genomic.GenotypeApi(Resource)
+            genotype_list = genotype_list.get(species, subject)
 
-    elif type == "airrseq":
-        genotype_list = vdjbase.GenotypeApi(Resource)
-        genotype_list = genotype_list.get(species, subject)
+        elif type == "airrseq":
+            genotype_list = vdjbase.GenotypeApi(Resource)
+            genotype_list = genotype_list.get(species, subject)
 
-    if not genotype_list or not genotype_list[0]:
-        return error_jsonify("Subject not found", 400)
+        if not genotype_list or not genotype_list[0]:
+            return error_jsonify("Subject not found", 400)
 
-    set = genotype_list[0]['GenotypeSet']
+        set = genotype_list[0]['GenotypeSet']
 
-    genotype_set = GenotypeSet(**set)
-    return genotype_set.model_dump_json(), 200
+        genotype_set = GenotypeSet(**set)
+        return genotype_set.model_dump_json(), 200
+
+    except ValidationError:
+        raise
+    except Exception:
+        # Issue #115: log server-side; a stable message keeps exception text out of the body.
+        current_app.logger.exception('Error reading the genotype')
+        return error_jsonify('Unable to read genotype', 500)
 
 
 @api_bp.route('/<type>/all_subjects_genotype/<species>', methods=['GET'])
@@ -263,21 +271,29 @@ def get_all_subjects_genotype(type, species):
     if type not in ['genomic', 'airrseq']:
         return error_jsonify("invalid dataset type", 400)
 
-    if type == "genomic":
-        genotype_list = genomic.AllSubjectsGenotypeApi(Resource)
-        genotype_list = genotype_list.get(species)
+    try:
+        if type == "genomic":
+            genotype_list = genomic.AllSubjectsGenotypeApi(Resource)
+            genotype_list = genotype_list.get(species)
 
-    elif type == "airrseq":
-        genotype_list = vdjbase.AllSubjectsGenotypeApi(Resource)
-        genotype_list = genotype_list.get(species)
+        elif type == "airrseq":
+            genotype_list = vdjbase.AllSubjectsGenotypeApi(Resource)
+            genotype_list = genotype_list.get(species)
 
-    if not genotype_list or not genotype_list[0]:
-        return error_jsonify("Subject not found", 400)
+        if not genotype_list or not genotype_list[0]:
+            return error_jsonify("Subject not found", 400)
 
-    sets = genotype_list[0]
-    sets = [GenotypeClassListItem(subject_name=s['subject_name'], genotypeSet=s['GenotypeSet']) for s in sets]
+        sets = genotype_list[0]
+        sets = [GenotypeClassListItem(subject_name=s['subject_name'], genotypeSet=s['GenotypeSet']) for s in sets]
 
-    return AllSubjectsGenotypeResponse(genotype_class_list=sets).model_dump_json(), 200
+        return AllSubjectsGenotypeResponse(genotype_class_list=sets).model_dump_json(), 200
+
+    except ValidationError:
+        raise
+    except Exception:
+        # Issue #115: log server-side; a stable message keeps exception text out of the body.
+        current_app.logger.exception('Error listing subject genotypes')
+        return error_jsonify('Unable to list subject genotypes', 500)
 
 
 @api_bp.route('/<type>/sample_metadata/<species>/<dataset>/<sample>', methods=['GET'])
