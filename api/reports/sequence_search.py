@@ -208,8 +208,7 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
         output_path = make_output_file('csv')
         simple.write_csv(output_path, doc)
 
-    # The attachment name follows the artefact that was written, not the format that was requested:
-    # the 'xls' format is written as comma-separated text, so it is named .csv (issue #94). Reading
-    # the extension back off output_path is what keeps the declared name and the bytes it claims
-    # from drifting apart the way the hardcoded '.csv' once named an HTML report a spreadsheet.
+    # Issue #94: the attachment is named after the artefact that was written, not the format that was
+    # requested — the 'xls' format is written as comma-separated text, so it is named .csv. Reading the
+    # extension back off output_path keeps the declared name and the bytes from drifting apart.
     return send_report(output_path, format, 'sequence_search' + os.path.splitext(output_path)[1])

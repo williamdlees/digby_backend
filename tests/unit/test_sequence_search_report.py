@@ -910,8 +910,7 @@ class SequenceSearchOutputTests(SequenceSearchFixture):
         # document. Asserting both keeps the pairing a contract instead of a coincidence.
         with open(self.artefact(xls_result)) as fo:
             self.assertEqual(fo.readline().strip(), ','.join(CSV_HEADER))
-        with open(self.artefact(html_result)) as fo:
-            self.assertTrue(fo.read().startswith('<html>'))
+        self.assertTrue(self.html_doc(html_result).startswith('<html>'))
 
     def test_spreadsheet_carries_real_row_content(self):
         db = self.repertoire_dataset()
