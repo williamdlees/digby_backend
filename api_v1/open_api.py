@@ -25,6 +25,12 @@ from schema.models import Enum, date, Ontology, ErrorResponse, SpeciesResponse, 
 # leave empty. Anything else is left as-is rather than guessing.
 PRIMITIVE_DEFAULTS = {bool: False, int: 0, float: 0.0, str: '', list: [], dict: {}}
 
+# Issue #127: the seven dataset-type checks below share one accepted list and one rejection
+# message. They used to drift apart -- one route answered 'invalid dataset type' while the
+# other six answered 'dataset type not valid' -- so the values live here, once.
+VALID_DATASET_TYPES = ['genomic', 'airrseq']
+DATASET_TYPE_NOT_VALID = 'dataset type not valid'
+
 api_bp = Blueprint('api_v1', __name__)
 
 
@@ -115,9 +121,9 @@ def common_lookup(binomial):
 @handle_model_validation_errors
 def get_species(type):
     """Get species list based on type."""
-    if type not in ['genomic', 'airrseq']:
+    if type not in VALID_DATASET_TYPES:
         # Issue #111: rejected client input is a client error (#47 approved 400), not a server error.
-        return error_jsonify("dataset type not valid", 400)
+        return error_jsonify(DATASET_TYPE_NOT_VALID, 400)
 
     species_list = []
     ontology_list = []
@@ -147,9 +153,9 @@ def get_species(type):
 @handle_model_validation_errors
 def get_species_datasets(type, species):
     """Get datasets for a species based on type."""
-    if type not in ['genomic', 'airrseq']:
+    if type not in VALID_DATASET_TYPES:
         # Issue #111: rejected client input is a client error (#47 approved 400), not a server error.
-        return error_jsonify("dataset type not valid", 400)
+        return error_jsonify(DATASET_TYPE_NOT_VALID, 400)
 
     dataset_list = []
     lookup_dbs = genomic_dbs if type == "genomic" else vdjbase_dbs
@@ -183,11 +189,11 @@ def get_subject_datasets(type, species, dataset):
         # Issue #111: an unresolved species token is rejected input, like the dataset-type checks.
         return error_jsonify("species not found", 400)
 
-    if type not in ['genomic', 'airrseq']:
+    if type not in VALID_DATASET_TYPES:
         # Issue #117: rejected client input is a client error (#47 approved 400), not a server error.
         # The dispatch below has no fallback branch, so an unsupported type would fall through
         # both of them and return None from the view.
-        return error_jsonify("dataset type not valid", 400)
+        return error_jsonify(DATASET_TYPE_NOT_VALID, 400)
 
     if type == "genomic":
         try:
@@ -246,8 +252,8 @@ def get_sample_genotype(type, species, subject):
     if not species:
         return error_jsonify("species not found", 400)
 
-    if type not in ['genomic', 'airrseq']:
-        return error_jsonify("dataset type not valid", 400)
+    if type not in VALID_DATASET_TYPES:
+        return error_jsonify(DATASET_TYPE_NOT_VALID, 400)
 
     try:
         # The two dataset types name their genotype clients the same way; ``type`` is
@@ -278,9 +284,10 @@ def get_all_subjects_genotype(type, species):
     if not species:
         return error_jsonify("species not found", 400)
 
-    if type not in ['genomic', 'airrseq']:
-        # Issue #127: normalized to the message the other six dataset-type checks return.
-        return error_jsonify("dataset type not valid", 400)
+    if type not in VALID_DATASET_TYPES:
+        # Issue #127: this route used to answer 'invalid dataset type'; the message is now
+        # the shared DATASET_TYPE_NOT_VALID all seven dataset-type checks return.
+        return error_jsonify(DATASET_TYPE_NOT_VALID, 400)
 
     try:
         # The two dataset types name their all-subjects clients the same way; ``type`` is
@@ -314,9 +321,9 @@ def get_sample_metadata(type, species, dataset, sample):
     if not species:
         return error_jsonify("species not found", 400)
 
-    if type not in ['genomic', 'airrseq']:
+    if type not in VALID_DATASET_TYPES:
         # Issue #116: rejected client input is a client error (#47 approved 400), not a server error.
-        return error_jsonify("dataset type not valid", 400)
+        return error_jsonify(DATASET_TYPE_NOT_VALID, 400)
 
     # The two dataset types name their single-sample clients differently; on the genomic side it
     # is SubjectInfoApi, which returns one sample row per request (issue #80).
@@ -352,9 +359,9 @@ def get_all_samples_metadata(type, species, dataset):
     if not species:
         return error_jsonify("species not found", 400)
 
-    if type not in ['genomic', 'airrseq']:
+    if type not in VALID_DATASET_TYPES:
         # Issue #116: rejected client input is a client error (#47 approved 400), not a server error.
-        return error_jsonify("dataset type not valid", 400)
+        return error_jsonify(DATASET_TYPE_NOT_VALID, 400)
 
     api_class = genomic.AllSamplesInfoApi if type == "genomic" else vdjbase.AllSamplesInfoApi
 
