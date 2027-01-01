@@ -41,10 +41,13 @@ did contain the sequence. Issue #37 fixed line 63 to lower() as its genomic sibl
 uppercase regression tests below pin that behaviour; they fail against the pre-fix code, so the fix
 is verified rather than assumed.
 
-Attachment name: send_report's third argument is only attachment metadata, but a hardcoded '.csv'
-named an HTML report as a spreadsheet (and made the xls branch claim '.xls' while writing CSV
-bytes). Sibling reports derive the extension from their output ('%s_allele_appearance.xls' vs
-'.pdf'), so this one now returns f'sequence_search.{format}'.
+Attachment name: send_report's third argument is only attachment metadata, but it is what the client
+receives as the download name, so it has to agree with the bytes written. A hardcoded '.csv' named an
+HTML report as a spreadsheet, and f'sequence_search.{format}' then repeated the mistake on the other
+side by claiming '.xls' while writing comma-separated text. Issue #94 settled the direction (name the
+artefact '.csv' and leave the CSV writer alone), so the extension now follows the artefact rather than
+the requested format: 'sequence_search.html' and 'sequence_search.csv'. test_attachment_names_
+match_the_bytes_written pins both the names and the content each one claims.
 
 Scores that are not exactly representable as written floats are never compared by value. A
 truncated candidate aligns with end-gap penalties and scored 7.5000000000000036 rather than 7.5;
@@ -878,9 +881,12 @@ class SequenceSearchOutputTests(SequenceSearchFixture):
         samples = seed_repertoire_subject(db, [sample_name])
         link_rep_allele(db, make_allele(db, make_gene(db, 'IGHV3-20'), allele_name, appears=7), samples[sample_name])
 
-    def test_attachment_names_reflect_the_requested_format(self):
-        # A hardcoded '.csv' named an HTML report as a spreadsheet. Sibling reports derive the
-        # extension from their output ('%s_allele_appearance.xls' vs '.pdf').
+    def test_attachment_names_match_the_bytes_written(self):
+        # Issue #94: the attachment name has to describe the artefact's content, not the format the
+        # caller asked for. A hardcoded '.csv' once named an HTML report a spreadsheet; naming the
+        # CSV-written 'xls' branch '.xls' is the same defect on the other side. The maintainer chose
+        # to name that artefact '.csv' and leave the CSV writer alone, which is what the sibling CSV
+        # reports already do (allele_support, novel_samples, novel_haplotypes all return '.csv').
         db = self.repertoire_dataset()
         self.seed_exact_match(db)
         rep_samples = [sample_dict()]
@@ -892,12 +898,20 @@ class SequenceSearchOutputTests(SequenceSearchFixture):
             'xls', 'Human', [], [], ['IGH'], rep_samples, params)
 
         self.assertEqual(html_result['filename'], 'sequence_search.html')
-        self.assertEqual(xls_result['filename'], 'sequence_search.xls')
+        self.assertEqual(xls_result['filename'], 'sequence_search.csv')
         self.assertEqual((html_result['status'], xls_result['status']), ('ok', 'ok'))
         for result in (html_result, xls_result):
             # The url is the configured link plus the report basename, so the file send_report points
             # at exists on disk under OUTPUT_PATH.
             self.assertTrue(result['url'].endswith(os.path.basename(self.artefact(result))))
+
+        # A name is only honest if the bytes carry it: the 'xls' artefact opens as comma-separated
+        # text under the declared CSV header rather than as a workbook, and the HTML artefact as a
+        # document. Asserting both keeps the pairing a contract instead of a coincidence.
+        with open(self.artefact(xls_result)) as fo:
+            self.assertEqual(fo.readline().strip(), ','.join(CSV_HEADER))
+        with open(self.artefact(html_result)) as fo:
+            self.assertTrue(fo.read().startswith('<html>'))
 
     def test_spreadsheet_carries_real_row_content(self):
         db = self.repertoire_dataset()

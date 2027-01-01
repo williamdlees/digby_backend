@@ -1,5 +1,7 @@
 # Sequence search for AIRR-seq and genomic samples
 
+import os
+
 from werkzeug.exceptions import BadRequest
 from api.reports.report_utils import make_output_file, collate_samples, chunk_list, collate_gen_samples, splitlines, chunks
 from api.reports.reports import send_report
@@ -206,4 +208,8 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
         output_path = make_output_file('csv')
         simple.write_csv(output_path, doc)
 
-    return send_report(output_path, format, f'sequence_search.{format}')
+    # The attachment name follows the artefact that was written, not the format that was requested:
+    # the 'xls' format is written as comma-separated text, so it is named .csv (issue #94). Reading
+    # the extension back off output_path is what keeps the declared name and the bytes it claims
+    # from drifting apart the way the hardcoded '.csv' once named an HTML report a spreadsheet.
+    return send_report(output_path, format, 'sequence_search' + os.path.splitext(output_path)[1])
