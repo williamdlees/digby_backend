@@ -33,6 +33,21 @@ def json_response(body):
     return Response(json.dumps(body, indent=4), mimetype='application/json')
 
 
+def model_json_response(model):
+    """Serve a pydantic model's ``model_dump_json()`` bytes as ``application/json``.
+
+    Issue #126: success bodies used to be returned as the bare JSON *string* from
+    ``model_dump_json()``, which Flask declares ``text/html`` -- the same defect #114
+    fixed for the error envelopes. The body stays exactly the bytes ``model_dump_json()``
+    produced and only the declared content type changes: routing these documents through
+    :func:`custom_jsonify` instead would re-encode them (``json.dumps`` with ``indent=4``
+    and the encoder's own enum/date handling), which changes the body. The explicit
+    mimetype is therefore the route, with :func:`json_response` and :func:`custom_jsonify`
+    as the namespace's only other way to declare ``application/json``.
+    """
+    return Response(model.model_dump_json(), mimetype='application/json')
+
+
 def custom_jsonify(obj):
     """Custom JSON encoder for special object types."""
 
@@ -118,7 +133,8 @@ def get_species(type):
     species_response_obj = SpeciesResponse(species=ontology_list)
 
     try:
-        return species_response_obj.model_dump_json(), 200
+        # Issue #126: the document bytes are unchanged; only the declared content type moves.
+        return model_json_response(species_response_obj), 200
     except ValidationError:
         raise
     except Exception:
@@ -148,7 +164,8 @@ def get_species_datasets(type, species):
 
     dataset_response = DatasetsResponse(datasets=dataset_list)
     try:
-        return dataset_response.model_dump_json(), 200
+        # Issue #126: the document bytes are unchanged; only the declared content type moves.
+        return model_json_response(dataset_response), 200
     except ValidationError:
         raise
     except Exception:
@@ -189,7 +206,8 @@ def get_subject_datasets(type, species, dataset):
                                                      dataset=sample['dataset'])
                 dataset_list.append(subject_dataset_obj)
             subject_dataset_response_obj = SubjectDatasetResponse(subject_datasets=dataset_list)
-            return subject_dataset_response_obj.model_dump_json(), 200
+            # Issue #126: the document bytes are unchanged; only the declared content type moves.
+            return model_json_response(subject_dataset_response_obj), 200
 
         except ValidationError:
             raise
@@ -212,7 +230,8 @@ def get_subject_datasets(type, species, dataset):
                                                      dataset=sample['dataset'])
                 dataset_list.append(subject_dataset_obj)
             subject_dataset_response_obj = SubjectDatasetResponse(subject_datasets=dataset_list)
-            return subject_dataset_response_obj.model_dump_json(), 200
+            # Issue #126: the document bytes are unchanged; only the declared content type moves.
+            return model_json_response(subject_dataset_response_obj), 200
 
         except ValidationError:
             raise
@@ -244,7 +263,8 @@ def get_sample_genotype(type, species, subject):
             return error_jsonify("Subject not found", 400)
 
         genotype_set = GenotypeSet(**genotype_response[0]['GenotypeSet'])
-        return genotype_set.model_dump_json(), 200
+        # Issue #126: the document bytes are unchanged; only the declared content type moves.
+        return model_json_response(genotype_set), 200
 
     except ValidationError:
         raise
@@ -278,7 +298,8 @@ def get_all_subjects_genotype(type, species):
         genotype_list = [GenotypeClassListItem(subject_name=s['subject_name'], genotypeSet=s['GenotypeSet'])
                          for s in genotype_response[0]]
 
-        return AllSubjectsGenotypeResponse(genotype_class_list=genotype_list).model_dump_json(), 200
+        # Issue #126: the document bytes are unchanged; only the declared content type moves.
+        return model_json_response(AllSubjectsGenotypeResponse(genotype_class_list=genotype_list)), 200
 
     except ValidationError:
         raise
