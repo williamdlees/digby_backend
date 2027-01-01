@@ -416,14 +416,19 @@ class SampleMetadataEndpointTests(unittest.TestCase):
                           'SubjectB_STUDY001_IGH, IGK_R0001'])
 
     def test_invalid_dataset_type_is_rejected(self):
+        # Issue #116: an unsupported dataset type is rejected client input, so both routes
+        # answer 400 with the message the dataset-type checks elsewhere in API v1 use.
+        # These branches used to answer 500 with 'invalid dataset type' (single-sample)
+        # and 'No such type' (all-samples). The full 400-vs-500 contract for these routes
+        # is pinned by tests/unit/test_open_api_input_status_codes.py.
         with patch.object(open_api, 'common_lookup', return_value='Example'):
             single = self.client.get('/api/v1/metagenomics/sample_metadata/Example/IGH/S1')
             all_samples = self.client.get('/api/v1/metagenomics/all_samples_metadata/Example/IGH')
 
-        self.assertEqual(single.status_code, 500)
-        self.assertEqual(single.get_json(force=True)['message'], 'invalid dataset type')
-        self.assertEqual(all_samples.status_code, 500)
-        self.assertEqual(all_samples.get_json(force=True)['message'], 'No such type')
+        self.assertEqual(single.status_code, 400)
+        self.assertEqual(single.get_json(force=True)['message'], 'dataset type not valid')
+        self.assertEqual(all_samples.status_code, 400)
+        self.assertEqual(all_samples.get_json(force=True)['message'], 'dataset type not valid')
 
     def test_genomic_single_sample_route_builds_the_same_document_as_airrseq(self):
         # Issue #80: the genomic single-sample branch now reaches for the client that

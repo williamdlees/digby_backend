@@ -306,7 +306,10 @@ def get_sample_metadata(type, species, dataset, sample):
     elif type == "airrseq":
         api_class = vdjbase.SampleInfoApi
     else:
-        return error_jsonify(str("invalid dataset type"), 500)
+        # Issue #116: an unsupported dataset type is rejected client input (#47 approved
+        # 400), not a server error. The message matches the dataset-type checks used
+        # elsewhere in API v1 rather than this branch's previous wording.
+        return error_jsonify("dataset type not valid", 400)
 
     try:
         sample_info = api_class(Resource).get(species, dataset, sample)
@@ -343,7 +346,10 @@ def get_all_samples_metadata(type, species, dataset):
     elif type == "airrseq":
         api_class = vdjbase.AllSamplesInfoApi
     else:
-        return error_jsonify(str("No such type"), 500)
+        # Issue #116: an unsupported dataset type is rejected client input (#47 approved
+        # 400), not a server error. The message matches the dataset-type checks used
+        # elsewhere in API v1 rather than this branch's previous wording.
+        return error_jsonify("dataset type not valid", 400)
 
     try:
         sample_info = api_class(Resource).get(species, dataset)

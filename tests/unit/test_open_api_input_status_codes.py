@@ -11,6 +11,12 @@ on ``type`` with no fallback branch, so an unsupported type fell through both br
 returned None, and Flask answered a server error. The route now rejects an unsupported dataset
 type with 400 and 'dataset type not valid', like the species and datasets routes.
 
+Issue #116 extended the same contract to both sample-metadata routes: their dataset-type dispatch
+did have a fallback branch, but it answered an unsupported type with HTTP 500 -- 'invalid dataset
+type' on the single-sample route and 'No such type' on the all-samples route -- blaming the server
+for a bad URL parameter. Both routes now reject an unsupported dataset type with 400 and
+'dataset type not valid', like the rest of API v1.
+
 This module covers that validation contract plus the parts of it that must not move with it:
 
 * Rejected input is answered with 400 and the route's existing message -- 'dataset type not
@@ -41,6 +47,9 @@ from tests.support import load_app
 backend = load_app()
 
 from api_v1 import open_api  # noqa: E402
+# The assembly suite builds the one well-formed metadata row from the real select list; the
+# valid-case test below reuses it rather than duplicating those keys.
+from tests.unit.test_sample_metadata_assembly import metadata_row  # noqa: E402
 
 #: A dataset type these routes reject, and the scientific name they accept. Species tokens are
 #: resolved through ``common_lookup``, so the registry key 'Human' is not an accepted substitute
@@ -153,6 +162,83 @@ class InvalidInputStatusTests(unittest.TestCase):
         self.assertEqual(genomic_client.call_count, 0)
         self.assertEqual(airrseq_client.call_count, 0)
         self.assertEqual(log.call_count, 0)
+
+    def test_unsupported_dataset_type_on_sample_metadata_routes_is_a_client_error(self):
+        # Issue #116: both sample-metadata routes dispatch on dataset type through a fallback
+        # branch that answered an unsupported type with 500 -- 'invalid dataset type' on the
+        # single-sample route and 'No such type' on the all-samples route. The type is now
+        # rejected like the dataset-type checks on the species, datasets and subjects routes.
+        # The species resolves first through common_lookup, so the rejection below is the
+        # dataset type's, not the species'.
+        with contextlib.ExitStack() as stack:
+            log = stack.enter_context(patch.object(backend.app.logger, 'exception'))
+            stack.enter_context(patch.object(open_api, 'genomic_dbs', self.registry()))
+
+            # Reaching any of the four clients would mean the type had been accepted, so each
+            # route's clients are mocked to fail loudly and then asserted never to have been
+            # called.
+            rejected_call = AssertionError('unsupported dataset type reached a client')
+            clients = [open_api.genomic.SubjectInfoApi, open_api.vdjbase.SampleInfoApi,
+                       open_api.genomic.AllSamplesInfoApi, open_api.vdjbase.AllSamplesInfoApi]
+            client_calls = [stack.enter_context(patch.object(client, 'get', side_effect=rejected_call))
+                            for client in clients]
+
+            single_path = f'/{INVALID_TYPE}/sample_metadata/{SCIENTIFIC_NAME_IN_URL}/IGH/S1'
+            all_samples_path = f'/{INVALID_TYPE}/all_samples_metadata/{SCIENTIFIC_NAME_IN_URL}/IGH'
+            responses = [(self.client.get(f'/api/v1{single_path}'), single_path),
+                         (self.client.get(f'/api/v1{all_samples_path}'), all_samples_path)]
+
+        for response, url in responses:
+            with self.subTest(url=url):
+                self.assert_rejected(response, DATASET_TYPE_NOT_VALID)
+
+        # The type never selects a branch, so no client was attempted and nothing was
+        # logged as a server error.
+        for client_call in client_calls:
+            self.assertEqual(client_call.call_count, 0)
+        self.assertEqual(log.call_count, 0)
+
+    def test_valid_dataset_types_on_sample_metadata_routes_are_unchanged(self):
+        # Issue #116 must not move the success path: both dataset types still select their
+        # clients on both routes and assemble the document. The assembly rules themselves --
+        # including that unexpected failures on these routes stay 500 with the stable #83
+        # messages -- are pinned by test_sample_metadata_assembly.py; what this pins is that
+        # the type check lets both valid types through.
+        row = metadata_row()
+
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(open_api, 'genomic_dbs', self.registry()))
+            stack.enter_context(patch.object(open_api.genomic.SubjectInfoApi, 'get',
+                                             return_value=(row, 200)))
+            stack.enter_context(patch.object(open_api.vdjbase.SampleInfoApi, 'get',
+                                             return_value=(row, 200)))
+            stack.enter_context(patch.object(open_api.genomic.AllSamplesInfoApi, 'get',
+                                             return_value=([row], 200)))
+            stack.enter_context(patch.object(open_api.vdjbase.AllSamplesInfoApi, 'get',
+                                             return_value=([row], 200)))
+
+            responses = []
+            for dataset_type in ('genomic', 'airrseq'):
+                sample_path = (f'/api/v1/{dataset_type}/sample_metadata/'
+                               f'{SCIENTIFIC_NAME_IN_URL}/IGH/{row["sample_name"]}')
+                all_samples_path = (f'/api/v1/{dataset_type}/all_samples_metadata/'
+                                    f'{SCIENTIFIC_NAME_IN_URL}/IGH')
+                responses.append((self.client.get(sample_path), f'{dataset_type}/sample_metadata'))
+                responses.append((self.client.get(all_samples_path), f'{dataset_type}/all_samples_metadata'))
+
+        for response, route in responses:
+            with self.subTest(route=route):
+                self.assertEqual(response.status_code, 200)
+                payload = response.get_json(force=True)
+                self.assertEqual(list(payload), ['Repertoire'])
+                # The single-sample route assembles one document; the all-samples route
+                # assembles a list of them, one per row, keyed identically.
+                repertoire = payload['Repertoire']
+                if isinstance(repertoire, list):
+                    self.assertEqual(len(repertoire), 1)
+                    repertoire = repertoire[0]
+                self.assertEqual(repertoire['repertoire_id'],
+                                 'Subject1_STUDY001_IGH, IGK_R0001')
 
     def test_valid_dataset_types_and_scientific_names_are_unchanged(self):
         genomic_rows = {'samples': [{'sample_id': 'S1', 'study_name': 'Study', 'sample_name': 'Subject_IGH_01',
