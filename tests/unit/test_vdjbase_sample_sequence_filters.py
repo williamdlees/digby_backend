@@ -12,9 +12,7 @@ real model metadata. Every case gets its own providers, sessions and engines, wh
 on teardown, so no database, session or cache state can leak between cases (neither endpoint uses
 the file caches only AllSamplesInfoApi reads, so no output state exists to leak either).
 
-Join rows: the default full-column request implicitly cross-joins DataPro without an ON clause
-(the FK relationship is not configured), so every sample must share one set of join rows per
-database or membership gets multiplied by the number of join rows. join_ids() caches them.
+Join rows: join_ids() caches the processing rows shared by the default sample fixtures.
 
 Hand-derived expectations used throughout:
 
@@ -79,7 +77,7 @@ backend = load_app()
 
 from api.vdjbase import vdjbase  # noqa: E402
 from db.vdjbase_airr_model import DataPro, GenoDetection, Patient, Sample, SeqProtocol, Study, TissuePro  # noqa: E402
-from db.vdjbase_model import Allele, AlleleAliasSets, AllelesSample, Base, Gene  # noqa: E402
+from db.vdjbase_model import Allele, AlleleAliasSets, AlleleConfidenceReport, AllelesSample, Base, Gene  # noqa: E402
 
 
 class FilterDatabase:
@@ -260,6 +258,8 @@ class RepertoireFilterTests(RepertoireProviderFixture):
         body = self.get_samples('IGH', **query).get_json()
         # S002 stores '' and S003 stores NULL; both satisfy the '(blank)' spec.
         self.assertEqual(self.names(body), ['samples_S002', 'samples_S003'])
+        query['filter'] = json.dumps([{'field': 'sample_group', 'op': '==', 'value': '(blank)'}])
+        self.assertEqual(self.names(self.get_samples('IGH', **query).get_json()), ['samples_S002', 'samples_S003'])
 
     def test_synthetic_boolean_filter_returns_exact_membership(self):
         query = {'filter': json.dumps([{'field': 'synthetic', 'op': '==', 'value': ['Synthetic']}])}
@@ -308,6 +308,65 @@ class RepertoireFilterTests(RepertoireProviderFixture):
         # Derived by hand: reads are S001=10, S002/S003=NULL; the descending numeric sort puts 10
         # first and the missing-value key (-1) last.
         self.assertEqual(names, ['samples_S001', 'samples_S002', 'samples_S003'])
+
+    def test_sort_by_unselected_field_does_not_add_it_to_response(self):
+        response = self.get_samples('IGH', cols=json.dumps(['sample_name']),
+                                    sort_by=json.dumps([{'field': 'reads', 'order': 'desc'}]))
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertEqual([row['sample_name'] for row in body['samples']],
+                         ['samples_S001', 'samples_S002', 'samples_S003'])
+        self.assertNotIn('reads', body['uniques'])
+        self.assertTrue(all('reads' not in row for row in body['samples']))
+
+    def test_sort_and_filter_by_unselected_data_processing_field(self):
+        igh = self.providers['IGH']
+        igh._seed_session.query(DataPro).one().primary_annotation = 'alpha'
+        other = igh.seed(DataPro(primary_annotation='zeta'))
+        self.s_igh_1.data_pro_id = other.id
+        igh._seed_session.commit()
+
+        response = self.get_samples('IGH', cols=json.dumps(['sample_name']),
+                                    sort_by=json.dumps([{'field': 'primary_annotation', 'order': 'desc'}]))
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertEqual(body['total_items'], 3)
+        self.assertEqual([row['sample_name'] for row in body['samples']],
+                         ['samples_S001', 'samples_S002', 'samples_S003'])
+        self.assertTrue(all('primary_annotation' not in row for row in body['samples']))
+
+        response = self.get_samples('IGH', cols=json.dumps(['sample_name']), filter=json.dumps([
+            {'field': 'primary_annotation', 'op': '==', 'value': 'zeta'},
+        ]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.names(response.get_json()), ['samples_S001'])
+
+    def test_scalar_boolean_label_selects_matching_samples(self):
+        query = {'filter': json.dumps([{'field': 'synthetic', 'op': '==', 'value': 'Synthetic'}])}
+        self.assertEqual(self.names(self.get_samples('IGH', **query).get_json()), ['samples_S001', 'samples_S003'])
+
+        for value in ('unknown', ['Synthetic', 'unknown']):
+            query = {'filter': json.dumps([{'field': 'synthetic', 'op': '==', 'value': value}])}
+            self.assertEqual(self.get_samples('IGH', **query).status_code, 400)
+
+    def test_invalid_json_and_wrong_shapes_are_bad_requests(self):
+        cases = {
+            'cols': ['[', 'null', '"sample_name"', '[1]'],
+            'filter': ['[', 'null', '{}', '[{"field": 1}]',
+                       '[{"field":"dataset","op":"bad","value":"IGH"}]',
+                       '[{"field":"dataset","op":">","value":null}]',
+                       '[{"field":"allele","op":"is_null"}]',
+                       '[{"field":"study_name","op":">","value":null}]',
+                       '[{"field":"study_name","op":"in","value":"IGH_A"}]'],
+            'sort_by': ['[', 'null', '["reads"]', '[{"field":"reads","order":"wrong"}]',
+                        '[{"field":"missing","order":"asc"}]', '[{"field":"genotypes","order":"asc"}]'],
+        }
+        for field, values in cases.items():
+            for value in values:
+                with self.subTest(field=field, value=value):
+                    response = self.get_samples('IGH', **{field: value})
+                    self.assertEqual(response.status_code, 400)
+                    self.assertIn(field, response.get_json()['message'])
 
     def test_default_sort_by_name_is_a_no_op(self):
         response = self.get_samples('IGH')
@@ -530,6 +589,118 @@ class SequenceFilterTests(RepertoireProviderFixture):
         # found in one distinct patient.
         self.assertEqual([record['name'] for record in records], ['IGHV3-20*01'])
         self.assertEqual(records[0]['appears'], 1)
+
+    def test_sample_id_selector_without_matching_alleles_returns_no_rows(self):
+        for selection in ({}, {'IGH': ['missing']}, {'IGK': ['samples_SEQ_X']}):
+            with self.subTest(selection=selection):
+                query = {'filter': json.dumps([{'field': 'sample_id', 'value': selection}])}
+                body = self.get_sequences('IGH', **query).get_json()
+                self.assertEqual(body['samples'], [])
+                self.assertEqual(body['total_items'], 0)
+
+    def test_aggregate_filters_and_ordinary_filters_are_both_applied(self):
+        igh = self.providers['IGH']
+        igh.seed(AlleleConfidenceReport(allele_id=self.a_ighv3.id, category='test', notes='alpha note'))
+        second = igh._seed_session.query(Allele).filter_by(name='IGHV3-20*02').one()
+        igh.seed(AlleleConfidenceReport(allele_id=second.id, category='test', notes='beta note'))
+        igh.seed(AlleleConfidenceReport(allele_id=second.id, category='test', notes='another note'))
+
+        cases = [
+            ([{'field': 'notes_count', 'op': 'in', 'value': [1]}], ['IGHV3-20*01']),
+            ([{'field': 'notes_count', 'op': 'in', 'value': ['1']}], ['IGHV3-20*01']),
+            ([{'field': 'notes_count', 'op': '>', 'value': 1}], ['IGHV3-20*02']),
+            ([{'field': 'notes_count', 'op': '>', 'value': '1.5'}], ['IGHV3-20*02']),
+            ([{'field': 'notes', 'op': 'ilike', 'value': '%alpha%'}], ['IGHV3-20*01']),
+            ([{'field': 'notes', 'op': '==', 'value': ['(blank)']}], ['IGKV3-20*01']),
+            ([{'field': 'gene_name', 'op': 'ilike', 'value': 'IGKV%'},
+              {'field': 'notes_count', 'op': 'in', 'value': [1]}], []),
+        ]
+        for filters, expected in cases:
+            with self.subTest(filters=filters):
+                response = self.get_sequences('IGH', filter=json.dumps(filters))
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(self.names(response.get_json()), expected)
+
+        response = self.get_sequences('IGH', cols=json.dumps(['name']), filter=json.dumps([
+            {'field': 'notes_count', 'op': '>', 'value': 1},
+        ]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row['name'] for row in response.get_json()['samples']], ['IGHV3-20*02'])
+        self.assertNotIn('notes_count', response.get_json()['samples'][0])
+
+        response = self.get_sequences('IGH', cols=json.dumps(['name']),
+                                     sort_by=json.dumps([{'field': 'notes_count', 'order': 'desc'}]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row['name'] for row in response.get_json()['samples']],
+                         ['IGHV3-20*02', 'IGHV3-20*01', 'IGKV3-20*01'])
+        self.assertTrue(all('notes_count' not in row and 'notes' not in row
+                            for row in response.get_json()['samples']))
+
+    def test_empty_dataset_selection_returns_empty_response(self):
+        query = {'filter': json.dumps([{'field': 'dataset', 'op': '==', 'value': 'MISSING'}])}
+        response = self.get_sequences('IGH', **query)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()['samples'], [])
+        self.assertEqual(response.get_json()['total_items'], 0)
+
+    def test_scalar_boolean_label_selects_matching_allele(self):
+        query = {'filter': json.dumps([{'field': 'novel', 'op': '==', 'value': 'Novel'}])}
+        self.assertEqual(self.names(self.get_sequences('IGH', **query).get_json()), ['IGKV3-20*01'])
+
+    def test_gene_only_projection_and_unselected_sort_fields(self):
+        response = self.get_sequences('IGH', cols=json.dumps(['gene_name']))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row['gene_name'] for row in response.get_json()['samples']],
+                         ['IGHV3-20', 'IGHV3-20', 'IGKV3-20'])
+        self.assertTrue(all('name' not in row for row in response.get_json()['samples']))
+
+        response = self.get_sequences('IGH', cols=json.dumps(['name']),
+                                     sort_by=json.dumps([{'field': 'novel', 'order': 'desc'}]))
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertEqual(body['samples'][0]['name'], 'IGKV3-20*01')
+        self.assertNotIn('novel', body['uniques'])
+        self.assertTrue(all('novel' not in row for row in body['samples']))
+
+        response = self.get_sequences('IGH', cols=json.dumps(['gene_name']),
+                                      filter=json.dumps([{'field': 'sample_id',
+                                                          'value': {'IGH': ['samples_SEQ_X']}}]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row['gene_name'] for row in response.get_json()['samples']], ['IGHV3-20'])
+        self.assertNotIn('name', response.get_json()['samples'][0])
+
+    def test_sort_by_alias_with_and_without_registered_alias_set(self):
+        query = {'cols': json.dumps(['name']), 'sort_by': json.dumps([{'field': 'alias_1', 'order': 'asc'}])}
+        response = self.get_sequences('IGH', **query)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.get_json()['samples']), 3)
+        self.assertTrue(all('alias_1' not in row for row in response.get_json()['samples']))
+
+        response = self.get_sequences('IGK', **query)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('alias_1', response.get_json()['samples'][0])
+        self.assertIn('alias_1', response.get_json()['uniques'])
+
+    def test_invalid_json_and_wrong_shapes_are_bad_requests(self):
+        cases = {
+            'cols': ['[', 'null', '"name"', '[1]'],
+            'filter': ['[', 'null', '{}', '[{"field": 1}]',
+                       '[{"field":"dataset","op":"bad","value":"IGH"}]',
+                       '[{"field":"dataset","op":">","value":null}]',
+                       '[{"field":"name","op":">","value":null}]',
+                       '[{"field":"notes_count","op":">","value":[1]}]',
+                       '[{"field":"gene_name","op":"in","value":"IGHV3-20"}]',
+                       '[{"field":"sample_id","op":"bad","value":{}}]',
+                       '[{"field":"sample_id","value":{"IGH":"samples_SEQ_X"}}]'],
+            'sort_by': ['[', 'null', '["name"]', '[{"field":"name","order":"wrong"}]',
+                        '[{"field":"missing","order":"asc"}]', '[{"field":"sample_id","order":"asc"}]'],
+        }
+        for field, values in cases.items():
+            for value in values:
+                with self.subTest(field=field, value=value):
+                    response = self.get_sequences('IGH', **{field: value})
+                    self.assertEqual(response.status_code, 400)
+                    self.assertIn(field, response.get_json()['message'])
 
     def test_dataset_selector_filter_narrows_datasets(self):
         query = {'filter': json.dumps([{'field': 'dataset', 'op': '==', 'value': 'IGH'}])}

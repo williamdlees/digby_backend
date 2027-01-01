@@ -5,7 +5,7 @@ import decimal
 import os.path
 from os.path import isfile
 import json
-from math import ceil
+from math import ceil, isfinite
 import pickle
 from io import BytesIO
 
@@ -15,11 +15,12 @@ from flask_restx import Resource, reqparse
 from api.reports.report_utils import make_output_file
 from api.restx import api
 from sqlalchemy import inspect, func, or_
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import ArgumentError, SQLAlchemyError
 from sqlalchemy_filters import apply_filters
-from sqlalchemy_filters.exceptions import FieldNotFound
+from sqlalchemy_filters.exceptions import BadFilterFormat, FieldNotFound
+from sqlalchemy_filters.filters import Operator
 from werkzeug.exceptions import BadRequest
-from db.filter_list import apply_filter_to_list
+from db.filter_list import apply_filter_to_list, preds as list_filter_operators
 from api.system.system import digby_protected
 
 from app import vdjbase_dbs, app, genomic_dbs, madc_index
@@ -528,20 +529,114 @@ filter_arguments.add_argument('sort_by', type=str, location='args')
 filter_arguments.add_argument('cols', type=str, location='args')
 
 
+def parse_json_list(args, name, default):
+    value = args[name]
+    if value is None or value == '':
+        return default
+    try:
+        value = json.loads(value)
+    except json.JSONDecodeError as error:
+        raise BadRequest(f'Invalid {name} JSON: {error.msg}') from error
+    if not isinstance(value, list):
+        raise BadRequest(f'{name} must be a JSON array')
+    return value
+
+
+def parse_query_arguments(args, fields, default_sort):
+    cols = parse_json_list(args, 'cols', list(fields))
+    if any(not isinstance(col, str) for col in cols):
+        raise BadRequest('cols must contain only field names')
+
+    filters = parse_json_list(args, 'filter', [])
+    for spec in filters:
+        if not isinstance(spec, dict) or not isinstance(spec.get('field'), str):
+            raise BadRequest('filter must contain objects with a field name')
+        field = spec['field']
+        if field not in fields:
+            raise BadRequest(f'Unknown filter field: {field}')
+        if fields[field]['field'] is None and field not in ('dataset', 'allele', 'haplotypes', 'sample_id'):
+            raise BadRequest(f'Cannot filter by {field}')
+        if field == 'sample_id' and fields is sequence_filters:
+            if spec.get('op', 'in') not in ('==', 'eq', 'in'):
+                raise BadRequest('Invalid filter operator for sample_id')
+            value = spec.get('value')
+            if (not isinstance(value, dict) or
+                    any(not isinstance(key, str) or not isinstance(names, list) or
+                        any(not isinstance(name, str) for name in names) for key, names in value.items())):
+                raise BadRequest('filter sample_id must map datasets to arrays of sample names')
+            continue
+        op = spec.setdefault('op', '==')
+        if not isinstance(op, str):
+            raise BadRequest('filter operator must be a string')
+        if field == 'dataset':
+            if op not in list_filter_operators or op in ('is_null', 'is_not_null'):
+                raise BadRequest(f'Invalid filter operator for {field}')
+        elif op not in Operator.OPERATORS:
+            raise BadRequest(f'Invalid filter operator for {field}')
+        elif op in ('any', 'not_any'):
+            raise BadRequest(f'Invalid filter operator for {field}')
+        if 'value' not in spec and op not in ('is_null', 'is_not_null'):
+            raise BadRequest('filter must include a value')
+        value = spec.get('value')
+        if field == 'dataset' and op in ('>', 'gt', '<', 'lt', '>=', 'ge', '<=', 'le') and not isinstance(value, str):
+            raise BadRequest('filter dataset requires a string value for comparisons')
+        if value is None and op not in ('==', 'eq', '!=', 'ne', 'is_null', 'is_not_null'):
+            raise BadRequest(f'filter {field} requires a non-null value')
+        mapped_field = fields[field].get('fieldname', field)
+        boolean_fields = rep_sequence_bool_values if fields is sequence_filters else rep_sample_bool_values
+        if op in ('in', 'not_in') and not isinstance(value, list) and mapped_field not in boolean_fields:
+            raise BadRequest(f'filter {field} requires an array value')
+        if field in ('allele', 'haplotypes') and op not in ('==', 'eq', 'in'):
+            raise BadRequest(f'Invalid filter operator for {field}')
+        if (field in ('allele', 'haplotypes') or
+                (field == 'similar' and op not in ('is_null', 'is_not_null'))) and not isinstance(value, list):
+            raise BadRequest(f'filter {field} requires an array value')
+        if isinstance(value, dict) or (isinstance(value, list) and
+                                      any(isinstance(item, (dict, list)) for item in value)):
+            raise BadRequest(f'Invalid filter value for {field}')
+        if op in ('like', 'ilike', 'not_ilike') and not isinstance(value, str):
+            raise BadRequest(f'filter {field} requires a string value')
+        if (field in ('notes', 'notes_count') and isinstance(value, list) and
+                op not in ('==', 'eq', '!=', 'ne', 'in', 'not_in')):
+            raise BadRequest(f'Invalid filter operator for an array value: {field}')
+        if (field in ('notes', 'notes_count') and isinstance(value, list) and '(blank)' in value and
+                op not in ('==', 'eq', 'in')):
+            raise BadRequest(f'Invalid blank filter operator for {field}')
+        if (isinstance(value, list) and field not in ('dataset', 'allele', 'haplotypes', 'notes', 'notes_count') and
+                mapped_field not in boolean_fields and '(blank)' not in value):
+            if op in ('==', 'eq'):
+                spec['op'] = 'in'
+            elif op in ('!=', 'ne'):
+                spec['op'] = 'not_in'
+            elif op not in ('in', 'not_in'):
+                raise BadRequest(f'Invalid filter operator for an array value: {field}')
+
+    sort_specs = parse_json_list(args, 'sort_by', default_sort)
+    for spec in sort_specs:
+        if (not isinstance(spec, dict) or not isinstance(spec.get('field'), str) or
+                spec.get('order') not in ('asc', 'desc')):
+            raise BadRequest('sort_by must contain objects with a field and asc or desc order')
+        if spec['field'] not in fields:
+            raise BadRequest(f'Unknown sort_by field: {spec["field"]}')
+        if fields[spec['field']]['field'] is None and spec['field'] != 'dataset':
+            raise BadRequest(f'Cannot sort_by {spec["field"]}')
+    return cols, filters, sort_specs
+
+
 @ns.route('/samples/<string:species>/<string:dataset>')
 class SamplesApi(Resource):
 
     @digby_protected()
     @api.expect(filter_arguments, validate=True)
     def get(self, species, dataset):
-        """ Returns the list of samples in the selected dataset """
+        """Return samples; cols, filter and sort_by are JSON arrays when supplied."""
 
         if species not in vdjbase_dbs or set(dataset.split(',')).difference(set(vdjbase_dbs[species])):
             return list(), 404
 
         args = filter_arguments.parse_args(request)
 
-        required_cols = json.loads(args['cols']) if args['cols'] else list(sample_info_filters.keys())
+        required_cols, filter, sort_specs = parse_query_arguments(args, sample_info_filters, [])
         if 'sample_name' not in required_cols:
             required_cols.append('sample_name')
         if 'dataset' not in required_cols:
@@ -553,7 +648,7 @@ class SamplesApi(Resource):
 
         for col in required_cols:
             if col not in sample_info_filters.keys():
-                raise BadRequest('Bad filter string %s' % args['filter'])
+                raise BadRequest(f'Unknown cols field: {col}')
 
         if 'genotype' in required_cols:  # needed to compose paths to files
             for field in ('patient_name', 'study_name'):
@@ -563,16 +658,25 @@ class SamplesApi(Resource):
             required_cols.append('genotype_stats')
             required_cols.append('genotype_report')
 
+        query_cols = list(required_cols)
+        hidden_sort_cols = set()
+        for spec in sort_specs:
+            field = spec['field']
+            if field in sample_info_filters and field not in query_cols and field not in ('sample_id', 'dataset'):
+                if sample_info_filters[field]['field'] is None:
+                    raise BadRequest(f'Cannot sort by {field}')
+                query_cols.append(field)
+                hidden_sort_cols.add(field)
+
         attribute_query = [sample_info_filters['sample_id']['field']
                            ]  # the query requires the first field to be from Sample
 
-        for col in required_cols:
+        for col in query_cols:
             if col != 'sample_id' and sample_info_filters[col]['field'] is not None:
                 attribute_query.append(sample_info_filters[col]['field'])
 
         attribute_query.append(Sample.id)
 
-        filter = json.loads(args['filter']) if args['filter'] else []
         ret = find_vdjbase_samples(attribute_query, species, dataset.split(','), filter)
 
         total_size = len(ret)
@@ -645,7 +749,6 @@ class SamplesApi(Resource):
                 uniques['haplotypes'].extend(x)
             uniques['haplotypes'] = list(set(uniques['haplotypes']))
 
-        sort_specs = json.loads(args['sort_by']) if ('sort_by' in args and args['sort_by'] is not None) else []
         if len(sort_specs) == 0:
             sort_specs = [{'field': 'name', 'order': 'asc'}]
 
@@ -668,6 +771,8 @@ class SamplesApi(Resource):
             ret = ret[first:first + args['page_size']]
 
         for rec in ret:
+            for col in hidden_sort_cols:
+                rec.pop(col, None)
             for k, v in rec.items():
                 if isinstance(v, (datetime.datetime, datetime.date)):
                     rec[k] = v.date().isoformat()
@@ -766,10 +871,17 @@ def apply_boolean_label_filter(field, boolean_labels):
     key rather than `op`, mirroring the non-boolean blank expansion in find_vdjbase_samples and
     find_vdjbase_sequences.
     """
-    true_label = boolean_labels[field['field']][0]
-    booleans = [v == true_label for v in field['value']]
+    labels = boolean_labels[field['field']]
+    if field.get('op', '==') not in ('==', 'eq', 'in'):
+        raise BadRequest(f"Invalid boolean filter operator for {field['field']}")
+    values = field['value']
+    if isinstance(values, str):
+        values = [values]
+    if not isinstance(values, list) or any(value not in labels for value in values):
+        raise BadRequest(f"Invalid boolean filter value for {field['field']}")
+    booleans = [value == labels[0] for value in values]
 
-    if '(blank)' not in field['value']:
+    if '(blank)' not in values:
         field['op'] = 'in'
         field['value'] = booleans
         return
@@ -800,9 +912,9 @@ def find_vdjbase_samples(attribute_query, species, datasets, filter, selected_sa
                 f['model'] = sample_info_filters[f['field']]['model']
                 if 'fieldname' in sample_info_filters[f['field']]:
                     f['field'] = sample_info_filters[f['field']]['fieldname']
-                if f['field'] in rep_sample_bool_values:
+                if f['field'] in rep_sample_bool_values and f.get('op') not in ('is_null', 'is_not_null'):
                     apply_boolean_label_filter(f, rep_sample_bool_values)
-                elif '(blank)' in f['value']:
+                elif f.get('value') == '(blank)' or (isinstance(f.get('value'), list) and '(blank)' in f['value']):
                     value_specs = [
                         {
                             'model': sample_info_filters[f['field']]['model'],
@@ -818,7 +930,8 @@ def find_vdjbase_samples(attribute_query, species, datasets, filter, selected_sa
                         },
                     ]
 
-                    for v in f['value']:
+                    values = f['value'] if isinstance(f['value'], list) else [f['value']]
+                    for v in values:
                         if v != '(blank)':
                             value_specs.append({
                                 'model': sample_info_filters[f['field']]['model'],
@@ -858,6 +971,7 @@ def find_vdjbase_samples(attribute_query, species, datasets, filter, selected_sa
             .join(Patient, Sample.patient_id == Patient.id)\
             .join(SeqProtocol, Sample.seq_protocol_id == SeqProtocol.id)\
             .join(TissuePro, Sample.tissue_pro_id == TissuePro.id)\
+            .join(DataPro, Sample.data_pro_id == DataPro.id)\
             .join(Study, Sample.study_id == Study.id)
 
         query = apply_filters(query, filter_spec)
@@ -911,7 +1025,7 @@ class SequencesApi(Resource):
     @api.expect(filter_arguments, validate=True)
     @api.response(400, 'page_number must be specified if page_size is specified')
     def get(self, species, dataset):
-        """ Returns the list of sequences in the selected datasets """
+        """Return sequences; cols, filter and sort_by are JSON arrays when supplied."""
 
         if species not in vdjbase_dbs or set(dataset.split(',')).difference(set(vdjbase_dbs[species])):
             return list()
@@ -920,10 +1034,8 @@ class SequencesApi(Resource):
         if (args['page_size'] and args['page_size'] <= 0) or (args['page_number'] and args['page_number'] < 0):
             return list()
 
-        if args['cols'] is None or not args['cols']:
-            required_cols = list(sequence_filters.keys())
-        else:
-            required_cols = json.loads(args['cols'])
+        required_cols, seq_filter, sort_specs = parse_query_arguments(
+            args, sequence_filters, [{'field': 'name', 'order': 'asc'}])
 
         for col in required_cols:
             try:
@@ -936,9 +1048,21 @@ class SequencesApi(Resource):
         if 'gene_name' in required_cols:
             required_cols.append('igsnper_plot_path')
 
+        query_cols = list(required_cols)
+        hidden_sort_cols = set()
+        for field in ['name'] + [spec['field'] for spec in sort_specs]:
+            if field in sequence_filters and field not in query_cols and field != 'dataset':
+                if sequence_filters[field]['field'] is None:
+                    raise BadRequest(f'Cannot sort by {field}')
+                query_cols.append(field)
+                hidden_sort_cols.add(field)
+
         datasets = dataset.split(',')
-        ret, required_cols, _ = find_vdjbase_sequences(species, datasets, required_cols,
-                                                       json.loads(args['filter']) if args['filter'] else [])
+        ret, query_cols, aliases = find_vdjbase_sequences(species, datasets, query_cols, seq_filter)
+        hidden_sort_cols.difference_update(aliases)
+        if 'notes_count' in hidden_sort_cols and 'notes' not in required_cols:
+            hidden_sort_cols.add('notes')
+        required_cols = [col for col in query_cols if col not in hidden_sort_cols]
         total_size = len(ret)
 
         uniques = {}
@@ -968,7 +1092,7 @@ class SequencesApi(Resource):
         # For gene order, it would be a good idea if datasets from the same species!
         # really need some way of merging gene order from several sets
 
-        session = vdjbase_dbs[species][datasets[0]].get_session()
+        session = vdjbase_dbs[species][datasets[0] if datasets else dataset.split(',')[0]].get_session()
         gene_order = session.query(Gene.name, Gene.alpha_order).all()
         gene_order = {x[0]: x[1] for x in gene_order}
 
@@ -1000,20 +1124,15 @@ class SequencesApi(Resource):
             except TypeError:
                 pass
 
-        sort_specs = json.loads(args['sort_by']) if ('sort_by' in args and args['sort_by'] is not None) else [{
-            'field': 'name',
-            'order': 'asc'
-        }]
-
         if len(sort_specs) > 0:
             for spec in sort_specs:
                 if spec['field'] in sequence_filters.keys():
                     f = spec['field']
                     if 'sort' in sequence_filters[f] and sequence_filters[f]['sort'] == 'numeric':
-                        ret = sorted(ret, key=lambda x: num_sort_key(x[f]), reverse=(spec['order'] == 'desc'))
+                        ret = sorted(ret, key=lambda x: num_sort_key(x.get(f)), reverse=(spec['order'] == 'desc'))
                     else:
                         ret = sorted(ret,
-                                     key=lambda x: ((x[f] is None or x[f] == ''), x[f]),
+                                     key=lambda x: ((x.get(f) is None or x.get(f) == ''), x.get(f)),
                                      reverse=(spec['order'] == 'desc'))
         else:
             ret = sorted(ret, key=lambda x: allele_sort_key(x['name']))
@@ -1028,6 +1147,8 @@ class SequencesApi(Resource):
             ret = ret[first:first + args['page_size']]
 
         for rec in ret:
+            for col in hidden_sort_cols:
+                rec.pop(col, None)
             for k, v in rec.items():
                 if isinstance(v, (datetime.datetime, datetime.date)):
                     rec[k] = v.date().isoformat()
@@ -1065,10 +1186,57 @@ class SequencesApi(Resource):
         }
 
 
+def numeric_count_value(value):
+    if value is None or value == '(blank)':
+        return value
+    try:
+        if isinstance(value, bool):
+            raise ValueError('boolean is not a count')
+        if isinstance(value, str):
+            try:
+                number = int(value)
+            except ValueError:
+                number = float(value)
+        else:
+            number = value if isinstance(value, int) else float(value)
+        if not isfinite(number):
+            raise ValueError('count is not finite')
+    except (TypeError, ValueError, OverflowError) as error:
+        raise BadRequest('filter notes_count requires numeric values') from error
+    return number
+
+
+def apply_aggregate_filter(query, spec):
+    expression = sequence_filters[spec['field']]['field']
+    value = spec.get('value')
+    if spec['field'] == 'notes_count' and spec.get('op') not in ('is_null', 'is_not_null'):
+        value = [numeric_count_value(item) for item in value] if isinstance(value, list) else numeric_count_value(value)
+    if (isinstance(value, list) and '(blank)' in value) or value == '(blank)':
+        values = [value] if isinstance(value, str) else value
+        conditions = [expression.is_(None), expression == '']
+        conditions.extend(expression == item for item in values if item != '(blank)')
+        return query.having(or_(*conditions))
+
+    try:
+        operator = Operator(spec.get('op'))
+        if operator.arity == 1:
+            condition = operator.function(expression)
+        elif isinstance(value, list) and operator.operator in ('==', 'eq'):
+            condition = expression.in_(value)
+        elif isinstance(value, list) and operator.operator in ('!=', 'ne'):
+            condition = expression.not_in(value)
+        else:
+            condition = operator.function(expression, value)
+    except (ArgumentError, BadFilterFormat, TypeError, ValueError) as error:
+        raise BadRequest(f'Bad filter for {spec["field"]}: {error}') from error
+    return query.having(condition)
+
+
 def find_vdjbase_sequences(species, datasets, required_cols, seq_filter, selected_samples=None):
     sample_id_filter = None
     filter_spec = []
     dataset_filters = []
+    aggregate_filters = []
     if seq_filter:
         for f in seq_filter:
             try:
@@ -1077,8 +1245,10 @@ def find_vdjbase_sequences(species, datasets, required_cols, seq_filter, selecte
                 elif f['field'] == 'dataset':
                     #                        f['model'] = 'dataset_table'
                     dataset_filters.append(f)
+                elif f['field'] in ('notes', 'notes_count'):
+                    aggregate_filters.append(f)
                 else:
-                    if f['field'] == 'similar':
+                    if f['field'] == 'similar' and f.get('op') not in ('is_null', 'is_not_null'):
                         value = []
                         for v in f['value']:
                             if v != '(blank)':
@@ -1089,9 +1259,9 @@ def find_vdjbase_sequences(species, datasets, required_cols, seq_filter, selecte
                     f['model'] = sequence_filters[f['field']]['model']
                     if 'fieldname' in sequence_filters[f['field']]:
                         f['field'] = sequence_filters[f['field']]['fieldname']
-                    if f['field'] in rep_sequence_bool_values:
+                    if f['field'] in rep_sequence_bool_values and f.get('op') not in ('is_null', 'is_not_null'):
                         apply_boolean_label_filter(f, rep_sequence_bool_values)
-                    elif '(blank)' in f['value']:
+                    elif f.get('value') == '(blank)' or (isinstance(f.get('value'), list) and '(blank)' in f['value']):
                         value_specs = [
                             {
                                 'model': sequence_filters[f['field']]['model'],
@@ -1107,7 +1277,8 @@ def find_vdjbase_sequences(species, datasets, required_cols, seq_filter, selecte
                             },
                         ]
 
-                        for v in f['value']:
+                        values = f['value'] if isinstance(f['value'], list) else [f['value']]
+                        for v in values:
                             if v != '(blank)':
                                 value_specs.append({
                                     'model': sequence_filters[f['field']]['model'],
@@ -1127,6 +1298,8 @@ def find_vdjbase_sequences(species, datasets, required_cols, seq_filter, selecte
     ret = []
     if len(dataset_filters) > 0:
         apply_filter_to_list(datasets, dataset_filters)
+    if not datasets:
+        return [], required_cols, {}
 
     # determine aliases - these must be the same for each dataset in the list
     # i.e. the same aliases must be used, and must have the same mapping in AlleleAliasSets
@@ -1155,17 +1328,20 @@ def find_vdjbase_sequences(species, datasets, required_cols, seq_filter, selecte
             if sequence_filters[col]['field'] is not None:
                 attribute_query.append(sequence_filters[col]['field'])
 
-        query = session.query(*attribute_query).join(Gene, Allele.gene_id == Gene.id)
+        if 'name' not in required_cols:
+            attribute_query.insert(0, Allele.name)
+        query = session.query(*attribute_query).select_from(Allele).join(Gene, Allele.gene_id == Gene.id)
 
-        if 'notes' in required_cols:
+        if 'notes' in required_cols or 'notes_count' in required_cols or aggregate_filters:
             query = query.outerjoin(AlleleConfidenceReport,
                                     Allele.id == AlleleConfidenceReport.allele_id).group_by(Allele.id)
 
         try:
             query = apply_filters(query, filter_spec)
-        except FieldNotFound:
-            pass  # we'll get an exception if a calculated field is used, eg notes_count. sqlalchemy_filters will not handle that
-            # to get round this, generate additional fields in the table, so we don't need to use calculated fields
+        except (BadFilterFormat, FieldNotFound) as error:
+            raise BadRequest(f'Bad filter string: {error}') from error
+        for spec in aggregate_filters:
+            query = apply_aggregate_filter(query, spec)
 
         if selected_samples is not None:
             # Issue #99: the download reports are samples-oriented and their sequence export is queried per dataset,
@@ -1222,7 +1398,7 @@ def find_vdjbase_sequences(species, datasets, required_cols, seq_filter, selecte
                 appears[a.name] = appearances
 
         for r in res:
-            if len(required_names) == 0 or r.name in required_names:
+            if sample_id_filter is None or r.name in required_names:
                 s = r._asdict()
 
                 if len(required_names) > 0:
@@ -1231,6 +1407,8 @@ def find_vdjbase_sequences(species, datasets, required_cols, seq_filter, selecte
                 for k, v in s.items():
                     if k == 'similar' and v is not None:
                         s[k] = v.replace('|', '')
+                if 'name' not in required_cols:
+                    s.pop('name', None)
                 s['dataset'] = dset
 
                 if 'igsnper_plot_path' in s and s['igsnper_plot_path'] is not None and len(s['igsnper_plot_path']) > 0:
