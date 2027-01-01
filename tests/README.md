@@ -256,12 +256,12 @@ reports for current results.
 ## GitHub Actions
 
 [tests.yml](../.github/workflows/tests.yml) runs the same unit-test command on pushes,
-pull requests, and manual dispatch, using Python 3.14 on Ubuntu. It installs the
-application/test requirements and uploads test/coverage reports even after test
-failures. A separate lint job uploads its report and remains non-blocking while
-existing findings are triaged. Neither job needs repository secrets or live study
-data. The workflow reports failures after a push and does not itself protect or
-block the branch.
+pull requests, and manual dispatch, using Python 3.14 on Ubuntu and Windows. Each
+platform installs the application/test requirements and uploads a separate
+test/coverage report even after test failures. A separate Ubuntu lint job uploads
+its report and remains non-blocking while existing findings are triaged. Neither
+job needs repository secrets or live study data. The workflow reports failures
+after a push and does not itself protect or block the branch.
 
 A separate integration CI job requires provisioned, non-sensitive fixtures and
 MADC access; no such job is enabled until those prerequisites are available.
