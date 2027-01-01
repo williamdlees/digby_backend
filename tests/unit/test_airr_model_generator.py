@@ -21,7 +21,8 @@ class AirrModelGeneratorTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory(prefix='digby-airr-generator-')
         self.addCleanup(self.directory.cleanup)
-        self.root = Path(self.directory.name)
+        self.root = Path(self.directory.name) / 'generated'
+        self.root.mkdir()
         self.db = self.root / 'db'
         self.db.mkdir()
 
@@ -46,15 +47,23 @@ class AirrModelGeneratorTests(unittest.TestCase):
         (self.db / '__init__.py').write_text('', encoding='utf-8')
         for name in ('genomic_db.py', 'vdjbase_model.py', 'qtl_model.py', 'db_propertymixin.py'):
             shutil.copyfile(ROOT / 'db' / name, self.db / name)
+        alias = Path(self.directory.name) / 'alias'
+        if os.name == 'nt':
+            subprocess.run([os.environ['COMSPEC'], '/c', 'mklink', '/J', str(alias), str(self.root)],
+                           check=True, capture_output=True, text=True)
+        else:
+            alias.symlink_to(self.root, target_is_directory=True)
         env = dict(os.environ, PYTHONPATH=os.pathsep.join((str(self.root), str(ROOT))))
-        result = subprocess.run(
-            [sys.executable, '-c',
-             'from pathlib import Path; import db.genomic_airr_model, db.vdjbase_airr_model; '
-             'assert Path(db.genomic_airr_model.__file__).resolve().parent == Path.cwd() / "db"; '
-             'assert Path(db.vdjbase_airr_model.__file__).resolve().parent == Path.cwd() / "db"; '
-             'from sqlalchemy.orm import configure_mappers; configure_mappers()'],
-            cwd=self.root, env=env, capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for working_dir in (self.root, alias):
+            with self.subTest(working_dir=working_dir):
+                result = subprocess.run(
+                    [sys.executable, '-c',
+                     'from pathlib import Path; import db.genomic_airr_model, db.vdjbase_airr_model; '
+                     'assert Path(db.genomic_airr_model.__file__).resolve().parent == (Path.cwd() / "db").resolve(); '
+                     'assert Path(db.vdjbase_airr_model.__file__).resolve().parent == (Path.cwd() / "db").resolve(); '
+                     'from sqlalchemy.orm import configure_mappers; configure_mappers()'],
+                    cwd=working_dir, env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         result = subprocess.run(
             [sys.executable, '-m', 'unittest', 'tests.unit.test_genomic_relationships'],
             cwd=self.root, env=env, capture_output=True, text=True)
