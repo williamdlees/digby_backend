@@ -6,10 +6,15 @@ validation failures as server errors: the dataset-type checks in ``get_species``
 sent an unsupported dataset type or a species token no registered database covered was told
 the failure was on the server, so a client could not tell rejection from an outage.
 
+Issue #117 extended the same contract to the dataset type on the subjects route: it dispatched
+on ``type`` with no fallback branch, so an unsupported type fell through both branches, the view
+returned None, and Flask answered a server error. The route now rejects an unsupported dataset
+type with 400 and 'dataset type not valid', like the species and datasets routes.
+
 This module covers that validation contract plus the parts of it that must not move with it:
 
 * Rejected input is answered with 400 and the route's existing message -- 'dataset type not
-  valid' for both dataset-type checks, 'species not found' on the subjects route.
+  valid' for the dataset-type checks, 'species not found' on the subjects route.
 * Rejection happens before any route work runs, so a request that would fail while assembling
   its response never reaches that work.
 * Unexpected failures stay server errors: 500 with the stable message from #83, never the
@@ -118,6 +123,33 @@ class InvalidInputStatusTests(unittest.TestCase):
                 self.assert_rejected(response, SPECIES_NOT_FOUND)
 
         # The token never resolves, so neither dataset type attempted a client call.
+        self.assertEqual(genomic_client.call_count, 0)
+        self.assertEqual(airrseq_client.call_count, 0)
+        self.assertEqual(log.call_count, 0)
+
+    def test_unsupported_dataset_type_on_subjects_route_is_a_client_error(self):
+        # Issue #117: the subjects route dispatches on dataset type with no fallback branch, so
+        # an unsupported type used to fall through both branches, the view returned None, and
+        # Flask answered a server error. The type is rejected like the dataset-type checks on
+        # the species and datasets routes, before any client work runs.
+        with contextlib.ExitStack() as stack:
+            log = stack.enter_context(patch.object(backend.app.logger, 'exception'))
+            stack.enter_context(patch.object(open_api, 'genomic_dbs', self.registry()))
+
+            # Reaching either client class would mean the type had been accepted, so each side's
+            # client is mocked to fail loudly and then asserted never to have been called.
+            rejected_call = AssertionError('unsupported dataset type reached a client')
+            genomic_client = stack.enter_context(
+                patch.object(open_api.genomic.SubjectsAPI, 'get', side_effect=rejected_call))
+            airrseq_client = stack.enter_context(
+                patch.object(open_api.vdjbase.SamplesApi, 'get', side_effect=rejected_call))
+
+            response = self.client.get(f'/api/v1/{INVALID_TYPE}/subjects/{SCIENTIFIC_NAME_IN_URL}/IGH')
+
+        self.assert_rejected(response, DATASET_TYPE_NOT_VALID)
+
+        # The type never selects a branch, so neither client was attempted and nothing was
+        # logged as a server error.
         self.assertEqual(genomic_client.call_count, 0)
         self.assertEqual(airrseq_client.call_count, 0)
         self.assertEqual(log.call_count, 0)

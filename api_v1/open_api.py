@@ -148,6 +148,13 @@ def get_subject_datasets(type, species, dataset):
         error_response = ErrorResponse(message="species not found")
         return error_response.model_dump_json(), 400
 
+    if type not in ['genomic', 'airrseq']:
+        # Issue #117: rejected client input is a client error (#47 approved 400), not a server error.
+        # The dispatch below has no fallback branch, so an unsupported type would fall through
+        # both of them and return None from the view.
+        error_response = ErrorResponse(message="dataset type not valid")
+        return error_response.model_dump_json(), 400
+
     if type == "genomic":
         try:
             subjects_list = genomic.SubjectsAPI(Resource)
