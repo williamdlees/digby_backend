@@ -224,6 +224,14 @@ def reference_gene_track(reference_features, ref_seq_name, gene_name):
     return reference_features.get(ref_seq_name, {}).get(gene_name, {})
 
 
+def report_missing_coordinates(gene_name, sample, *bed_names):
+    """Report a gene the location BEDs hold no coordinates for, so its feature is stored at zero positions.
+
+    Every branch below reaches this once it has failed to find a track entry, so the wording lives here
+    rather than being repeated at each lookup."""
+    print(f'Warning: no {" or ".join(bed_names)} coordinates for gene {gene_name} in sample {sample.sample_name}')
+
+
 def create_features(row, session, sample, reference_features, seq):
     if not sample.ref_seq:
         # Issue #90: create_sample() leaves ref_seq_id as None when the metadata row names no reference
@@ -261,8 +269,7 @@ def create_features(row, session, sample, reference_features, seq):
                 start = gene_track['EXON_2']['start'] + 11
                 end = gene_track['EXON_2']['end']
             else:
-                print(f'Warning: no REGION or EXON_2 coordinates for gene {seq.gene.name} '
-                      f'in sample {sample.sample_name}')
+                report_missing_coordinates(seq.gene.name, sample, 'REGION', 'EXON_2')
 
             if '.' in row['V-REGION']:
                 feature_seq = row['V-REGION']
@@ -293,8 +300,7 @@ def create_features(row, session, sample, reference_features, seq):
                 start = gene_track['EXON_1']['start']
                 end = gene_track['EXON_1']['end']
             else:
-                print(f'Warning: no EXON_1 coordinates for gene {seq.gene.name} '
-                      f'in sample {sample.sample_name}')
+                report_missing_coordinates(seq.gene.name, sample, 'EXON_1')
 
             feature = add_feature_to_ref(seq.name, 'allele', 'D-REGION', seq.sequence, row['D-REGION_CIGAR'], 'CDS',
                                          start, end, sense, f"Name={seq.name}_D-REGION;ID={feature_id}", feature_id,
@@ -317,8 +323,7 @@ def create_features(row, session, sample, reference_features, seq):
                 start = gene_track['EXON_1']['start']
                 end = gene_track['EXON_1']['end']
             else:
-                print(f'Warning: no EXON_1 coordinates for gene {seq.gene.name} '
-                      f'in sample {sample.sample_name}')
+                report_missing_coordinates(seq.gene.name, sample, 'EXON_1')
 
             feature = add_feature_to_ref(seq.name, 'allele', 'J-REGION', seq.sequence, row['J-REGION_CIGAR'], 'CDS',
                                          start, end, sense, f"Name={seq.name}_J-REGION;ID={feature_id}", feature_id,
@@ -338,8 +343,7 @@ def create_features(row, session, sample, reference_features, seq):
                 start = gene_track['GENE']['start']
                 end = gene_track['GENE']['end']
             else:
-                print(f'Warning: no GENE coordinates for gene {seq.gene.name} '
-                      f'in sample {sample.sample_name}')
+                report_missing_coordinates(seq.gene.name, sample, 'GENE')
 
             feature = add_feature_to_ref(seq.name, 'allele', 'C-REGION', seq.sequence, row['C-REGION_CIGAR'], 'CDS',
                                          start, end, sense, f"Name={seq.name}_C-REGION;ID={feature_id}", feature_id,
@@ -373,11 +377,11 @@ def create_features(row, session, sample, reference_features, seq):
         sf.fully_spanning_matches = to_int(row, 'Fully_Spanning_Reads_100%_Match')
 
     # fudge for special ighc bed in human ref
-    if sample.ref_seq:
-        ref_seq = sample.ref_seq.name
-        if gene_type == 'C' and ref_seq == 'igh' and 'ighc' in reference_features:
-            ref_seq = 'ighc'
-        add_feature('gene_sequence', 'GENE', reference_features, row, seq, session, sample, sense, ref_seq_name=ref_seq)
+    # sample.ref_seq is set by the guard at the top of this function, so it is dereferenced unconditionally here
+    ref_seq = sample.ref_seq.name
+    if gene_type == 'C' and ref_seq == 'igh' and 'ighc' in reference_features:
+        ref_seq = 'ighc'
+    add_feature('gene_sequence', 'GENE', reference_features, row, seq, session, sample, sense, ref_seq_name=ref_seq)
 
 
 conv_features = {
@@ -443,8 +447,7 @@ def add_feature(feature, bed_name, reference_features, row, seq, session, sample
             start = gene_track[bed_name]['start']
             end = gene_track[bed_name]['end']
         else:
-            print(f'Warning: no {bed_name} coordinates for gene {seq.gene.name} '
-                  f'in sample {sample.sample_name}')
+            report_missing_coordinates(seq.gene.name, sample, bed_name)
 
         feature_rec = add_feature_to_ref(feature_seq.name, 'allele', feature, feature_seq.sequence,
                                          row[feature + '_CIGAR'], 'UTR', start, end, strand,
