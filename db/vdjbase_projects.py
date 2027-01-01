@@ -449,7 +449,7 @@ def merge_attributes(meta_records, table_fields):
                     for v in vals:
                         if v and str(v) not in res:
                             res.append(str(v))
-                            meta_records[table][attr] = ','.join(res)
+                    meta_records[table][attr] = ','.join(res) if res else None
                 elif row_spec[attr]['type'] == 'integer':
                     meta_records[table][attr] = 0
                     for v in vals:

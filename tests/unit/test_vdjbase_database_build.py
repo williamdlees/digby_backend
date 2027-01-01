@@ -61,6 +61,7 @@ Quirks pinned at reference behaviour (none of them is a contract this suite may 
 """
 
 import csv
+import json
 import os
 import shutil
 import tempfile
@@ -89,7 +90,7 @@ import db.vdjbase_projects as projects_module    # noqa: E402 -- module-global c
 from db.vdjbase_airr_model import DataPro, GenoDetection, Patient, Sample, SeqProtocol, Study, TissuePro  # noqa: E402
 from db.vdjbase_maint import create_single_database  # noqa: E402
 from db.vdjbase_model import (  # noqa: E402
-    Allele, AlleleAliasSets, AllelesPattern, AllelesSample, Details, Gene, GenesDistribution,
+    Allele, AlleleAliasSets, AllelesPattern, AllelesSample, Base, Details, Gene, GenesDistribution,
     HaplotypesFile, SamplesHaplotype)
 
 
@@ -544,6 +545,73 @@ class RepertoireHappyPath(RepertoireBuildCase):
 
 
 # ----------------------------------------------------------------------- failure paths ---
+
+
+class MiAIRRMetadataMerge(unittest.TestCase):
+    def test_string_merge_handles_empty_and_nonempty_values(self):
+        fields = projects_module.read_definition_data(remove_dots=False)
+        for values, expected in [
+            ([''], None),
+            ([None], None),
+            (['', None], None),
+            (['', 'first', 'first', None, 'second'], 'first,second'),
+        ]:
+            with self.subTest(values=values):
+                records = {table: {} for table in fields}
+                records['Study']['lab_address'] = values
+                projects_module.merge_attributes(records, fields)
+                self.assertEqual(records['Study']['lab_address'], expected)
+
+    def test_empty_miairr_fields_commit_to_sqlite(self):
+        repertoires = [
+            {
+                'repertoire_id': 'rep1',
+                'study': {
+                    'study_id': 'PRJ-SYNTH',
+                    'inclusion_exclusion_criteria': '',
+                    'lab_address': '',
+                    'pub_ids': '',
+                    'study_description': 'first',
+                },
+                'subject': {'race': '', 'age_event': ''},
+            },
+            {
+                'repertoire_id': 'rep2',
+                'study': {
+                    'inclusion_exclusion_criteria': None,
+                    'lab_address': '',
+                    'pub_ids': '',
+                    'study_description': 'second',
+                },
+                'subject': {'race': None, 'age_event': ''},
+            },
+        ]
+        correspondence = [{
+            'vdjbase_name': 'P_I100_S1',
+            'airr_file': 'metadata.json',
+            'airr_repertoire_id': 'rep1;rep2',
+        }]
+        fields = projects_module.read_definition_data(remove_dots=False)
+        engine = create_engine('sqlite:///:memory:')
+        self.addCleanup(engine.dispose)
+        Base.metadata.create_all(engine)
+
+        with tempfile.TemporaryDirectory() as directory:
+            with open(os.path.join(directory, 'metadata.json'), 'w', encoding='utf-8') as file:
+                json.dump({'Repertoire': repertoires}, file)
+            with sessionmaker(bind=engine)() as session:
+                metadata = projects_module.process_airr_metadata('P', directory, correspondence, fields, session)
+                projects_module.process_yml_metadata('P', metadata, {}, fields, session)
+
+                study = session.query(Study).one()
+                patient = session.query(Patient).one()
+                self.assertEqual(study.study_description, 'first,second')
+                self.assertIsNone(study.inclusion_exclusion_criteria)
+                self.assertIsNone(study.lab_address)
+                self.assertIsNone(study.pub_ids)
+                self.assertIsNone(patient.race)
+                self.assertIsNone(patient.age_event)
+                self.assertEqual(session.query(Sample).one().patient_id, patient.id)
 
 
 class RepertoireBuildFailures(RepertoireBuildCase):
