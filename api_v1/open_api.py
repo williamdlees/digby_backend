@@ -133,7 +133,6 @@ def get_species(type):
     species_response_obj = SpeciesResponse(species=ontology_list)
 
     try:
-        # Issue #126: the document bytes are unchanged; only the declared content type moves.
         return model_json_response(species_response_obj), 200
     except ValidationError:
         raise
@@ -164,7 +163,6 @@ def get_species_datasets(type, species):
 
     dataset_response = DatasetsResponse(datasets=dataset_list)
     try:
-        # Issue #126: the document bytes are unchanged; only the declared content type moves.
         return model_json_response(dataset_response), 200
     except ValidationError:
         raise
@@ -206,7 +204,6 @@ def get_subject_datasets(type, species, dataset):
                                                      dataset=sample['dataset'])
                 dataset_list.append(subject_dataset_obj)
             subject_dataset_response_obj = SubjectDatasetResponse(subject_datasets=dataset_list)
-            # Issue #126: the document bytes are unchanged; only the declared content type moves.
             return model_json_response(subject_dataset_response_obj), 200
 
         except ValidationError:
@@ -230,7 +227,6 @@ def get_subject_datasets(type, species, dataset):
                                                      dataset=sample['dataset'])
                 dataset_list.append(subject_dataset_obj)
             subject_dataset_response_obj = SubjectDatasetResponse(subject_datasets=dataset_list)
-            # Issue #126: the document bytes are unchanged; only the declared content type moves.
             return model_json_response(subject_dataset_response_obj), 200
 
         except ValidationError:
@@ -263,7 +259,6 @@ def get_sample_genotype(type, species, subject):
             return error_jsonify("Subject not found", 400)
 
         genotype_set = GenotypeSet(**genotype_response[0]['GenotypeSet'])
-        # Issue #126: the document bytes are unchanged; only the declared content type moves.
         return model_json_response(genotype_set), 200
 
     except ValidationError:
@@ -298,7 +293,6 @@ def get_all_subjects_genotype(type, species):
         genotype_list = [GenotypeClassListItem(subject_name=s['subject_name'], genotypeSet=s['GenotypeSet'])
                          for s in genotype_response[0]]
 
-        # Issue #126: the document bytes are unchanged; only the declared content type moves.
         return model_json_response(AllSubjectsGenotypeResponse(genotype_class_list=genotype_list)), 200
 
     except ValidationError:

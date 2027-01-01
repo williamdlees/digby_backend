@@ -17,9 +17,10 @@ exactly what it was, with only the declared content type moving. This module pin
 * Every success path in the namespace -- all seven route groups on both dataset types --
   answers 200 with ``application/json``, and a body that parses as JSON without
   ``force=True``.
-* The five changed routes keep their document bytes: the raw body equals exactly what
-  ``model_dump_json()`` served before the change, reconstructed here from the rules in
-  ``api_v1/open_api.py`` rather than from a run of whatever it produced.
+* The five changed route groups keep their document bytes on both dataset types: the raw
+  body equals exactly what ``model_dump_json()`` served before the change, reconstructed
+  here from the rules in ``api_v1/open_api.py`` rather than from a run of whatever it
+  produced.
 * The two metadata routes, which already used ``custom_jsonify``, keep their body too:
   the raw body equals ``custom_jsonify`` applied to the document the route's rules
   build, so neither the encoding nor the content type can drift silently.
@@ -97,6 +98,7 @@ class SuccessContentTypeTests(unittest.TestCase):
         """
         with contextlib.ExitStack() as stack:
             stack.enter_context(patch.object(open_api, 'genomic_dbs', self.registry()))
+            stack.enter_context(patch.object(open_api, 'vdjbase_dbs', self.registry()))
             stack.enter_context(patch.object(open_api, 'common_lookup', return_value='Example'))
             stack.enter_context(patch.object(open_api.genomic.SubjectsAPI, 'get',
                                              return_value=({'samples': [GENOMIC_ROW]}, 200)))
@@ -117,8 +119,10 @@ class SuccessContentTypeTests(unittest.TestCase):
                                                  return_value=([metadata_row()], 200)))
 
             return [
-                ('species', self.client.get('/api/v1/genomic/species')),
-                ('datasets', self.client.get(f'/api/v1/genomic/datasets/{SCIENTIFIC_NAME_IN_URL}')),
+                ('species-genomic', self.client.get('/api/v1/genomic/species')),
+                ('species-airrseq', self.client.get('/api/v1/airrseq/species')),
+                ('datasets-genomic', self.client.get(f'/api/v1/genomic/datasets/{SCIENTIFIC_NAME_IN_URL}')),
+                ('datasets-airrseq', self.client.get(f'/api/v1/airrseq/datasets/{SCIENTIFIC_NAME_IN_URL}')),
                 ('subjects-genomic', self.client.get('/api/v1/genomic/subjects/Example/IGH')),
                 ('subjects-airrseq', self.client.get('/api/v1/airrseq/subjects/Example/IGH')),
                 ('genotype-genomic', self.client.get('/api/v1/genomic/subject_genotype/Example/S1')),
@@ -145,14 +149,21 @@ class SuccessContentTypeTests(unittest.TestCase):
                 self.assertIsInstance(response.get_json(), dict)
 
     def test_changed_routes_keep_their_document_bytes(self):
-        # Only the content type moved on the five changed routes, so each raw body must
-        # equal exactly the ``model_dump_json()`` output the rules in open_api.py describe
-        # -- reconstructed from the mocked client data, not from a run of the response.
+        # Only the content type moved on the five changed route groups, so each raw body
+        # must equal exactly the ``model_dump_json()`` output the rules in open_api.py
+        # describe -- reconstructed from the mocked client data, not from a run of the
+        # response.
+        # Both dataset types read the same registry shape here, so the species and
+        # datasets documents are identical across the two branches.
+        species_document = SpeciesResponse(
+            species=[Ontology(id='NCBITAXON:9606', label=SCIENTIFIC_NAME)]).model_dump_json()
+        datasets_document = DatasetsResponse(
+            datasets=[Dataset(dataset='IGH', locus='IGH', revision_date=CREATED)]).model_dump_json()
         expected = {
-            'species': SpeciesResponse(
-                species=[Ontology(id='NCBITAXON:9606', label=SCIENTIFIC_NAME)]).model_dump_json(),
-            'datasets': DatasetsResponse(
-                datasets=[Dataset(dataset='IGH', locus='IGH', revision_date=CREATED)]).model_dump_json(),
+            'species-genomic': species_document,
+            'species-airrseq': species_document,
+            'datasets-genomic': datasets_document,
+            'datasets-airrseq': datasets_document,
             # The genomic branch derives the subject identifier by stripping the last
             # underscore-separated segment of the sample name: 'Subject_IGH_01' -> 'Subject_IGH'.
             'subjects-genomic': SubjectDatasetResponse(subject_datasets=[SubjectDataset(
@@ -200,7 +211,7 @@ class SuccessContentTypeTests(unittest.TestCase):
                 self.assertEqual(response.get_data(as_text=True), expected[label])
 
 
-class ErrorContentTypeTests(unittest.TestCase):
+class DatasetTypeRejectionTests(unittest.TestCase):
     """The #114 error typing survives the success-path change on every route group."""
 
     def setUp(self):
