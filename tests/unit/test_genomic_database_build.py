@@ -18,7 +18,9 @@ Affected paths, all exercised end to end by this module:
         counter for genes absent from LOCUS_ORDER), and allele-alias-set intake.
     db/igenotyper.py -- IGenotyper annotation CSV intake: per-sample record selection and splitting,
         novel allele creation, allele-level feature construction against assembly coordinates, and
-        add_feature()'s hashed naming for unlisted subfeatures.
+        add_feature()'s hashed naming for unlisted subfeatures. A sample whose metadata names no
+        reference assembly is skipped cleanly instead of dereferencing the missing assembly (issue #90),
+        and a gene the location BEDs do not list is reported rather than raising mid-import.
     db/genomic_db_functions.py -- sequence and feature writers, allele lookup and dedupe, novel-allele
         naming, sample-sequence linking, appearance counting. The Study/Patient/TissuePro/SeqProtocol/
         DataPro find-or-create helpers this build exercises live in db/genomic_maint.py instead.
@@ -70,11 +72,10 @@ silently in production:
      make_genomic_db.py has no handler either, but what happens next depends on how it escapes: an
      uncaught exception stops there with a half-built db.sqlite3, whereas a caught ImportException makes
      create_dataset print its message and return, so the script carries straight on into build_gff() over
-     that same partial database. Reproducing an escape needs two conditions to line up -- no declared
-     Reference_assemblies, so Sample.ref_seq is None because create_sample only resolves a ref_id when
-     the metadata row names one, *and* a C-REGION record, since create_features() reaches for
-     sample.ref_seq.name outside its own `if reference_features:` guard only in that branch (the V, D and
-     J branches keep it inside theirs, so they finish normally).
+     that same partial database. The escape this suite still pins is add_gene_level_features() raising
+     KeyError over a second declared assembly's missing coordinate dict. create_features() used to escape
+     the same way for any sample whose metadata names no reference assembly; issue #90 turned that into a
+     clean per-sample skip, asserted in GenomicSampleWithoutReferenceAssembly and GenomicDummyReference.
   2. Each metadata row is processed independently, and each lookup group (TissuePro, SeqProtocol,
      DataPro), each Sample and each Patient commits its own unit of work inside process_study, so an
      invalid later row still leaves earlier subjects and samples stored -- but rows pending in the
@@ -262,8 +263,9 @@ def annotation_rows(mode):
         annotation_row('SUB03', 'IGHV3-20*DOTTED', 'IGHV3-20', 'V-REGION', GAPPED_V_SEQUENCE, '86M'),
     ]
     if mode == MODE_ASM:
-        # A constant-region record can only be ingested when a Reference_assemblies supplied that gene's
-        # coordinates; see test_constant_region_record_escapes_without_an_assembly.
+        # Only the assembly-mode dataset carries a constant-region record by default; the no-assembly
+        # case is covered by test_constant_region_record_without_an_assembly_is_skipped_cleanly, which
+        # appends one to a dummy-mode build.
         rows.append(annotation_row('SUB01', 'IGHCH', 'IGHCH', 'C-REGION', C_SEQUENCE, '75M'))
     return rows
 
@@ -285,7 +287,8 @@ def bed_tracks():
     # assembly is declared with -- that key is what reference_features and gene lookups both use. A file
     # holds one entry per gene (read_bed_file groups by the first column, and a duplicated gene+feature
     # pair gets renamed to '3_'/'5_' variants), so IGHV2-7 -- whose novel allele S2 calls -- is listed
-    # here too; without it create_features' V branch takes its EXON_2 fallback and raises KeyError.
+    # here too; without it create_features' V branch reports the gene as having no coordinates and
+    # stores the feature at zero instead of real positions (issue #90).
     return [
         ('REGION.bed', 'igh', [('IGHV3-20', 100, 290), ('IGHV2-7', 500, 690)]),
         ('SPACER.bed', 'igh', [('IGHV3-20', 400, 500)]),
@@ -619,15 +622,20 @@ ASM_EXPECTED_ROW_COUNTS = {
     'seq_protocol': 1, 'sequence': 7, 'sequence_feature': 7, 'study': 1, 'tissue_pro': 1,
 }
 
-# The only differences from the assembly build come from Sample.ref_seq being None when no assembly is
-# declared: add_gene_level_features never runs, so seven gene-level features are missing, and both
-# create_features' C branch guard and add_feature's own `if reference_features:` guard stop anything
-# that needs coordinates. What remains is six allele-level features -- S1's V-REGION, its hashed
-# V-SPACER Sequence ('IGHV3-20*6457'), D-REGION, J-REGION, plus the novel V alleles for S2 and S3 --
-# each linked to exactly one Sequence (six sequence-feature rows), six sample-sequence links (S1 {V,
-# V-SPACER, D, J}, S2 {V}, S3 {V}), and calculate_appearances still runs over what did commit. The
-# constant-region record only exists in assembly mode, so S1's split file holds three alleles here.
-DUMMY_EXPECTED_ROW_COUNTS = dict(ASM_EXPECTED_ROW_COUNTS, feature=6, sequence_feature=6, sample_sequence=6)
+# Every sample in this build names no reference assembly -- the metadata rows leave reference_assembly
+# empty, so create_sample resolves no RefSeq for any of them -- and create_features() skips each sample
+# cleanly (issue #90): add_gene_level_features never runs either, so no gene-level feature exists, and
+# with no allele-level feature no sequence-feature link survives. What remains is the reference state
+# plus what process_row() stores and links for the samples themselves: S1 {V-REGION, D, J} and one
+# novel V each for S2 and S3, six Sequences in all -- the hashed V-SPACER Sequence is gone with the
+# skipped feature work -- and five sample-sequence links. calculate_appearances still runs over what
+# committed. The constant-region record only exists in assembly mode, so S1's split file holds three
+# alleles here.
+DUMMY_EXPECTED_ROW_COUNTS = {
+    'allele_aliases': 1, 'data_pro': 1, 'details': 1, 'gene': 5,
+    'patient': 3, 'ref_seq': 1, 'sample': 3, 'sample_sequence': 5,
+    'seq_protocol': 1, 'sequence': 6, 'study': 1, 'tissue_pro': 1,
+}
 
 
 # --------------------------------------------------------------------------- happy path ----------
@@ -818,6 +826,75 @@ class GenomicHappyPath(GenomicBuildCase):
         self.assertRowCounts(self.open_reader(self.result), ASM_EXPECTED_ROW_COUNTS)
 
 
+# ---------------------------------------------------------------- issue #90: sample skip --------
+
+class GenomicSampleWithoutReferenceAssembly(GenomicBuildCase):
+    """A sample whose metadata names no reference assembly is skipped cleanly (issue #90).
+
+    create_sample() leaves ref_seq_id as None when the metadata row's reference_assembly is empty or
+    contains 'none', and create_features() used to dereference sample.ref_seq.name unconditionally --
+    so the whole build escaped create_dataset with a bare AttributeError. Per the maintainer's decision
+    on the issue, such a sample is now skipped with a warning instead, and genes the location BEDs do
+    not list are reported rather than raising mid-import."""
+
+    def test_a_sample_naming_no_assembly_is_skipped_while_the_others_import(self):
+        # S1's metadata row is the one that names no assembly; the build completes regardless
+        result = self.build(mode=MODE_ASM,
+                            metadata_mutate=lambda rows: rows[0].update(reference_assembly=''))
+        self.assertTrue(result.ok, 'build escaped: %s' % (result.error,))
+        self.assertIn('sample SYN_P1_I1_S1 has no reference assembly', result.output)
+
+        session = self.open_reader(result)
+        samples = {sample.sample_id: sample for sample in session.query(Sample).all()}
+        skipped = samples['S1']
+        self.assertIsNone(skipped.ref_seq)
+        # process_row() still resolves and links the skipped sample's alleles
+        self.assertEqual({association.sequence.name for association in skipped.sequence_associations},
+                         {'IGHV3-20*01', 'IGHD3-3*01', 'IGHJ4*01', 'IGHCH'})
+        # the samples that do name the assembly keep their allele-level features ...
+        self.assertEqual({feature.name for feature in
+                          session.query(Feature).filter_by(feature_level='allele')},
+                         {'IGHV2-7*XNEW', 'IGHV3-20*DOTTED'})
+        # ... and gene-level features come from the BEDs, not from any sample, so they are unaffected
+        self.assertEqual(session.query(Feature).filter_by(feature_level='gene').count(), 7)
+
+    def test_a_build_whose_samples_all_name_no_assembly_completes(self):
+        # the reproduction from issue #90: every metadata row names 'none'
+        result = self.build(mode=MODE_ASM,
+                            metadata_mutate=lambda rows: [row.update(reference_assembly='none') for row in rows])
+        self.assertTrue(result.ok, 'build escaped: %s' % (result.error,))
+        self.assertEqual(result.output.count('has no reference assembly'), 6,
+                         'one warning per annotation record across the three samples')
+
+        session = self.open_reader(result)
+        self.assertEqual(session.query(Feature).filter_by(feature_level='gene').count(), 7)
+        self.assertEqual(session.query(Feature).filter_by(feature_level='allele').count(), 0)
+        samples = {sample.sample_id: sample for sample in session.query(Sample).all()}
+        self.assertEqual(sorted(samples), ['S1', 'S2', 'S3'])
+        self.assertEqual(len(samples['S1'].sequence_associations), 4)
+        self.assertEqual(len(samples['S2'].sequence_associations), 1)
+        self.assertEqual(len(samples['S3'].sequence_associations), 1)
+
+    def test_a_gene_absent_from_the_location_beds_is_reported_and_stored_without_coordinates(self):
+        # IGHV5-51 is known to gene_order.py but missing from every location BED: the lookups below
+        # used to index reference_features directly, so this raised KeyError mid-loop instead of
+        # being reported
+        extra_record = annotation_row('SUB01', 'IGHV5-51*XNEW', 'IGHV5-51', 'V-REGION', V_SEQUENCE, '86M')
+
+        def extend_gene_order(root, tree):
+            write_file(tree.gene_order_path, GENE_ORDER_PY.replace("'IGHV2-7']", "'IGHV2-7', 'IGHV5-51']"))
+
+        result = self.build(mode=MODE_ASM,
+                            rows_override=lambda mode: annotation_rows(mode) + [extra_record],
+                            prepare=extend_gene_order)
+        self.assertTrue(result.ok, 'build escaped: %s' % (result.error,))
+        self.assertIn('no REGION or EXON_2 coordinates for gene IGHV5-51', result.output)
+
+        session = self.open_reader(result)
+        feature = session.query(Feature).filter_by(name='IGHV5-51*XNEW', feature_level='allele').one()
+        self.assertEqual((feature.start, feature.end), (0, 0))
+
+
 # --------------------------------------------------------------------------- dummy reference ----
 
 class GenomicDummyReference(GenomicBuildCase):
@@ -836,37 +913,33 @@ class GenomicDummyReference(GenomicBuildCase):
 
         self.assertRowCounts(session, DUMMY_EXPECTED_ROW_COUNTS)
 
-        # Nothing can look up a gene coordinate without an assembly, so no gene-level features exist and
-        # allele-level features carry zero coordinates
-        self.assertEqual(session.query(Feature).filter_by(feature_level='gene').count(), 0)
-        v_region = session.query(Feature).filter_by(name='IGHV3-20*01').one()
-        self.assertEqual((v_region.start, v_region.end), (0, 0))
+        # Issue #90: every sample in this build names no reference assembly, so each is skipped cleanly
+        # instead of dereferencing the missing assembly -- no gene-level features and no allele-level
+        # features at all, but the alleles themselves are still resolved and linked to their samples
+        self.assertEqual(session.query(Feature).count(), 0)
+        self.assertIn('sample SYN_P1_I1_S1 has no reference assembly', result.output)
 
-    def test_constant_region_record_escapes_without_an_assembly(self):
-        # quirk 1: create_features' C branch runs `for ... in reference_features[ref_seq][gene].items()`
-        # outside its own `if reference_features:` guard, but the attribute lookup that precedes it fails
-        # first here -- Sample.ref_seq is None when the metadata row names no assembly (create_sample
-        # only sets a ref_id for an assembly the database actually holds), so dereferencing `.name`
-        # raises AttributeError mid-build and escapes create_dataset's ImportException handler.
+    def test_constant_region_record_without_an_assembly_is_skipped_cleanly(self):
+        # The reproduction for issue #90 in dummy mode: a C-REGION record for a sample whose metadata
+        # names no assembly used to escape create_dataset as a bare AttributeError, because
+        # create_features' C branch dereferences sample.ref_seq.name outside any guard. Per the
+        # maintainer's decision the sample is now skipped cleanly, warning once per annotation record.
         c_record = annotation_row('SUB01', 'IGHCH', 'IGHCH', 'C-REGION', C_SEQUENCE, '75M')
         result = self.build(mode=MODE_DUMMY, rows_override=lambda mode: annotation_rows(mode) + [c_record])
 
-        # create_features evaluates `sample.ref_seq.name` before any dictionary lookup can happen, and
-        # reference_features is empty in this branch anyway, so what escapes is an AttributeError on None
-        # rather than a KeyError over a missing coordinate entry.
-        self.assertEscaped(result, 'AttributeError', "'NoneType' object has no attribute 'name'")
+        self.assertTrue(result.ok, 'build escaped: %s' % (result.error,))
+        self.assertIn('sample SYN_P1_I1_S1 has no reference assembly', result.output)
+        self.assertEqual(result.output.count('skipping IGHCH'), 1)
 
         session = self.open_reader(result)
-        counts = self.data_row_counts(session)
-        # quirk 2: create_sample had committed S1's Patient and Sample before create_features raised, so
-        # they are still there -- but S2/S3 never ran, the escape left no sequence-feature link behind,
-        # and calculate_appearances never ran either (every appearance is therefore still zero)
-        self.assertEqual((counts['study'], counts['patient'], counts['sample']), (1, 1, 1))
-        self.assertNotIn('sample_sequence', counts, 'the escaping sample should have left no links behind')
-        self.assertNotIn('sequence_feature', counts, 'no allele-level feature link survived the escape')
-        self.assertEqual(counts['sequence'], 4, 'only the four reference-set alleles are committed')
-        self.assertTrue(all(sequence.appearances == 0 for sequence in session.query(Sequence).all()),
-                        'calculate_appearances runs after the study loop, so it never got here')
+        # All three samples complete and link their alleles; the skipped samples leave no features behind
+        self.assertEqual(session.query(Feature).count(), 0)
+        samples = {sample.sample_id: sample for sample in session.query(Sample).all()}
+        self.assertEqual(sorted(samples), ['S1', 'S2', 'S3'])
+        self.assertEqual({association.sequence.name for association in samples['S1'].sequence_associations},
+                         {'IGHV3-20*01', 'IGHD3-3*01', 'IGHJ4*01', 'IGHCH'})
+        self.assertTrue(all(sequence.appearances > 0 for sequence in session.query(Sequence).all()),
+                        'calculate_appearances runs after the study loop and every build completes now')
 
     def test_dummy_dataset_still_imports_the_reference_set_and_splits_annotation(self):
         result = self.build(mode=MODE_DUMMY)
