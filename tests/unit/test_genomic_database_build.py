@@ -502,9 +502,7 @@ class GenomicBuildCase(unittest.TestCase):
 
     def setUp(self):
         self._tmp_root = tempfile.mkdtemp(prefix='digby-issue35-')
-
-    def tearDown(self):
-        shutil.rmtree(self._tmp_root, ignore_errors=True)
+        self.addCleanup(shutil.rmtree, self._tmp_root)
 
     def build(self, mode=None, metadata_mutate=None, dataset_mutate=None, reference_extra_entries=(),
               extra_assembly=False, root=None, rows_override=None, prepare=None):
@@ -1133,8 +1131,12 @@ class GenomicBuildFailures(GenomicBuildCase):
                 # read_gene_order runs before any reference set is imported and commits nothing before
                 # the validation, so the build stops with the schema and no row of any kind.
                 session = self.open_reader(result)
-                self.assertEqual(self.data_row_counts(session), {},
-                                 'the build should stop before any row is committed')
+                try:
+                    self.assertEqual(self.data_row_counts(session), {},
+                                     'the build should stop before any row is committed')
+                finally:
+                    session.close()
+                    session.bind.dispose()
 
     def test_novel_allele_for_a_gene_absent_everywhere_is_reported_and_skipped(self):
         # save_novel_allele returns None when the gene is absent from both gene_order.py and the reference set, so

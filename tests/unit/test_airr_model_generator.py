@@ -45,7 +45,8 @@ class AirrModelGeneratorTests(unittest.TestCase):
                                  f'{name} differs from regenerated output')
 
         (self.db / '__init__.py').write_text('', encoding='utf-8')
-        for name in ('genomic_db.py', 'vdjbase_model.py', 'qtl_model.py', 'db_propertymixin.py'):
+        for name in ('genomic_db.py', 'genomic_db_functions.py', 'genomic_ref.py', 'genomic_exceptions.py',
+                     'vdjbase_model.py', 'qtl_model.py', 'db_propertymixin.py'):
             shutil.copyfile(ROOT / 'db' / name, self.db / name)
         alias = Path(self.directory.name) / 'alias'
         if os.name == 'nt':
