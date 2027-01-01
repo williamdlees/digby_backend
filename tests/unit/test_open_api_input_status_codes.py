@@ -72,9 +72,9 @@ class InvalidInputStatusTests(unittest.TestCase):
     def assert_rejected(self, response, message):
         """Assert one rejected request is a client error carrying the existing message.
 
-        Error bodies on these routes are JSON content returned as a string by ``model_dump_json()``,
-        so Flask declares text/html rather than application/json; that pre-existing typing (#114) is
-        out of scope here, so parse leniently and assert the body itself.
+        Issue #114 gave these bodies the application/json typing they used to lack; the content type
+        itself is pinned by test_open_api_error_content_type.py, so this suite parses leniently and
+        asserts the message.
         """
         self.assertEqual(response.status_code, 400)
         payload = response.get_json(force=True)

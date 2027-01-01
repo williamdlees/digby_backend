@@ -56,10 +56,9 @@ class GenericHandlerDisclosureTests(unittest.TestCase):
     def assert_generic_failure(self, response, stable_message):
         """Assert one unexpected failure obeys the #79 contract."""
         self.assertEqual(response.status_code, 500)
-        # Error bodies on these routes are JSON content returned as a string by
-        # ``model_dump_json()``, so Flask declares text/html rather than application/json.
-        # That pre-existing quirk is shared with the routes fixed in #79 and is out of
-        # scope here; parse leniently and assert the body itself.
+        # Issue #114 gave these bodies the application/json typing they used to lack; the
+        # content type itself is pinned by test_open_api_error_content_type.py, so this suite
+        # parses leniently and asserts the message.
         payload = response.get_json(force=True)
         self.assertEqual(list(payload), ['message'])
         self.assertEqual(payload['message'], stable_message)

@@ -28,6 +28,11 @@ PRIMITIVE_DEFAULTS = {bool: False, int: 0, float: 0.0, str: '', list: [], dict: 
 api_bp = Blueprint('api_v1', __name__)
 
 
+def json_response(body):
+    """Serialize an already-plain payload as an ``application/json`` response."""
+    return Response(json.dumps(body, indent=4), mimetype='application/json')
+
+
 def custom_jsonify(obj):
     """Custom JSON encoder for special object types."""
 
@@ -44,7 +49,24 @@ def custom_jsonify(obj):
             return [encode_obj(i) for i in o]
         return o
 
-    return Response(json.dumps(encode_obj(obj), indent=4), mimetype='application/json')
+    return json_response(encode_obj(obj))
+
+
+def error_jsonify(message, status_code):
+    """Build a (response, status) pair carrying the API's single-key error envelope.
+
+    Issue #114: error bodies used to be returned as the JSON string from
+    ``ErrorResponse(...).model_dump_json()``, which Flask declares ``text/html``, so a
+    client could not tell this envelope from the ``application/json`` one
+    ``handle_model_validation_errors`` produced. Both now answer ``application/json``,
+    and only the status and the message vary: the envelope is always ``{"message": ...}``.
+
+    The envelope is encoded here rather than through :func:`custom_jsonify` on purpose.
+    A generic handler runs after something else failed, so it must not depend on the
+    encoder that just failed to produce its stable body -- the #84 contract that a
+    serialization failure is answered rather than escaping the view.
+    """
+    return json_response(ErrorResponse(message=message).model_dump()), status_code
 
 
 def handle_model_validation_errors(func):
@@ -58,7 +80,7 @@ def handle_model_validation_errors(func):
                                 for item in error.errors(include_input=False, include_context=False, include_url=False))
             message = f'Invalid response data: {details}'
             current_app.logger.error('%s: %s', error.title, message)
-            return custom_jsonify(ErrorResponse(message=message)), 500
+            return error_jsonify(message, 500)
 
     return wrapper
 
@@ -79,8 +101,7 @@ def get_species(type):
     """Get species list based on type."""
     if type not in ['genomic', 'airrseq']:
         # Issue #111: rejected client input is a client error (#47 approved 400), not a server error.
-        error_response = ErrorResponse(message="dataset type not valid")
-        return error_response.model_dump_json(), 400
+        return error_jsonify("dataset type not valid", 400)
 
     species_list = []
     ontology_list = []
@@ -102,7 +123,7 @@ def get_species(type):
     except Exception:
         # Issue #83: log server-side; a stable message keeps exception text out of the body.
         current_app.logger.exception('Error serializing the species response')
-        return ErrorResponse(message='Unable to list species').model_dump_json(), 500
+        return error_jsonify('Unable to list species', 500)
 
 
 @api_bp.route('/<type>/datasets/<species>', methods=['GET'])
@@ -112,8 +133,7 @@ def get_species_datasets(type, species):
     """Get datasets for a species based on type."""
     if type not in ['genomic', 'airrseq']:
         # Issue #111: rejected client input is a client error (#47 approved 400), not a server error.
-        error_response = ErrorResponse(message="dataset type not valid")
-        return error_response.model_dump_json(), 400
+        return error_jsonify("dataset type not valid", 400)
 
     dataset_list = []
     lookup_dbs = genomic_dbs if type == "genomic" else vdjbase_dbs
@@ -133,7 +153,7 @@ def get_species_datasets(type, species):
     except Exception:
         # Issue #83: log server-side; a stable message keeps exception text out of the body.
         current_app.logger.exception('Error serializing the dataset response')
-        return ErrorResponse(message='Unable to list datasets').model_dump_json(), 500
+        return error_jsonify('Unable to list datasets', 500)
 
 
 @api_bp.route('/<type>/subjects/<species>/<dataset>', methods=['GET'])
@@ -145,15 +165,13 @@ def get_subject_datasets(type, species, dataset):
 
     if not species:
         # Issue #111: an unresolved species token is rejected input, like the dataset-type checks.
-        error_response = ErrorResponse(message="species not found")
-        return error_response.model_dump_json(), 400
+        return error_jsonify("species not found", 400)
 
     if type not in ['genomic', 'airrseq']:
         # Issue #117: rejected client input is a client error (#47 approved 400), not a server error.
         # The dispatch below has no fallback branch, so an unsupported type would fall through
         # both of them and return None from the view.
-        error_response = ErrorResponse(message="dataset type not valid")
-        return error_response.model_dump_json(), 400
+        return error_jsonify("dataset type not valid", 400)
 
     if type == "genomic":
         try:
@@ -177,7 +195,7 @@ def get_subject_datasets(type, species, dataset):
         except Exception:
             # Issue #83: log server-side; a stable message keeps exception text out of the body.
             current_app.logger.exception('Error assembling subject datasets')
-            return ErrorResponse(message='Unable to assemble subject datasets').model_dump_json(), 500
+            return error_jsonify('Unable to assemble subject datasets', 500)
 
     elif type == "airrseq":
         try:
@@ -200,7 +218,7 @@ def get_subject_datasets(type, species, dataset):
         except Exception:
             # Issue #83: log server-side; a stable message keeps exception text out of the body.
             current_app.logger.exception('Error assembling subject datasets')
-            return ErrorResponse(message='Unable to assemble subject datasets').model_dump_json(), 500
+            return error_jsonify('Unable to assemble subject datasets', 500)
 
 
 @api_bp.route('/<type>/subject_genotype/<species>/<subject>', methods=['GET'])
@@ -210,12 +228,10 @@ def get_sample_genotype(type, species, subject):
     species = common_lookup(species)
 
     if not species:
-        error_response = ErrorResponse(message="species not found")
-        return error_response.model_dump_json(), 400
+        return error_jsonify("species not found", 400)
 
     if type not in ['genomic', 'airrseq']:
-        error_response = ErrorResponse(message="dataset type not valid")
-        return error_response.model_dump_json(), 400
+        return error_jsonify("dataset type not valid", 400)
 
     if type == "genomic":
         genotype_list = genomic.GenotypeApi(Resource)
@@ -226,8 +242,7 @@ def get_sample_genotype(type, species, subject):
         genotype_list = genotype_list.get(species, subject)
 
     if not genotype_list or not genotype_list[0]:
-        error_response = ErrorResponse(message="Subject not found")
-        return error_response.model_dump_json(), 400
+        return error_jsonify("Subject not found", 400)
 
     set = genotype_list[0]['GenotypeSet']
 
@@ -242,12 +257,10 @@ def get_all_subjects_genotype(type, species):
     species = common_lookup(species)
 
     if not species:
-        error_response = ErrorResponse(message="species not found")
-        return error_response.model_dump_json(), 400
+        return error_jsonify("species not found", 400)
 
     if type not in ['genomic', 'airrseq']:
-        error_response = ErrorResponse(message="invalid dataset type")
-        return error_response.model_dump_json(), 400
+        return error_jsonify("invalid dataset type", 400)
 
     if type == "genomic":
         genotype_list = genomic.AllSubjectsGenotypeApi(Resource)
@@ -258,8 +271,7 @@ def get_all_subjects_genotype(type, species):
         genotype_list = genotype_list.get(species)
 
     if not genotype_list or not genotype_list[0]:
-        error_response = ErrorResponse(message="Subject not found")
-        return error_response.model_dump_json(), 400
+        return error_jsonify("Subject not found", 400)
 
     sets = genotype_list[0]
     sets = [GenotypeClassListItem(subject_name=s['subject_name'], genotypeSet=s['GenotypeSet']) for s in sets]
@@ -275,8 +287,7 @@ def get_sample_metadata(type, species, dataset, sample):
     species = common_lookup(species)
 
     if not species:
-        error_response = ErrorResponse(message="species not found")
-        return error_response.model_dump_json(), 400
+        return error_jsonify("species not found", 400)
 
     if type == "genomic":
         # The two dataset types name their single-sample clients differently; on the
@@ -286,14 +297,12 @@ def get_sample_metadata(type, species, dataset, sample):
     elif type == "airrseq":
         api_class = vdjbase.SampleInfoApi
     else:
-        error_response = ErrorResponse(message=str("invalid dataset type"))
-        return error_response.model_dump_json(), 500
+        return error_jsonify(str("invalid dataset type"), 500)
 
     try:
         sample_info = api_class(Resource).get(species, dataset, sample)
         if not sample_info or not sample_info[0]:
-            error_response = ErrorResponse(message="Sample not found")
-            return error_response.model_dump_json(), 400
+            return error_jsonify("Sample not found", 400)
 
         rep_obj = SampleMetadataResponse(Repertoire=create_repertoire_obj(sample_info[0]))
         return custom_jsonify(rep_obj.model_dump(by_alias=True)), 200
@@ -304,11 +313,10 @@ def get_sample_metadata(type, species, dataset, sample):
         # The genomic select raises rather than returning None when the species/dataset
         # pair or the sample name is unknown. That is "no such sample" for this route,
         # which the airrseq branch already answers with a 400.
-        return ErrorResponse(message="Sample not found").model_dump_json(), 400
+        return error_jsonify("Sample not found", 400)
     except Exception:
         current_app.logger.exception('Error assembling sample metadata')
-        error_response = ErrorResponse(message='Unable to assemble sample metadata')
-        return error_response.model_dump_json(), 500
+        return error_jsonify('Unable to assemble sample metadata', 500)
 
 
 @api_bp.route('/<type>/all_samples_metadata/<species>/<dataset>', methods=['GET'])
@@ -319,22 +327,19 @@ def get_all_samples_metadata(type, species, dataset):
     species = common_lookup(species)
 
     if not species:
-        error_response = ErrorResponse(message="species not found")
-        return error_response.model_dump_json(), 400
+        return error_jsonify("species not found", 400)
 
     if type == "genomic":
         api_class = genomic.AllSamplesInfoApi
     elif type == "airrseq":
         api_class = vdjbase.AllSamplesInfoApi
     else:
-        error_response = ErrorResponse(message=str("No such type"))
-        return error_response.model_dump_json(), 500
+        return error_jsonify(str("No such type"), 500)
 
     try:
         sample_info = api_class(Resource).get(species, dataset)
         if not sample_info or not sample_info[0]:
-            error_response = ErrorResponse(message="Sample not found")
-            return error_response.model_dump_json(), 400
+            return error_jsonify("Sample not found", 400)
 
         repertoires = [create_repertoire_obj(s) for s in sample_info[0]]
         rep_obj = AllSamplesMetadataResponse(Repertoire=repertoires)
@@ -348,8 +353,7 @@ def get_all_samples_metadata(type, species, dataset):
         raise
     except Exception:
         current_app.logger.exception('Error assembling samples metadata')
-        error_response = ErrorResponse(message='Unable to assemble samples metadata')
-        return error_response.model_dump_json(), 500
+        return error_jsonify('Unable to assemble samples metadata', 500)
 
 
 def create_repertoire_obj(subject_info):
