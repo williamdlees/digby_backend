@@ -217,7 +217,8 @@ def find_or_assign_allele(session, gene_sequence, v_gene, functional):
 
 
 def link_sequence_to_feature(sequence, feature):
-    sequence.features.append(feature)
+    if feature not in sequence.features:
+        sequence.features.append(feature)
 
 
 def save_novel_allele(session, gene_name, name, notes, sequence, gapped_sequence, seq_type=None):

@@ -9,6 +9,7 @@ from sqlalchemy.orm import sessionmaker
 
 from db.genomic_airr_model import DataPro, Patient, Sample, SeqProtocol, Study, TissuePro
 from db.genomic_db import Base, Feature, SampleSequence, Sequence, SequenceFeature
+from db.genomic_db_functions import link_sequence_to_feature
 
 
 class GenomicRelationshipTests(unittest.TestCase):
@@ -85,6 +86,29 @@ assert not deprecated, '\\n'.join(deprecated)
         self.assertEqual(self.session.query(SequenceFeature).count(), 0)
         self.assertIsNotNone(self.session.get(Sequence, self.sequence.id))
         self.assertIsNotNone(self.session.get(Feature, self.feature.id))
+
+    def test_repeated_pending_feature_link_keeps_distinct_features(self):
+        other_feature = Feature(name=self.feature.name)
+        self.session.add(other_feature)
+
+        link_sequence_to_feature(self.sequence, self.feature)
+        link_sequence_to_feature(self.sequence, self.feature)
+        link_sequence_to_feature(self.sequence, other_feature)
+        self.session.commit()
+
+        links = self.session.query(SequenceFeature).all()
+        self.assertEqual(len(links), 2)
+        self.assertEqual({link.feature_id for link in links}, {self.feature.id, other_feature.id})
+
+    def test_repeated_persisted_feature_link_is_not_inserted_again(self):
+        link_sequence_to_feature(self.sequence, self.feature)
+        self.session.commit()
+        self.session.expire_all()
+
+        link_sequence_to_feature(self.sequence, self.feature)
+        self.session.commit()
+
+        self.assertEqual(self.session.query(SequenceFeature).count(), 1)
 
     def test_association_object_metadata_and_deletion_keep_endpoints(self):
         link = SampleSequence(sample=self.sample, sequence=self.sequence, haplotype='h2', haplo_count=2)

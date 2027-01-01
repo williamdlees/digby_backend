@@ -840,6 +840,30 @@ class GenomicHappyPath(GenomicBuildCase):
         self.assertRowCounts(self.open_reader(self.result), ASM_EXPECTED_ROW_COUNTS)
 
 
+class GenomicRepeatedAllele(GenomicBuildCase):
+    def test_same_allele_on_both_haplotypes_shares_features(self):
+        first = annotation_row('SUB01', 'IGHV3-20*01', 'IGHV3-20',
+                               'V-REGION', V_SEQUENCE, '86M', SPACER_SEQUENCE)
+        second = first.copy()
+        first[ANNOT_COLS.index('haplotype')] = 'h=1'
+        second[ANNOT_COLS.index('haplotype')] = 'h=2'
+        result = self.build(rows_override=lambda mode: [first, second])
+
+        self.assertTrue(result.ok, 'build did not complete: %s' % (result.error,))
+        session = self.open_reader(result)
+        sample = session.query(Sample).filter_by(sample_id='S1').one()
+        allele = session.query(Sequence).filter_by(name='IGHV3-20*01').one()
+        allele_link = session.query(SampleSequence).filter_by(sample=sample, sequence=allele).one()
+        self.assertEqual((allele_link.haplotype, allele_link.haplo_count), ('1,h2', 2))
+        self.assertEqual([(feature.name, feature.feature_type) for feature in allele.features],
+                         [('IGHV3-20*01', 'V-REGION')])
+
+        spacer = session.query(Sequence).filter_by(type='V-SPACER').one()
+        spacer_link = session.query(SampleSequence).filter_by(sample=sample, sequence=spacer).one()
+        self.assertEqual((spacer_link.haplotype, spacer_link.haplo_count), ('1,h2', 2))
+        self.assertEqual([feature.feature_type for feature in spacer.features], ['V-SPACER'])
+
+
 # ---------------------------------------------------------------- issue #90: sample skip --------
 
 class GenomicSampleWithoutReferenceAssembly(GenomicBuildCase):
