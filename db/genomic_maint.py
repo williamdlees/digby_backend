@@ -9,6 +9,7 @@ from sqlalchemy.pool import NullPool
 import os
 import yaml
 
+from db.genomic_exceptions import ImportException
 from db.genomic_ref import update_genomic_ref, read_gene_order, add_alias_sets
 from db.genomic_airr_model import Sample, Study, Patient, SeqProtocol, TissuePro, DataPro
 from db.genomic_db import Base, RefSeq
@@ -18,10 +19,6 @@ from db.bed_file import read_bed_files
 from db.source_details import db_source_details
 
 Session = sessionmaker()
-
-
-class ImportException(Exception):
-    pass
 
 
 def create_dataset(species, dataset):

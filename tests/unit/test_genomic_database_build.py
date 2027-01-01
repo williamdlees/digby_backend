@@ -15,7 +15,9 @@ Affected paths, all exercised end to end by this module:
         ImportException is caught there (quirk 1).
     db/genomic_ref.py -- reference FASTA intake with IMGT-style gapping and functionality
         classification through number_v, gene ordering from gene_order.py (including the fallback
-        counter for genes absent from LOCUS_ORDER), and allele-alias-set intake.
+        counter for genes absent from LOCUS_ORDER), and allele-alias-set intake. A gene_order.py
+        that is present but incomplete is reported as an ImportException naming the missing entry
+        (issue #92) instead of escaping as a bare AttributeError.
     db/igenotyper.py -- IGenotyper annotation CSV intake: per-sample record selection and splitting,
         novel allele creation, allele-level feature construction against assembly coordinates, and
         add_feature()'s hashed naming for unlisted subfeatures. A sample whose metadata names no
@@ -76,6 +78,8 @@ silently in production:
      KeyError over a second declared assembly's missing coordinate dict. create_features() used to escape
      the same way for any sample whose metadata names no reference assembly; issue #90 turned that into a
      clean per-sample skip, asserted in GenomicSampleWithoutReferenceAssembly and GenomicDummyReference.
+     read_gene_order() used to escape the same way over a present-but-incomplete gene_order.py; issue
+     #92 turned that into a reported ImportException, asserted in GenomicBuildFailures.
   2. Each metadata row is processed independently, and each lookup group (TissuePro, SeqProtocol,
      DataPro), each Sample and each Patient commits its own unit of work inside process_study, so an
      invalid later row still leaves earlier subjects and samples stored -- but rows pending in the
@@ -154,6 +158,16 @@ LOCUS_ORDER = ['IGHV3-20', 'IGHD3-3']
 ALPHA_ORDER = ['IGHV3-20', 'IGHD3-3', 'IGHV2-7']  # IGHV2-7 exercises the locus_order fallback (999)
 PSEUDO_GENES = ['IGHD3-3']
 """
+
+
+def gene_order_without(name):
+    """The approved gene_order.py with the line defining `name` removed: a file that is present but
+    incomplete (issue #92). Each of the three module-level names owns its own line, so dropping the
+    line whose definition starts with the name leaves the rest of the file untouched."""
+
+    lines = [line for line in GENE_ORDER_PY.splitlines() if not line.startswith(name + ' =')]
+    return '\n'.join(lines) + '\n'
+
 
 # Ontology columns are JSON objects. Every id below carries a colon, because a non-colon-bearing id is
 # only warned about -- no assertion here depends on that warning firing.
@@ -1078,6 +1092,25 @@ class GenomicBuildFailures(GenomicBuildCase):
         for gene in genes.values():
             self.assertEqual((gene.locus_order, gene.alpha_order), (0, 0))
         self.assertFalse(genes['IGHD3-3'].pseudo_gene, 'PSEUDO_GENES should not have been read')
+
+    def test_incomplete_gene_order_file_is_reported_with_the_missing_name(self):
+        # Issue #92: a gene_order.py that is present but incomplete used to escape read_gene_order as a
+        # bare AttributeError -- no gene, file or field named -- which create_dataset does not catch, so
+        # the build died before any reference set was imported. Each of the three module-level names is
+        # now validated up front and reported as an ImportException, which create_dataset catches and
+        # prints (quirk 1's caught path).
+        for missing in ('ALPHA_ORDER', 'LOCUS_ORDER', 'PSEUDO_GENES'):
+            with self.subTest(missing=missing):
+                result = self.build(prepare=lambda root, tree, missing=missing: write_file(
+                    tree.gene_order_path, gene_order_without(missing)))
+
+                self.assertImportFailure(result, f'gene_order.py is missing {missing}')
+
+                # read_gene_order runs before any reference set is imported and commits nothing before
+                # the validation, so the build stops with the schema and no row of any kind.
+                session = self.open_reader(result)
+                self.assertEqual(self.data_row_counts(session), {},
+                                 'the build should stop before any row is committed')
 
     def test_novel_allele_for_a_gene_absent_everywhere_is_reported_and_skipped(self):
         # save_novel_allele returns None when the gene is absent from both gene_order.py and the reference set, so

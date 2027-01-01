@@ -8,6 +8,7 @@ import importlib.util
 from receptor_utils import simple_bio_seq as simple
 from receptor_utils import number_v
 from db.genomic_db import Sequence, Gene, AlleleAliasSets
+from db.genomic_exceptions import ImportException
 import os
 
 
@@ -107,6 +108,14 @@ def read_gene_order(session, dataset_dir):
     else:
         print('gene_order.py not found - skipped')
         return
+
+    # Issue #92: the loop below reads three module-level names unconditionally, so a gene_order.py
+    # that is present but incomplete used to escape create_dataset -- which catches only
+    # ImportException -- as a bare AttributeError naming no gene, file or field. Validating every
+    # name up front reports the missing entry through the caught path instead.
+    for name in ('ALPHA_ORDER', 'LOCUS_ORDER', 'PSEUDO_GENES'):
+        if not hasattr(gene_order, name):
+            raise ImportException(f'gene_order.py is missing {name}')
 
     alpha_order = 0
     for gene in gene_order.ALPHA_ORDER:
