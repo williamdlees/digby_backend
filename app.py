@@ -15,7 +15,7 @@ from extensions import celery
 from db.vdjbase_db import study_data_db_init
 from db.madc import madc_init
 
-sql_db = None
+#sql_db = None
 
 app = Flask(__name__, static_folder=None)
 app.static_url_path = '/static'
@@ -26,7 +26,7 @@ app.config.from_pyfile('secret.cfg')
 
 # configure/initialize all your extensions
 
-sql_db = celery.init_app(app)
+#sql_db = celery.init_app(app)
 
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
@@ -83,7 +83,7 @@ from api.qtl import summary as _qtl_summary  # noqa: F401,E402
 from api.system.system import ns as system, digby_protected  # noqa: E402
 
 
-migrate = Migrate(app, sql_db)
+#migrate = Migrate(app, sql_db)
 
 blueprint = Blueprint('api', __name__, url_prefix='/api')
 api.init_app(blueprint)
