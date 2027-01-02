@@ -119,7 +119,12 @@ underlying association relationships instead.
 
 [test_system_auth.py](unit/test_system_auth.py) pins the auth contract through real Flask
 requests: accepted and rejected credentials, exact response fields for login and refresh success,
-and missing, malformed, expired, wrong-purpose and cross-secret tokens. For the refresh endpoint,
+and missing, malformed, expired, wrong-purpose and cross-secret tokens. Login is pinned over both
+supported credential transports (issue #72): the JSON-body POST endpoint and the legacy URL-path
+GET kept for client cutover, sharing one contract through `LoginContractMixin`;
+`LoginCredentialLoggingTests` pins that credentials never reach application log output, and
+[docs/login-credentials.md](../docs/login-credentials.md) records the proxy/web-server log
+redaction those tests cannot cover. For the refresh endpoint,
 missing or expired credentials return 401; malformed, wrong-purpose and foreign-signature tokens
 return 422. The protected-route decorator can also return 403 for unauthorized requests; do not
 assume refresh responses apply to every route. These are current contracts, not the historical

@@ -14,9 +14,15 @@ and lifetimes from the current application. Cases for a missing token stay in
 a refresh (issue #71). It replaced the pinned *reference* behavior of issue #29, where those
 requests answered HTTP 500 with a generic message; each case below is now an explicit response
 contract rather than a description of what the older runtime happened to emit.
+
+Login is exercised over both supported credential transports (issue #72): the legacy URL-path GET
+kept so current clients can cut over, and the JSON-body POST that supersedes it. The two share one
+approved contract through `LoginContractMixin`. `LoginCredentialLoggingTests` pins that
+credentials never reach application log output on either transport.
 """
 
 import datetime
+import logging
 import unittest
 from unittest.mock import patch
 
@@ -40,6 +46,20 @@ TOKEN_CREATORS = {'access': create_access_token, 'refresh': create_refresh_token
 
 def bearer(token):
     return {'Authorization': f'Bearer {token}'}
+
+
+def capture_application_log_records(test_case):
+    """Collect records logged through the application logger for the duration of a test."""
+    records = []
+
+    class _Capture(logging.Handler):
+        def emit(self, record):
+            records.append(record)
+
+    handler = _Capture()
+    backend.app.logger.addHandler(handler)
+    test_case.addCleanup(backend.app.logger.removeHandler, handler)
+    return records
 
 
 class AuthenticatedApiTestCase(unittest.TestCase):
@@ -128,14 +148,18 @@ class RefreshAuthenticationTests(unittest.TestCase):
         self.assertIn('access_token', response.get_json())
 
 
-class LoginContractTests(AuthenticatedApiTestCase):
-    """Accepted and rejected credentials on the login endpoint."""
+class LoginContractMixin:
+    """The login response contract shared by every supported credential transport (issue #72).
 
-    def login_url(self, username=TEST_USER, password=TEST_PASSWORD):
-        return f'{LOGIN_URL}/{username}/{password}'
+    Each transport implements ``login`` and is held to the same approved public behaviour: the
+    exact success fields, the access cookie, and one indistinguishable rejection message.
+    """
+
+    def login(self, username=TEST_USER, password=TEST_PASSWORD):
+        raise NotImplementedError
 
     def test_accepted_credentials_return_the_exact_public_fields(self):
-        response = self.client.get(self.login_url())
+        response = self.login()
         body = response.get_json(silent=True)
 
         self.assertEqual(response.status_code, 200)
@@ -155,7 +179,7 @@ class LoginContractTests(AuthenticatedApiTestCase):
         self.assert_access_token_contract(body)
 
     def test_successful_login_sets_an_access_cookie_and_no_refresh_cookie(self):
-        response = self.client.get(self.login_url())
+        response = self.login()
         cookies = response.headers.get('Set-Cookie', '')
 
         self.assertEqual(response.status_code, 200)
@@ -165,15 +189,15 @@ class LoginContractTests(AuthenticatedApiTestCase):
         self.assertNotIn('refresh_token_cookie', cookies)
 
     def test_rejected_password_returns_401_with_the_public_message(self):
-        response = self.client.get(self.login_url(password='wrong-password'))
+        response = self.login(password='wrong-password')
 
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.headers['Content-Type'], 'application/json')
         self.assertEqual(response.get_json(silent=True), REJECTED_CREDENTIALS_MESSAGE)
 
     def test_unknown_username_is_indistinguishable_from_a_wrong_password(self):
-        wrong_password = self.client.get(self.login_url(password='wrong-password'))
-        unknown_user = self.client.get(self.login_url(username='no-such-user', password=TEST_PASSWORD))
+        wrong_password = self.login(password='wrong-password')
+        unknown_user = self.login(username='no-such-user', password=TEST_PASSWORD)
 
         self.assertEqual(wrong_password.status_code, unknown_user.status_code)
         self.assertEqual(wrong_password.get_json(silent=True), unknown_user.get_json(silent=True))
@@ -182,17 +206,96 @@ class LoginContractTests(AuthenticatedApiTestCase):
     def test_credential_comparison_is_case_sensitive(self):
         for username, password in ((TEST_USER.upper(), TEST_PASSWORD), (TEST_USER, TEST_PASSWORD.upper())):
             with self.subTest(username=username, password=password):
-                response = self.client.get(self.login_url(username=username, password=password))
+                response = self.login(username=username, password=password)
                 self.assertEqual(response.status_code, 401)
                 self.assertEqual(response.get_json(silent=True), REJECTED_CREDENTIALS_MESSAGE)
 
     def test_tokens_from_a_successful_login_can_authorize_a_refresh(self):
-        body = self.client.get(self.login_url()).get_json()
+        body = self.login().get_json()
 
         response = self.client.get(REFRESH_URL, headers=bearer(body['refresh_token']))
 
         self.assertEqual(response.status_code, 200)
         self.assert_access_token_contract(response.get_json())
+
+
+class UrlPathLoginContractTests(LoginContractMixin, AuthenticatedApiTestCase):
+    """The legacy URL-path transport, kept only so current clients can cut over (issue #72).
+
+    Credentials travel in the URL here; the JSON-body POST endpoint supersedes it, and removal of
+    this transport will be raised as a separate request once cutover is complete.
+    """
+
+    def login(self, username=TEST_USER, password=TEST_PASSWORD):
+        return self.client.get(f'{LOGIN_URL}/{username}/{password}')
+
+
+class JsonBodyLoginContractTests(LoginContractMixin, AuthenticatedApiTestCase):
+    """The body-based transport: POST with the credentials in a JSON request body (issue #72)."""
+
+    def login(self, username=TEST_USER, password=TEST_PASSWORD):
+        return self.client.post(LOGIN_URL, json={'username': username, 'password': password})
+
+    def test_request_without_a_json_body_is_rejected(self):
+        response = self.client.post(LOGIN_URL)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.get_json(silent=True), {'message': 'A JSON body is required'})
+
+    def test_request_with_a_non_json_body_is_rejected(self):
+        response = self.client.post(LOGIN_URL, data=f'username={TEST_USER}&password={TEST_PASSWORD}')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.get_json(silent=True), {'message': 'A JSON body is required'})
+
+    def test_request_missing_a_credential_field_is_rejected(self):
+        for payload in ({'username': TEST_USER}, {'password': TEST_PASSWORD}, {}):
+            with self.subTest(payload=payload):
+                response = self.client.post(LOGIN_URL, json=payload)
+
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.get_json(silent=True),
+                                 {'message': 'username and password must be strings'})
+
+
+class LoginCredentialLoggingTests(AuthenticatedApiTestCase):
+    """Credentials must not reach application log output on either login transport (issue #72).
+
+    The body-based POST never carries credentials in the URL, and the legacy URL-path transport
+    is redacted by the request formatter, so no application log record can contain a password.
+    Proxy and web-server access logs sit outside the application; the redaction they need while
+    the legacy transport exists is documented in docs/login-credentials.md.
+    """
+
+    def test_legacy_login_credentials_are_redacted_by_the_request_formatter(self):
+        from custom_logging import RequestFormatter
+
+        formatter = RequestFormatter('%(url)s')
+        record = logging.LogRecord('test', logging.INFO, __file__, 1, 'message', None, None)
+        with backend.app.test_request_context(f'{LOGIN_URL}/{TEST_USER}/{TEST_PASSWORD}'):
+            formatted = formatter.format(record)
+
+        self.assertNotIn(TEST_USER, formatted)
+        self.assertNotIn(TEST_PASSWORD, formatted)
+        self.assertIn('***/***', formatted)
+
+    def test_redaction_leaves_other_urls_untouched(self):
+        from custom_logging import redact_login_credentials
+
+        for url in ('https://example.org/api/system/config',
+                    'https://example.org/api/system/refresh',
+                    f'https://example.org{LOGIN_URL}'):
+            with self.subTest(url=url):
+                self.assertEqual(redact_login_credentials(url), url)
+
+    def test_successful_body_login_emits_no_credentials_in_application_logs(self):
+        records = capture_application_log_records(self)
+
+        response = self.client.post(LOGIN_URL, json={'username': TEST_USER, 'password': TEST_PASSWORD})
+
+        self.assertEqual(response.status_code, 200)
+        for record in records:
+            self.assertNotIn(TEST_PASSWORD, record.getMessage())
 
 
 class RefreshContractTests(AuthenticatedApiTestCase):
