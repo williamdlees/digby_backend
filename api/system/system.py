@@ -2,17 +2,20 @@
 from functools import wraps
 
 import requests
-from flask import jsonify
+from flask import jsonify, request
 from flask_jwt_extended import create_access_token, set_access_cookies, jwt_required, get_jwt_identity, \
     verify_jwt_in_request, decode_token, create_refresh_token
 from flask_jwt_extended.exceptions import JWTExtendedException
-from flask_restx import Resource
+from flask_restx import Resource, fields
 from api.restx import api, EXPIRED_TOKEN_MESSAGE, INVALID_TOKEN_MESSAGE
 import json
 from app import app
 import time
 
 ns = api.namespace('system', description='System-specific information')
+
+#: Public response contract for a credential pair the configuration does not accept.
+REJECTED_CREDENTIALS_MESSAGE = 'Unrecognised user name or password'
 
 
 @ns.route('/config')
@@ -49,27 +52,71 @@ class ConfigApi(Resource):
         return config
 
 
+def issue_tokens(username):
+    """Build the successful login response for an accepted credential pair."""
+    access_token = create_access_token(identity=app.config['JWT_USER'])
+    access_token_details = decode_token(access_token)
+    refresh_token = create_refresh_token(identity=app.config['JWT_USER'])
+    refresh_token_details = decode_token(refresh_token)
+    response = jsonify({
+        "msg": "login successful",
+        "username": username,
+        "access_token": access_token,
+        "access_token_lifetime": access_token_details['exp'] - int(time.time()),
+        "refresh_token": refresh_token,
+        "refresh_token_lifetime": refresh_token_details['exp'] - int(time.time()),
+    })
+    set_access_cookies(response, access_token)
+    return response
+
+
+def login_response(username, password):
+    """The login contract shared by both transports: tokens when accepted, one message when not."""
+    if username == app.config['JWT_USER'] and password == app.config['JWT_PASSWORD']:
+        return issue_tokens(username)
+
+    return REJECTED_CREDENTIALS_MESSAGE, 401
+
+
 @ns.route("/login/<username>/<password>")
 class LoginApi(Resource):
+    """Legacy login transport, kept only so current clients can cut over (issue #72).
+
+    Credentials travel in the URL path here, which web-server and proxy access logs can record;
+    the JSON-body POST at /login supersedes it, and removal of this transport will be raised as
+    a separate request once cutover is complete.
+    """
 
     def get(self, username, password):
-        if username == app.config['JWT_USER'] and password == app.config['JWT_PASSWORD']:
-            access_token = create_access_token(identity=app.config['JWT_USER'])
-            access_token_details = decode_token(access_token)
-            refresh_token = create_refresh_token(identity=app.config['JWT_USER'])
-            refresh_token_details = decode_token(refresh_token)
-            response = jsonify({
-                "msg": "login successful",
-                "username": username,
-                "access_token": access_token,
-                "access_token_lifetime": access_token_details['exp'] - int(time.time()),
-                "refresh_token": refresh_token,
-                "refresh_token_lifetime": refresh_token_details['exp'] - int(time.time()),
-            })
-            set_access_cookies(response, access_token)
-            return response
+        """ Log in with credentials carried in the URL path (legacy transport, issue #72). """
+        return login_response(username, password)
 
-        return "Unrecognised user name or password", 401
+
+login_payload = ns.model('LoginPayload', {
+    'username': fields.String(required=True, description='The account user name'),
+    'password': fields.String(required=True, description='The account password'),
+})
+
+
+@ns.route('/login')
+@ns.expect(login_payload)
+@ns.response(400, 'A JSON body carrying username and password is required')
+@ns.response(401, REJECTED_CREDENTIALS_MESSAGE)
+class LoginBodyApi(Resource):
+    """Login transport that keeps credentials out of the URL (issue #72)."""
+
+    def post(self):
+        """ Log in with credentials carried in the JSON request body. """
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return {'message': 'A JSON body is required'}, 400
+
+        username = payload.get('username')
+        password = payload.get('password')
+        if not isinstance(username, str) or not isinstance(password, str):
+            return {'message': 'username and password must be strings'}, 400
+
+        return login_response(username, password)
 
 
 @ns.route("/refresh")

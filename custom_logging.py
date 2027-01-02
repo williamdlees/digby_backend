@@ -1,18 +1,28 @@
 # Copyright William Lees
 
 import logging.handlers
+import re
 from flask import request
 from flask import has_request_context
 import sys
 from mail_log_handler import FlaskMailLogHandler
 from rabbit_log import FlaskRabbitLogHandler
 
+#: The legacy URL-path login (issue #72) carries credentials in the path until clients cut over
+#: to the JSON-body endpoint; they are masked here so they never reach application log output.
+_LEGACY_LOGIN_CREDENTIALS = re.compile(r'(?<=/api/system/login/)[^/?#]+/[^/?#]+')
+
+
+def redact_login_credentials(url):
+    """Mask the user name and password of a legacy URL-path login URL (issue #72)."""
+    return _LEGACY_LOGIN_CREDENTIALS.sub('***/***', url)
+
 
 class RequestFormatter(logging.Formatter):
 
     def format(self, record):
         if has_request_context():
-            record.url = request.url
+            record.url = redact_login_credentials(request.url)
             record.remote_addr = request.remote_addr
             return super().format(record)
         else:
