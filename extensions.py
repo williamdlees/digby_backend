@@ -4,7 +4,6 @@ import importlib
 import traceback
 
 import flask
-from flask_sqlalchemy import SQLAlchemy
 from celery import Celery
 from werkzeug.exceptions import BadRequest
 
@@ -38,7 +37,6 @@ class FlaskCelery(Celery):
     def init_app(self, app):
         self.app = app
         self.config_from_object(app.config)
-        return SQLAlchemy(app)
 
 
 celery = FlaskCelery('tasks',

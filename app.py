@@ -26,7 +26,7 @@ app.config.from_pyfile('secret.cfg')
 
 # configure/initialize all your extensions
 
-#sql_db = celery.init_app(app)
+celery.init_app(app)
 
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
