@@ -1,5 +1,6 @@
 # Haplotype report for a single RepSeq sample
 
+from sqlalchemy import or_
 from werkzeug.exceptions import BadRequest
 
 from api.reports.reports import run_rscript, send_report
@@ -27,14 +28,14 @@ def run(format, species, genomic_datasets, genomic_samples, rep_datasets, rep_sa
     session = vdjbase_dbs[species][rep_sample['dataset']].get_session()
     primer_trans, gene_subs = find_primer_translations(session)
 
-    # by_gene_s (hybrid) can never match a stored row: production writes the bare gene name ('IGHD3-3')
-    # into by_gene, so neither its [4:] property nor its substr(.., 4) expression equals haplo_gene.
-    # haplo_heatmap.py filters on by_gene directly for the same parameter.
+    # haplo_gene may be the stored name ('IGHD2-8-01_02') or the short form the UI lists ('D2-8-01_02').
+    # In SQL, by_gene_s is substr(by_gene, 4), which is 1-based and so strips 'IG'.
     haplotypes_file_row = session.query(HaplotypesFile.file)\
         .join(SamplesHaplotype)\
         .join(Sample)\
         .filter(Sample.sample_name == rep_sample['sample_name'])\
-        .filter(HaplotypesFile.by_gene == params['haplo_gene']).one_or_none()
+        .filter(or_(HaplotypesFile.by_gene == params['haplo_gene'],
+                    HaplotypesFile.by_gene_s == params['haplo_gene'])).one_or_none()
 
     if haplotypes_file_row is None:
         raise BadRequest('No haplotype file recorded for sample %s/%s with haplotyping gene %s' %

@@ -797,6 +797,14 @@ class SingleHaplotypeContentTests(SingleSampleReportFixture):
         self.assertEqual(pdf_result['filename'], 'Human_IGH_S1_IGHD3-3_haplotype.pdf')
         self.assertTrue(pdf_result['url'].endswith(os.path.basename(report_path_pdf)))
 
+    def test_short_haplo_gene_name_sent_by_the_ui_finds_the_file(self):
+        db = self.repertoire_dataset()
+        self.seed_dataset(db)
+        write_sample_haplotype_file('Human', 'IGH', 'S1', self.haplotype_rows())
+        rscript = self.rscript(module=rep_single_haplotype)
+        rep_single_haplotype.run('html', 'Human', None, [], ['IGH'], [sample_dict()], {'haplo_gene': 'D3-3'})
+        self.assertEqual(len(rscript.calls), 1)
+
     def test_locus_order_parameter_switches_the_order_file(self):
         db = self.repertoire_dataset()
         self.seed_dataset(db)  # IGHV6-1 locus 1 / alpha 3; IGHD3 locus 2 / alpha 2
