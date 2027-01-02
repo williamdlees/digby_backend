@@ -291,6 +291,94 @@ class InvalidRefreshTokenContractTests(AuthenticatedApiTestCase):
                 self.assertEqual(response.get_json(), AUTH_REQUIRED_BODY)
 
 
+class UnprotectedStaleTokenTests(unittest.TestCase):
+    """`digby_protected` must ignore stale or invalid tokens when the app is unprotected.
+
+    Switching an app from protected to unprotected leaves the previous access cookie in the
+    browser. That token is now expired or signed under a removed secret, but the app requires
+    no authentication at all, so the guard must treat the stale token as absence and serve the
+    request. Protected apps keep rejecting such tokens.
+    """
+
+    SPECIES_URL = '/api/repseq/species'
+
+    def setUp(self):
+        config = patch.dict(
+            backend.app.config, TESTING=True, DEBUG=False, PROPAGATE_EXCEPTIONS=False,
+            JWT_SECRET_KEY='test-secret-key',
+        )
+        config.start()
+        self.addCleanup(config.stop)
+        self.client = backend.app.test_client()
+
+    def create_token(self):
+        """An expired access token, created under this suite's signing key."""
+        with backend.app.app_context():
+            return create_access_token(identity='stale-user',
+                                       expires_delta=datetime.timedelta(seconds=-5))
+
+    def create_token_under_other_secret(self):
+        """An access token signed with a secret the deployment no longer uses."""
+        with patch.dict(backend.app.config, JWT_SECRET_KEY='a-secret-this-deployment-no-longer-uses-32'):
+            with backend.app.app_context():
+                return create_access_token(identity='stale-user')
+
+    def get_species(self):
+        """Request the simplest guarded endpoint, with its databases stubbed empty."""
+        from api.vdjbase import vdjbase
+        with patch.object(vdjbase, 'vdjbase_dbs', {}), patch.object(vdjbase, 'genomic_dbs', {}):
+            return self.client.get(self.SPECIES_URL)
+
+    def with_unprotected_app(self):
+        credentials = patch.dict(backend.app.config, JWT_USER='', JWT_PASSWORD='')
+        credentials.start()
+        self.addCleanup(credentials.stop)
+
+    def with_protected_app(self):
+        credentials = patch.dict(backend.app.config, JWT_USER=TEST_USER, JWT_PASSWORD=TEST_PASSWORD)
+        credentials.start()
+        self.addCleanup(credentials.stop)
+
+    def test_expired_cookie_is_ignored_when_unprotected(self):
+        self.with_unprotected_app()
+        self.client.set_cookie('access_token_cookie', self.create_token())
+        response = self.get_species()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), [])
+
+    def test_token_from_a_removed_secret_is_ignored_when_unprotected(self):
+        self.with_unprotected_app()
+        self.client.set_cookie('access_token_cookie', self.create_token_under_other_secret())
+        response = self.get_species()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), [])
+
+    def test_valid_token_still_authorizes_when_unprotected(self):
+        self.with_unprotected_app()
+        with backend.app.app_context():
+            token = create_access_token(identity=TEST_USER)
+        response = self.client.get(self.SPECIES_URL, headers=bearer(token))
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_expired_token_is_still_rejected_when_protected(self):
+        # The guard only catches JWTExtendedException, so the pyjwt expiry error escapes to the
+        # app-level handler in api.restx: the public contract is 401 "Token has expired".
+        self.with_protected_app()
+        response = self.client.get(
+            self.SPECIES_URL, headers=bearer(self.create_token()))
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_missing_token_is_still_rejected_when_protected(self):
+        self.with_protected_app()
+        response = self.get_species()
+
+        self.assertEqual(response.status_code, 403)
+
+
 class RefreshResponseDocumentationTests(unittest.TestCase):
     """The refresh endpoint declares its rejection responses in the generated OpenAPI spec."""
 

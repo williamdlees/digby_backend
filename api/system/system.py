@@ -99,12 +99,20 @@ def digby_protected():
 
         @wraps(fn)
         def decorator(*args, **kwargs):
+            app_is_protected = not (app.config['JWT_USER'] == '' and app.config['JWT_PASSWORD'] == '')
+            if not app_is_protected:
+                # An unprotected app accepts stale tokens (e.g. cookies left over from a previous
+                # password-protected deployment) by treating them as anonymous, so verification
+                # is skipped entirely.
+                return fn(*args, **kwargs)
             try:
                 verify_jwt_in_request(optional=True)
             except JWTExtendedException:
                 return "Unauthorized", 403
+            # On a protected app, expired and undecodable tokens (pyjwt errors, not
+            # JWTExtendedExceptions) propagate to the app-level 401/422 handlers in api.restx.
             current_identity = get_jwt_identity()
-            if current_identity or (app.config['JWT_USER'] == '' and app.config['JWT_PASSWORD'] == ''):
+            if current_identity:
                 return fn(*args, **kwargs)
             else:
                 return "Unauthorized", 403
